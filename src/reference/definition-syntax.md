@@ -124,15 +124,20 @@ ratio = NULL : float64            # Nullable (only NULL can be default)
 DataJoint does not allow other defaults for nullable attributes—this prevents ambiguity
 about whether an attribute is optional.
 
-**`varchar`, `char`, and `enum` attributes should default to `''`, not `NULL`.** `NULL`
-and `''` both read as "nothing," and once an attribute allows both, every query and every
-`make()` body has to handle two representations of the same absence. For `enum`, this
-means adding `''` as an explicit member rather than making the attribute nullable—the
-empty string is then just another value the type already enumerates, not a second
-absence-mechanism layered on top of it. Reserve `NULL` for an attribute that is
-genuinely optional and where "not yet known" must be distinguishable from "known to be
-empty"—a case that arises rarely for text, and rarer still for a closed set of values a
-schema author chose in the first place.
+**An optional `varchar`, `char`, or `enum` attribute defaults to `''` unless missing must be
+told apart from empty.** Where the two mean the same thing, an attribute that allows both `NULL`
+and `''` stores one fact two ways, and every query and every `make()` that reads it has to test
+for both: `notes = ''` misses the `NULL` rows, and `notes IS NULL` misses the empty ones. For an
+`enum`, add `''` to its values and default to it. A required string has no default, so an insert
+that omits it fails.
+
+Declare a string or enum `NULL` only when the distinction carries information: `NULL` means the
+value is missing (not yet entered, not recorded), and `''` means it is known to be empty. The code
+that reads such an attribute treats the two differently:
+
+```python
+consent_note = NULL : varchar(255)   # NULL: not yet reviewed; '': reviewed, nothing to note
+```
 
 ## Comments
 
