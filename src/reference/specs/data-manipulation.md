@@ -676,7 +676,10 @@ restricted.delete(prompt=False)
 ```
 
 If `delete()` gets a `part_integrity`, pass the same value to the preview so that both
-cover the same rows. The `part_integrity` check runs only in `delete()`, not in the preview.
+cover the same rows. With `part_integrity="enforce"`, both the preview and `delete()`
+raise `DataJointError` when the cascade would delete a part row whose master row is not
+also deleted, before any row is deleted. Through 2.3.6, the check ran only in `delete()`,
+after the deletes, and compared tables rather than rows.
 
 See [Delete Data](../../how-to/delete-data.md#interactive-and-production-deletes).
 

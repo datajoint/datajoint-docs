@@ -66,7 +66,8 @@ happen and can back out of it.
     open until someone answers. While it waits, other users' writes and schema changes
     on the affected tables may wait too, and reads can queue behind a waiting schema
     change such as `ALTER TABLE`. On a shared server, an unanswered prompt can stall
-    other users.
+    other users. Through 2.3.6, pressing Ctrl-C at the prompt leaves the transaction
+    open; from 2.3.7, it rolls the deletes back.
 
 ### Production Deletes
 
@@ -87,10 +88,19 @@ restricted.delete(prompt=False)
 ```
 
 If you pass `part_integrity` to `delete()`, pass the same value to `Diagram.cascade()`,
-so that the preview covers the same rows. The `part_integrity` check itself runs only in
-`delete()`: with `"enforce"`, a delete that would remove part rows without their
-master raises an error and rolls back (when `delete()` runs its own transaction), and
-the preview does not warn about it.
+so that the preview covers the same rows. With `part_integrity="enforce"` (the default),
+a cascade that would delete a part row without also deleting its master row raises a
+`DataJointError` ("Attempt to delete part table ... before its master ..."). The preview
+raises the same error, so `Diagram.cascade()` tells you before you call `delete()`, and
+`delete()` refuses before it deletes anything.
+
+!!! version-changed "Changed in 2.3.7"
+    Through 2.3.6, the `part_integrity` check ran only in `delete()`, after the deletes,
+    and compared tables rather than rows: it raised an error only when rows were deleted
+    from a part table and none from its master table. A cascade that also deleted other
+    rows of the master table could commit part rows deleted without their master, and
+    with `transaction=False` the rows were already deleted when the error was raised.
+    The preview did not run the check.
 
 `delete(prompt=False)` runs the cascade in a transaction and commits as soon as the
 deletes finish. The preview opens no transaction, so rows can change between the preview
@@ -272,7 +282,9 @@ restricted.delete(prompt=False)
 ```
 
 If you delete with a non-default `part_integrity`, pass the same value to
-`Diagram.cascade()`.
+`Diagram.cascade()`. With the default, `"enforce"`, the preview raises the same error
+as `delete()` when the cascade would delete part rows without their master rows (from
+2.3.7; see [Production Deletes](#production-deletes)).
 
 ### When to Use
 
