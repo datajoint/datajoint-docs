@@ -71,9 +71,12 @@ Master-Part integrity reflects the contract that a Master row exists for every P
 
 | Mode | Behavior |
 |---|---|
-| `"enforce"` (default) | If a delete would remove a Part row without removing the corresponding Master row, the entire delete is rolled back with `DataJointError`. The Master row is checked **after** the delete; the integrity violation is detected post-hoc and reversed. The *intent* is row-level (each deleted Part row should have its Master deleted), but the shipped post-check is **table-level** — see [Limitations](#limitations) for the resulting rare false negatives and false positives. |
-| `"ignore"` | No upward propagation; no post-check. Use when the Master row is intentionally preserved and the user has accepted that Part rows may be orphaned. Caller is responsible for the consequences. |
+| `"enforce"` (default) | Checked row by row while the cascade is built, before anything is deleted. If the cascade reaches a Part row whose Master row it does not also reach, `Diagram.cascade()` and `delete()` raise `DataJointError` ("Attempt to delete part table ... before its master ...") and nothing is deleted. A Part row whose Master row is deleted in the same cascade passes the check. |
+| `"ignore"` | No upward propagation; no check. Use when the Master row is intentionally preserved and the user has accepted that Part rows may be orphaned. Caller is responsible for the consequences. |
 | `"cascade"` | **Upward propagation enabled.** When cascade reaches a Part, the Master is also restricted (via the upward rules below), and the Master then forward-cascades back down to **all** its Parts (siblings of the originating Part included). Used when the user wants the master-part group treated atomically. |
+
+!!! version-changed "Changed in 2.3.7"
+    Through 2.3.6, the `"enforce"` check ran after the deletes and compared tables, not rows: it raised an error when part rows were deleted from a Part table but no rows were deleted from its Master table. A cascade that removed part rows of one master row while also removing other rows of the master table passed the check and left the first master row without some of its parts. With `transaction=False`, rows were already deleted when the error was raised. The preview did not run the check. From 2.3.7, the check compares rows, runs before any row is deleted, and runs in the preview too.
 
 This document focuses on the `"cascade"` mode; the `"enforce"` and `"ignore"` modes do not change the propagation graph.
 
@@ -204,7 +207,7 @@ The following are known, documented behaviors of the cascade engine as shipped:
 - **Single FK path (part→master walk).** The upward walk uses `nx.shortest_path` to find the FK chain from a Part to its Master. If a Part reaches its Master through multiple distinct FK chains, restrictions carried by the non-shortest paths are not applied. Workaround: use `part_integrity="ignore"` and perform the additional deletes manually.
 - **Materialization memory cost.** The master restriction is materialized via `to_arrays()` (required by the reverse-topological delete order — not merely MySQL error 1093; see [Materialization at the Master](#materialization-at-the-master)). The cost is bounded by the number of distinct master rows referenced by the matching parts. Cascade **preview** (`Diagram.cascade(...).counts()`) pays the same materialization cost as an actual delete.
 - **Empty-match sentinel.** When no master rows match, the master carries an always-false restriction and appears with zero rows in `counts()` and iteration. This is by design, not an error.
-- **Enforce granularity.** The `part_integrity="enforce"` post-check is **table-level**: it verifies that *some* rows of the master table were deleted whenever part rows were, not that each deleted part row's *specific* master row was deleted. As a result, rare false negatives (an unrelated master row happened to be deleted in the same cascade, masking a genuine orphan) and false positives (deleting already-orphaned part rows whose master was removed earlier) are possible.
+- **Enforce check cost.** With `part_integrity="enforce"`, the cascade runs one query for each Part table it reaches, comparing the reached part rows with the reached master rows. A Part table reached only through its own reference to its Master is skipped, because its reached rows all belong to reached master rows. Cascade **preview** pays the same cost as an actual delete.
 
 ## References
 
