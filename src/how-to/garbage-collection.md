@@ -218,7 +218,7 @@ DataJoint uses two storage patterns:
 ### Root-Level Layout
 
 Files migrated from pre-2.0 DataJoint stay where it stored them,
-`{database}/...`, which is then inside the schema-addressed section, and
+`{schema}/...`, which is then inside the schema-addressed section, and
 `<filepath@>` files may lie there too. In this layout only, GC keeps these
 files:
 
