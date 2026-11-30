@@ -124,19 +124,32 @@ ratio = NULL : float64            # Nullable (only NULL can be default)
 DataJoint does not allow other defaults for nullable attributes—this prevents ambiguity
 about whether an attribute is optional.
 
-**An optional `varchar`, `char`, or `enum` attribute defaults to `''` unless missing must be
-told apart from empty.** Where the two mean the same thing, an attribute that allows both `NULL`
-and `''` stores one fact two ways, and every query and every `make()` that reads it has to test
-for both: `notes = ''` misses the `NULL` rows, and `notes IS NULL` misses the empty ones. For an
-`enum`, add `''` to its values and default to it. A required string has no default, so an insert
-that omits it fails.
+**Declare an optional `varchar`, `char`, or `enum` attribute (one with a default) with the
+default `''`, unless missing must be told apart from empty.** DataJoint never supplies `''` on its
+own; an attribute gets the default its definition declares. Where missing and empty mean the same
+thing, an attribute that allows both `NULL` and `''` stores one fact two ways, and every query and
+every `make()` that reads it has to test for both: the restriction `Table & "notes = ''"` misses
+the `NULL` rows, and `Table & "notes IS NULL"` misses the empty ones. For an `enum`, add `''` to
+its values and default to it; a default of `''` that is not among the values is rejected when the
+table is declared. A required string has no default, so an insert that omits it fails.
+
+Use `varchar` for free text and keep `char(n)` for fixed-width codes. On PostgreSQL, a `char(n)`
+column pads values with spaces, so `''` reads back as `n` spaces, while MySQL returns `''`.
+Restrictions in queries give the same results on both backends.
 
 Declare a string or enum `NULL` only when the distinction carries information: `NULL` means the
-value is missing (not yet entered, not recorded), and `''` means it is known to be empty. The code
-that reads such an attribute treats the two differently:
+value is missing (not yet entered, not recorded), and `''` means it is known to be empty. The
+definition allows both values:
 
 ```python
 consent_note = NULL : varchar(255)   # NULL: not yet reviewed; '': reviewed, nothing to note
+```
+
+and the code that reads the attribute tests for each one separately:
+
+```python
+not_reviewed = Consent & "consent_note IS NULL"
+nothing_to_note = Consent & {"consent_note": ""}
 ```
 
 ## Comments
