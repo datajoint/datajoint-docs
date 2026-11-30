@@ -304,7 +304,7 @@ imaging.image.image_id, but the other does not inherit it through a foreign key,
 so the two are unrelated. Use .proj() to rename or exclude it on one side.
 ```
 
-!!! version-changed "Changed after 2.3.6"
+!!! version-changed "Changed in 2.3.7"
     Through release 2.3.6, both conditions raise one message, which suggests rebuilding lineage:
 
     ```text

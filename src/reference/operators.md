@@ -265,7 +265,7 @@ dj.U('year', 'month') & Session.proj(year='YEAR(session_date)', month='MONTH(ses
 dj.U('session_date').aggr(Session, n='count(session_idx)')
 ```
 
-Use `dj.U` when no table has the grouping attributes as its primary key. When one does, aggregate over that table: `Experimenter.aggr(Session, n='count(session_idx)')` returns every experimenter, including those without sessions, whereas `dj.U('experimenter_id').aggr(Session, n='count(*)')` returns only the experimenters that appear in `Session`.
+Use `dj.U` when no table has the grouping attributes as its primary key. When one does, aggregate over that table: `Experimenter.aggr(Session, n='count(session_idx)')` returns every experimenter, including those without sessions, whereas `dj.U('experimenter_id').aggr(Session, n='count(*)')` returns only the experimenters that appear in `Session`, plus one row with NULL `experimenter_id` if the reference is nullable and some sessions name no experimenter.
 
 ### Universal Aggregation (Single Row Result)
 

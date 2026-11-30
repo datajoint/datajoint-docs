@@ -656,7 +656,7 @@ dj.U('year', 'month').aggr(
 )
 ```
 
-A universal set is for grouping attributes that are the primary key of no table. When a table has them as its primary key, aggregate over that table. `Experimenter.aggr(Session, n='count(session_id)')` returns every experimenter, including those without sessions. `dj.U('experimenter_id').aggr(Session, n='count(*)')` returns only the values of `experimenter_id` present in `Session`.
+A universal set is for grouping attributes that are the primary key of no table. When a table has them as its primary key, aggregate over that table. `Experimenter.aggr(Session, n='count(session_id)')` returns every experimenter, including those without sessions. `dj.U('experimenter_id').aggr(Session, n='count(*)')` returns only the values of `experimenter_id` present in `Session`, including NULL as one group when the reference is nullable and some sessions have no experimenter.
 
 ### 8.5 Primary Key Behavior
 

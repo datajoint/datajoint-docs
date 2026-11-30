@@ -174,8 +174,8 @@ Trial.extend(Session & "session_date > '2024-01-01'")
 # Every trial; session_date is NULL for trials of sessions on or before that date
 ```
 
-!!! version-changed "Changed after 2.3.6"
-    Through release 2.3.6, a restriction on the right operand is applied after the left join, which drops the entities of the left operand that the restriction leaves without a match, as a join does. The same holds for aggregation and for a union of operands with secondary attributes, which use the same left join. Later releases keep these entities.
+!!! version-changed "Changed in 2.3.7"
+    Through release 2.3.6, a restriction on the right operand is applied after the left join, which drops the entities of the left operand that the restriction leaves without a match, as a join does. The same holds for aggregation and for a union of operands with secondary attributes, which use the same left join. From 2.3.7, these entities are kept.
 
 When every entity of the left operand has a match, as under a required foreign key to an unrestricted table, `A.extend(B)` returns the same rows as `A * B`.
 
@@ -268,7 +268,7 @@ dj.U('session_date').aggr(Session, n='COUNT(*)')
 dj.U().aggr(Session, n='COUNT(*)', mean_duration='AVG(duration)')
 ```
 
-A universal set is for grouping attributes that are the primary key of no table. When a table has them as its primary key, aggregate over that table: `Experimenter.aggr(Session, n='COUNT(session_id)')` returns every experimenter, including those with no sessions, whereas `dj.U('experimenter_id').aggr(Session, n='COUNT(*)')` returns only the experimenters that appear in `Session`.
+A universal set is for grouping attributes that are the primary key of no table. When a table has them as its primary key, aggregate over that table: `Experimenter.aggr(Session, n='COUNT(session_id)')` returns every experimenter, including those with no sessions, whereas `dj.U('experimenter_id').aggr(Session, n='COUNT(*)')` returns only the experimenters that appear in `Session`. If the reference to `Experimenter` is nullable, the `dj.U` form also returns one row with NULL `experimenter_id`, which counts the sessions that name no experimenter.
 
 See the [Query Algebra Specification](../reference/specs/query-algebra.md#8-universal-sets-dju) for the accepted and rejected forms.
 
