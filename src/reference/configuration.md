@@ -13,8 +13,11 @@ Configuration is loaded in priority order:
 3. **Secrets directory** (`.secrets/`)
 4. **Defaults** (lowest priority)
 
-An environment variable takes precedence over `datajoint.json` for every setting that has one. The
-tables below name each setting's variable.
+An environment variable takes precedence over `datajoint.json` for every setting that has one,
+when the variable is set to a non-empty value. A variable set to an empty string, such as `DJ_HOST=`,
+leaves the file's value in place; for a setting that takes a number or `true`/`false`, such as
+`DJ_PORT` or `DJ_SAFEMODE`, an empty value is an error at import. The tables below name each
+setting's variable.
 
 !!! version-changed "Changed in 2.3.7"
     Before 2.3.7, an environment variable took precedence over `datajoint.json` only for some

@@ -58,8 +58,9 @@ export DJ_USER=myuser
 export DJ_PASS=mypassword
 ```
 
-An environment variable takes precedence over `datajoint.json` for every setting that has one.
-The table below names each setting's variable.
+An environment variable takes precedence over `datajoint.json` for every setting that has one,
+when the variable is set to a non-empty value: `DJ_HOST=` with an empty value does not override
+the file. The table below names each setting's variable.
 
 !!! version-changed "Changed in 2.3.7"
     Before 2.3.7, a value in `datajoint.json` replaced the environment variable for some settings,

@@ -22,7 +22,7 @@ DataJoint loads configuration in this priority order (highest to lowest):
 4. **Secrets directory** — `.secrets/database.user`, `.secrets/database.password`, `.secrets/stores.<name>.<attr>` (each fills a value the file and env didn't already set)
 5. **Default values** — Built-in defaults
 
-Higher priority sources override lower ones. An environment variable takes precedence over `datajoint.json` for every setting that has one; the [Configuration Reference](../reference/configuration.md) names each setting's variable. Before 2.3.7, that held only for some settings: for others, including `database.use_tls` (`DJ_USE_TLS`), `database.reconnect` (`DJ_RECONNECT`) and the jobs settings (`DJ_JOBS_*`), a value in `datajoint.json` replaced the environment variable.
+Higher priority sources override lower ones. An environment variable set to a non-empty value takes precedence over `datajoint.json` for every setting that has one; the [Configuration Reference](../reference/configuration.md) names each setting's variable. Before 2.3.7, that held only for some settings: for others, including `database.use_tls` (`DJ_USE_TLS`), `database.reconnect` (`DJ_RECONNECT`) and the jobs settings (`DJ_JOBS_*`), a value in `datajoint.json` replaced the environment variable.
 
 Set `DJ_CONFIG_FILE` *(new in 2.3.6)* to load one named configuration file with no search. Set `DJ_IGNORE_CONFIG_FILE=true` *(new in 2.2.3)* to skip both `datajoint.json` and the secrets directory entirely — see [Env-var-only deployments](#env-var-only-deployments) below.
 
@@ -269,7 +269,9 @@ and for the secret files in them skips an item when both of these are true:
   users from removing or renaming each other's files.
 
 Each skipped item is logged as a warning that names it. From 2.3.7, it also issues a Python
-`UserWarning`, so a log level such as `DJ_LOG_LEVEL=ERROR` no longer hides it. The search does not
+`UserWarning`, so a log level such as `DJ_LOG_LEVEL=ERROR` no longer hides it. Log records go to
+standard output by default and the `UserWarning` goes to standard error, so at the default log
+level a skipped item is reported once on each stream. The search does not
 continue to parent directories past a skipped `datajoint.json`.
 
 From 2.3.7, when DataJoint uses a file or secrets directory that another user owns (its
