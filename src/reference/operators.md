@@ -279,7 +279,13 @@ dj.U().aggr(Trial,
     avg_rt='avg(reaction_time)',
     std_rt='std(reaction_time)'
 )
+
+# One row if there are more than 3 sessions, none otherwise
+dj.U().aggr(Session, total='count(*)') & 'total > 3'
 ```
+
+!!! version-changed "Changed in 2.3.7"
+    Through release 2.3.6, restricting a `dj.U()` aggregation raises an `AssertionError`. From 2.3.7, the restriction keeps or removes the single row ([datajoint-python#1605](https://github.com/datajoint/datajoint-python/pull/1605)).
 
 ---
 

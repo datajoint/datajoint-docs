@@ -641,6 +641,16 @@ dj.U().aggr(Trial,
 )
 ```
 
+A restriction on an aggregated value keeps the single row when the condition holds and returns an empty result when it does not:
+
+```python
+# One row if there are more than 3 students, none otherwise
+dj.U().aggr(Student, n='count(*)') & 'n > 3'
+```
+
+!!! version-changed "Changed in 2.3.7"
+    Through release 2.3.6, restricting a `dj.U()` aggregation raises an `AssertionError`. From 2.3.7, the restriction keeps or removes the single row ([datajoint-python#1605](https://github.com/datajoint/datajoint-python/pull/1605)).
+
 ### 8.4 Arbitrary Grouping
 
 Group by attributes not in original PK:

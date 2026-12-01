@@ -14,7 +14,7 @@ Two attributes are **homologous** if they share the same lineage—that is, they
 
 ### All Binary Operators Use Semantic Matching
 
-Semantic matching applies to **all binary operators** that combine two query expressions, not just join:
+Semantic matching applies to the binary operators that combine two query expressions, not just join. Union checks lineage only in part, as described below the table:
 
 | Operator | Syntax | Semantic Check |
 |----------|--------|----------------|
@@ -23,9 +23,9 @@ Semantic matching applies to **all binary operators** that combine two query exp
 | Anti-restriction | `A - B` | Namesakes must be homologous |
 | Aggregation | `A.aggr(B, ...)` | Namesakes must be homologous |
 | Extension | `A.extend(B)` | Namesakes must be homologous |
-| Union | `A + B` | Namesakes must be homologous |
+| Union | `A + B` | Same primary key; no secondary attribute in common |
 
-In each case, DataJoint verifies that any common attribute names between the two operands share the same lineage before proceeding with the operation.
+For join, restriction, anti-restriction, aggregation, and extension, DataJoint verifies that any common attribute names between the two operands share the same lineage before proceeding with the operation. Union requires the same primary key and no secondary attribute in common. It compares the lineage of the primary key only when an operand has secondary attributes, because it then combines a left join with an anti-restriction, and both check lineage. A union of two operands that have only primary key attributes does not compare lineage.
 
 These concepts were first introduced in Yatsenko et al., 2018[^1].
 

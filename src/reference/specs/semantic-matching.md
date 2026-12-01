@@ -194,7 +194,7 @@ To bypass semantic checking: `A.restrict(dj.Not(B), semantic_check=False)`
 
 #### `A + B` (Union)
 
-Union of expressions. Requires all namesake attributes to have matching lineage.
+Union of expressions. The operands must have the same primary key and no secondary attribute in common. When either operand has secondary attributes, the union is computed as `A.join(B, left=True)` combined with `B - A`, and both steps check the lineage of the primary key attributes. When neither operand has secondary attributes, the union is a plain SQL `UNION` of the primary keys and does not compare lineage.
 
 ### Universal Set (`dj.U`)
 
