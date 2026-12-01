@@ -175,6 +175,7 @@ parts.
     Through 2.3.6, the default check compared tables rather than rows, and ran
     after the deletes: a cascade that also deleted other rows of the master
     table could remove part rows and leave their master.
+
 See [Master-Part](../reference/specs/master-part.md) and the
 [`part_integrity` modes](../reference/specs/cascade.md#part_integrity-modes).
 
