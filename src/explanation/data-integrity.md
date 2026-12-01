@@ -167,9 +167,14 @@ maintained by convention (a single transaction). Deletion is designed to keep
 the composite whole in either case. Deleting a master row removes all of its
 parts. A delete that would remove part rows and leave their master, whether
 issued on the part table or reaching the part through another of its parents,
-is refused by default; the default check compares tables, not rows. With
+is refused by default, before anything is deleted. With
 `part_integrity="cascade"` the delete extends to the master and all of its
 parts.
+
+!!! version-changed "Changed in 2.3.7"
+    Through 2.3.6, the default check compared tables rather than rows, and ran
+    after the deletes: a cascade that also deleted other rows of the master
+    table could remove part rows and leave their master.
 See [Master-Part](../reference/specs/master-part.md) and the
 [`part_integrity` modes](../reference/specs/cascade.md#part_integrity-modes).
 

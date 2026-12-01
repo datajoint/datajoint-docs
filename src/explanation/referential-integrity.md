@@ -102,9 +102,14 @@ rows and leave their master, whether issued on the part table or reaching the pa
 another of its parents, is refused under the default
 `part_integrity="enforce"`. With `part_integrity="cascade"`, the delete
 extends to the master, to all of its parts, and to everything downstream of
-them. The default check compares tables, not rows; the
+them. The check compares rows and refuses before anything is deleted; the
 [cascade specification](../reference/specs/cascade.md#part_integrity-modes)
-describes the three modes and the cases the check misses.
+describes the three modes.
+
+!!! version-changed "Changed in 2.3.7"
+    Through 2.3.6, the default check compared tables rather than rows, and ran
+    after the deletes: a cascade that also deleted other rows of the master
+    table could remove part rows and leave their master.
 
 The restriction falls on the **parent**: deleting a parent takes everything
 downstream with it. A child can be deleted without its parent, subject to
