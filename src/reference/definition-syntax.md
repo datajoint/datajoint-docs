@@ -124,18 +124,22 @@ ratio = NULL : float64            # Nullable (only NULL can be default)
 DataJoint does not allow other defaults for nullable attributes—this prevents ambiguity
 about whether an attribute is optional.
 
-**Declare an optional `varchar`, `char`, or `enum` attribute (one with a default) with the
-default `''`, unless missing must be told apart from empty.** DataJoint never supplies `''` on its
-own; an attribute gets the default its definition declares. Where missing and empty mean the same
-thing, an attribute that allows both `NULL` and `''` stores one fact two ways, and every query and
-every `make()` that reads it has to test for both: the restriction `Table & "notes = ''"` misses
-the `NULL` rows, and `Table & "notes IS NULL"` misses the empty ones. For an `enum`, add `''` to
-its values and default to it; a default of `''` that is not among the values is rejected when the
-table is declared. A required string has no default, so an insert that omits it fails.
+**For an optional `varchar`, `char`, or `enum` attribute (one with a default), use `''` rather
+than `NULL` as the default, unless missing must be told apart from empty.** A non-empty default
+such as `"pending"` is fine too. DataJoint never supplies `''` on its own; an attribute gets the
+default its definition declares. Passing `None` for an attribute that is not nullable inserts its
+declared default, so `None` for `notes` above stores `''`, not `NULL`. Where missing and empty
+mean the same thing, an attribute that allows both `NULL` and `''` stores one fact two ways, and
+every query and every `make()` that reads it has to test for both: the restriction
+`Table & "notes = ''"` misses the `NULL` rows, and `Table & "notes IS NULL"` misses the empty
+ones. For an `enum`, add `''` to its values and default to it; the database rejects a default of
+`''` that is not among the values when the table is declared. A required string has no default,
+so an insert that omits it, or passes `None` for it, fails.
 
 Use `varchar` for free text and keep `char(n)` for fixed-width codes. On PostgreSQL, a `char(n)`
-column pads values with spaces, so `''` reads back as `n` spaces, while MySQL returns `''`.
-Restrictions in queries give the same results on both backends.
+column pads shorter values with spaces (`''` reads back as `n` spaces, `'ab'` in `char(3)` as
+`'ab '`), while MySQL does not. Equality and `IN` restrictions match on both backends; `LIKE`
+patterns, other expressions on the column, and comparisons on fetched values do not.
 
 Declare a string or enum `NULL` only when the distinction carries information: `NULL` means the
 value is missing (not yet entered, not recorded), and `''` means it is known to be empty. The
