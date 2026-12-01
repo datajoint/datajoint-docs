@@ -7357,7 +7357,7 @@ made before the delete. See <a href="../../how-to/delete-data/#interactive-and-p
 <tr>
 <td>Part integrity enforcement</td>
 <td>Post-hoc check after delete</td>
-<td>Data-driven post-check (no false positives)</td>
+<td>Table-level check after delete, limited to tables with deleted rows</td>
 </tr>
 <tr>
 <td>Unloaded schemas</td>
@@ -7376,6 +7376,10 @@ made before the delete. See <a href="../../how-to/delete-data/#interactive-and-p
 </tr>
 </tbody>
 </table>
+<div class="admonition version-changed">
+<p class="admonition-title">Changed in 2.3.7</p>
+<p>The 2.2 part integrity check compared tables, not rows: a cascade that deleted part rows of one master row and also deleted other rows of the same master table passed the check. DataJoint 2.3.7 replaced it with a row-level check that runs while the cascade is built, before anything is deleted, in both <code>delete()</code> and the <code>Diagram.cascade()</code> preview. See <a href="../../reference/specs/cascade/#part_integrity-modes">Cascade Spec</a>.</p>
+</div>
 <h2 id="see-also">See Also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../whats-new-21/">What's New in 2.1</a> — Previous release</li>

@@ -7015,11 +7015,16 @@ If connection information is not provided, it is taken from config.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>TLS encryption option: True (required), False (no TLS),
-None (preferred, default), or dict for manual configuration
-(TLS required; <code>ca</code>, <code>cert</code>, <code>key</code>; with <code>ca</code>, the server
-certificate is verified). The existing connection is reconnected with
-these unless it already satisfies them.</p>
+                <p>TLS encryption option. None (default): <code>database.use_tls</code> from
+config; when that is unset too, TLS when the server offers it, without
+verifying the server certificate, and no TLS otherwise. True: TLS
+required, without verifying the server certificate. False: no TLS.
+A dict: TLS required, configured with the keys <code>ca</code>, <code>capath</code>,
+<code>cert</code>, <code>key</code>, <code>password</code>, <code>cipher</code>, <code>check_hostname</code> and
+<code>verify_mode</code>; with <code>ca</code>, the server certificate is verified
+(on MySQL, unless <code>verify_mode</code> turns verification off).
+Another key raises DataJointError. The existing connection is
+reconnected with these unless it already satisfies them.</p>
               </div>
             </td>
             <td>
@@ -7233,11 +7238,15 @@ Most parameters should be set in the configuration file.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>TLS encryption option: True (required), False (no TLS),
-None (default; <code>database.use_tls</code> from config, and TLS if the
-server supports it when that is unset), or dict for manual
-configuration (TLS required; <code>ca</code>, <code>cert</code>, <code>key</code>; with <code>ca</code>,
-the server certificate is verified).</p>
+                <p>TLS encryption option. None (default): <code>database.use_tls</code> from
+config; when that is unset too, TLS when the server offers it, without
+verifying the server certificate, and no TLS otherwise. True: TLS
+required, without verifying the server certificate. False: no TLS.
+A dict: TLS required, configured with the keys <code>ca</code>, <code>capath</code>,
+<code>cert</code>, <code>key</code>, <code>password</code>, <code>cipher</code>, <code>check_hostname</code> and
+<code>verify_mode</code>; with <code>ca</code>, the server certificate is verified
+(on MySQL, unless <code>verify_mode</code> turns verification off).
+Another key raises DataJointError.</p>
               </div>
             </td>
             <td>
@@ -7520,11 +7529,11 @@ None disables caching.</p>
       <tbody>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="Exception">Exception</span></code>
+                  <code>LostConnectionError</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If the connection is closed.</p>
+                <p>If the server does not respond: the connection was closed or lost.</p>
               </div>
             </td>
           </tr>

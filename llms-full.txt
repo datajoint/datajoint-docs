@@ -1,6 +1,6 @@
 # DataJoint Documentation (Full)
 
-Generated: 2026-12-01 16:26:33 UTC
+Generated: 2026-12-01 23:16:03 UTC
 Commit: unknown
 Branch: unknown
 
@@ -30371,9 +30371,12 @@ Master-Part integrity reflects the contract that a Master row exists for every P
 
 | Mode | Behavior |
 |---|---|
-| `"enforce"` (default) | If a delete would remove a Part row without removing the corresponding Master row, the entire delete is rolled back with `DataJointError`. The Master row is checked **after** the delete; the integrity violation is detected post-hoc and reversed. The *intent* is row-level (each deleted Part row should have its Master deleted), but the shipped post-check is **table-level** — see [Limitations](#limitations) for the resulting rare false negatives and false positives. |
-| `"ignore"` | No upward propagation; no post-check. Use when the Master row is intentionally preserved and the user has accepted that Part rows may be orphaned. Caller is responsible for the consequences. |
+| `"enforce"` (default) | Checked row by row while the cascade is built, before anything is deleted. If the cascade reaches a Part row whose Master row it does not also reach, `Diagram.cascade()` and `delete()` raise `DataJointError` ("Attempt to delete part table ... before its master ...") and nothing is deleted. A Part row whose Master row is deleted in the same cascade passes the check. |
+| `"ignore"` | No upward propagation; no check. Use when the Master row is intentionally preserved and the user has accepted that Part rows may be orphaned. Caller is responsible for the consequences. |
 | `"cascade"` | **Upward propagation enabled.** When cascade reaches a Part, the Master is also restricted (via the upward rules below), and the Master then forward-cascades back down to **all** its Parts (siblings of the originating Part included). Used when the user wants the master-part group treated atomically. |
+
+!!! version-changed "Changed in 2.3.7"
+    Through 2.3.6, the `"enforce"` check ran after the deletes and compared tables, not rows: it raised an error when part rows were deleted from a Part table but no rows were deleted from its Master table. A cascade that removed part rows of one master row while also removing other rows of the master table passed the check and left the first master row without some of its parts. With `transaction=False`, rows were already deleted when the error was raised. The preview did not run the check. From 2.3.7, the check compares rows, runs before any row is deleted, and runs in the preview too.
 
 This document focuses on the `"cascade"` mode; the `"enforce"` and `"ignore"` modes do not change the propagation graph.
 
@@ -30504,7 +30507,7 @@ The following are known, documented behaviors of the cascade engine as shipped:
 - **Single FK path (part→master walk).** The upward walk uses `nx.shortest_path` to find the FK chain from a Part to its Master. If a Part reaches its Master through multiple distinct FK chains, restrictions carried by the non-shortest paths are not applied. Workaround: use `part_integrity="ignore"` and perform the additional deletes manually.
 - **Materialization memory cost.** The master restriction is materialized via `to_arrays()` (required by the reverse-topological delete order — not merely MySQL error 1093; see [Materialization at the Master](#materialization-at-the-master)). The cost is bounded by the number of distinct master rows referenced by the matching parts. Cascade **preview** (`Diagram.cascade(...).counts()`) pays the same materialization cost as an actual delete.
 - **Empty-match sentinel.** When no master rows match, the master carries an always-false restriction and appears with zero rows in `counts()` and iteration. This is by design, not an error.
-- **Enforce granularity.** The `part_integrity="enforce"` post-check is **table-level**: it verifies that *some* rows of the master table were deleted whenever part rows were, not that each deleted part row's *specific* master row was deleted. As a result, rare false negatives (an unrelated master row happened to be deleted in the same cascade, masking a genuine orphan) and false positives (deleting already-orphaned part rows whose master was removed earlier) are possible.
+- **Enforce check cost.** With `part_integrity="enforce"`, the cascade runs one query for each Part table it reaches, comparing the reached part rows with the reached master rows. A Part table (other than the seed) reached only through its own `-> master` reference, not renamed, is skipped, because its reached rows all belong to reached master rows. A Part table with a renamed reference to its Master is checked. Cascade **preview** pays the same cost as an actual delete.
 
 ## References
 
@@ -32624,9 +32627,12 @@ Create a cascade diagram for delete. Builds a complete dependency graph from the
 
 | Value | Behavior |
 |-------|----------|
-| `"enforce"` | Default. The preview itself never errors; master-part integrity is enforced by `Table.delete()`'s post-check, which rolls back the delete if part rows would be removed without their masters (see [Cascade Spec](cascade.md#part_integrity-modes)). |
+| `"enforce"` | Default. Raises `DataJointError` if the cascade reaches a part row whose master row it does not also reach. The preview and `Table.delete()` run the same check, before anything is deleted (see [Cascade Spec](cascade.md#part_integrity-modes)). |
 | `"ignore"` | Allow deleting parts without masters |
 | `"cascade"` | Propagate restriction upward from part to master, then re-propagate downstream to all sibling parts |
+
+!!! version-changed "Changed in 2.3.7"
+    `Diagram.cascade()` checks `part_integrity="enforce"` itself. Through 2.3.6, the preview never raised this error; only `Table.delete()` checked, after deleting.
 
 With `"cascade"`, the restriction flows **upward** from a part table to its master: the restricted part rows identify which master rows are affected, those masters receive a restriction, and that restriction propagates back downstream through the normal cascade — deleting the entire compositional unit (master + all parts), not just the originally matched part rows.
 
@@ -34095,6 +34101,18 @@ Session.Trial.delete()
 # to break integrity, or part_integrity='cascade' to also delete master.
 ```
 
+A delete that starts at another table can also reach a Part table through the cascade. If it would delete part rows whose master rows it does not also delete, `delete()` raises an error before anything is deleted, and so does the `dj.Diagram.cascade()` preview:
+
+```python
+# Suppose Session.Trial also declared `-> Stimulus`.
+# Deleting a stimulus reaches its trials, but not their sessions:
+(Stimulus & {'stimulus_id': 3}).delete()
+# DataJointError: Attempt to delete part table ... before its master ...
+```
+
+!!! version-changed "Changed in 2.3.7"
+    This check compares rows and runs before deleting. Through 2.3.6, it ran after the deletes and compared tables, so a cascade that also deleted other rows of the master table was not caught.
+
 ### 4.4 Breaking Integrity (ignore)
 
 ```python
@@ -34296,7 +34314,7 @@ class TrialEvent(dj.Manual):  # Not a Part, but references Trial
 |-------|-------|----------|
 | "Cannot delete from Part directly" | Called Part.delete() with part_integrity="enforce" | Delete from master, or use part_integrity="ignore" or "cascade" |
 | "Cannot drop Part directly" | Called Part.drop() with part_integrity="enforce" | Drop master table, or use part_integrity="ignore" |
-| "Attempt to delete part before master" | Cascade would delete part without master | Use part_integrity="ignore" or "cascade" |
+| "Attempt to delete part table ... before its master ..." | A cascade would delete part rows without their master rows (raised by `delete()` and `dj.Diagram.cascade()`, before anything is deleted) | Delete from the master, or use part_integrity="ignore" or "cascade" |
 
 
 ---
@@ -41741,10 +41759,13 @@ The graph-driven approach resolves every known limitation of the prior error-dri
 | MySQL 8 + limited privileges | Crashes (error 1217, no table name) | Works — no error parsing needed |
 | PostgreSQL | Savepoint overhead per attempt | No errors triggered |
 | Multiple FKs to same child | One-at-a-time via retry loop | All paths resolved upfront |
-| Part integrity enforcement | Post-hoc check after delete | Data-driven post-check (no false positives) |
+| Part integrity enforcement | Post-hoc check after delete | Table-level check after delete, limited to tables with deleted rows |
 | Unloaded schemas | Crash with opaque error | Clear error: "activate schema X" |
 | Reusability | Delete-only | Delete, drop, export, prune |
 | Inspectability | Opaque recursive cascade | `counts()` preview + safemode confirmation before commit |
+
+!!! version-changed "Changed in 2.3.7"
+    The 2.2 part integrity check compared tables, not rows: a cascade that deleted part rows of one master row and also deleted other rows of the same master table passed the check. DataJoint 2.3.7 replaced it with a row-level check that runs while the cascade is built, before anything is deleted, in both `delete()` and the `Diagram.cascade()` preview. See [Cascade Spec](../reference/specs/cascade.md#part_integrity-modes).
 
 ## See Also
 

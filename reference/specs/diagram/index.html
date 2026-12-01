@@ -3517,7 +3517,7 @@
 <tbody>
 <tr>
 <td><code>"enforce"</code></td>
-<td>Default. The preview itself never errors; master-part integrity is enforced by <code>Table.delete()</code>'s post-check, which rolls back the delete if part rows would be removed without their masters (see <a href="../cascade/#part_integrity-modes">Cascade Spec</a>).</td>
+<td>Default. Raises <code>DataJointError</code> if the cascade reaches a part row whose master row it does not also reach. The preview and <code>Table.delete()</code> run the same check, before anything is deleted (see <a href="../cascade/#part_integrity-modes">Cascade Spec</a>).</td>
 </tr>
 <tr>
 <td><code>"ignore"</code></td>
@@ -3529,6 +3529,10 @@
 </tr>
 </tbody>
 </table>
+<div class="admonition version-changed">
+<p class="admonition-title">Changed in 2.3.7</p>
+<p><code>Diagram.cascade()</code> checks <code>part_integrity="enforce"</code> itself. Through 2.3.6, the preview never raised this error; only <code>Table.delete()</code> checked, after deleting.</p>
+</div>
 <p>With <code>"cascade"</code>, the restriction flows <strong>upward</strong> from a part table to its master: the restricted part rows identify which master rows are affected, those masters receive a restriction, and that restriction propagates back downstream through the normal cascade — deleting the entire compositional unit (master + all parts), not just the originally matched part rows.</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># Preview cascade impact across all loaded schemas</span>
 <span class="n">dj</span><span class="o">.</span><span class="n">Diagram</span><span class="o">.</span><span class="n">cascade</span><span class="p">(</span><span class="n">Session</span> <span class="o">&amp;</span> <span class="p">{</span><span class="s1">'subject_id'</span><span class="p">:</span> <span class="s1">'M001'</span><span class="p">})</span><span class="o">.</span><span class="n">counts</span><span class="p">()</span>

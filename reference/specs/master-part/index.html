@@ -7362,6 +7362,16 @@ matters.</p>
 <span class="c1"># Delete from master instead, or use part_integrity='ignore'</span>
 <span class="c1"># to break integrity, or part_integrity='cascade' to also delete master.</span>
 </code></pre></div>
+<p>A delete that starts at another table can also reach a Part table through the cascade. If it would delete part rows whose master rows it does not also delete, <code>delete()</code> raises an error before anything is deleted, and so does the <code>dj.Diagram.cascade()</code> preview:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># Suppose Session.Trial also declared `-&gt; Stimulus`.</span>
+<span class="c1"># Deleting a stimulus reaches its trials, but not their sessions:</span>
+<span class="p">(</span><span class="n">Stimulus</span> <span class="o">&amp;</span> <span class="p">{</span><span class="s1">'stimulus_id'</span><span class="p">:</span> <span class="mi">3</span><span class="p">})</span><span class="o">.</span><span class="n">delete</span><span class="p">()</span>
+<span class="c1"># DataJointError: Attempt to delete part table ... before its master ...</span>
+</code></pre></div>
+<div class="admonition version-changed">
+<p class="admonition-title">Changed in 2.3.7</p>
+<p>This check compares rows and runs before deleting. Through 2.3.6, it ran after the deletes and compared tables, so a cascade that also deleted other rows of the master table was not caught.</p>
+</div>
 <h3 id="44-breaking-integrity-ignore">4.4 Breaking Integrity (ignore)<a class="headerlink" href="#44-breaking-integrity-ignore" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><span class="c1"># Allow direct part deletion (master retains incomplete parts)</span>
 <span class="p">(</span><span class="n">Session</span><span class="o">.</span><span class="n">Trial</span> <span class="o">&amp;</span> <span class="p">{</span><span class="s1">'trial_idx'</span><span class="p">:</span> <span class="mi">1</span><span class="p">})</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">part_integrity</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">)</span>
@@ -7563,9 +7573,9 @@ matters.</p>
 <td>Drop master table, or use part_integrity="ignore"</td>
 </tr>
 <tr>
-<td>"Attempt to delete part before master"</td>
-<td>Cascade would delete part without master</td>
-<td>Use part_integrity="ignore" or "cascade"</td>
+<td>"Attempt to delete part table ... before its master ..."</td>
+<td>A cascade would delete part rows without their master rows (raised by <code>delete()</code> and <code>dj.Diagram.cascade()</code>, before anything is deleted)</td>
+<td>Delete from the master, or use part_integrity="ignore" or "cascade"</td>
 </tr>
 </tbody>
 </table>
