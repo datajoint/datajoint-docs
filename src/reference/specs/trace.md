@@ -288,7 +288,7 @@ Teams adopt the read surface incrementally:
 
 ## What is not in this specification
 
-- **Checking the `make()` contract.** `trace` and `self.upstream` make the contract easy to follow and to inspect, but the DataJoint Library does not check it at run time: reads through `self.upstream` are easy to follow, but nothing prevents a `make()` from reading other tables. Checking that a `make()` reads only from its declared ancestors and writes only to its target is outside the scope of this specification. See the [make() reproducibility contract](autopopulate.md#43-the-make-reproducibility-contract).
+- **Checking the `make()` contract.** `trace` and `self.upstream` make the contract easy to follow and to inspect, but the DataJoint Library does not check it at run time: nothing prevents a `make()` from reading tables other than through `self.upstream`. Checking that a `make()` reads only from its declared ancestors and writes only to its target is outside the scope of this specification. See the [make() reproducibility contract](autopopulate.md#43-the-make-reproducibility-contract).
 - **Row-level lineage metadata in storage**. The features here provide the *graph operation* and the *per-`make()` read surface*; persisting per-row upstream projections (as silver-layer publishing does) is a downstream consumer concern, outside the scope of this specification.
 
 ## References
