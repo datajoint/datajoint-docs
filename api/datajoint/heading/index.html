@@ -5725,6 +5725,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#datajoint.heading.split_type_comment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        split_type_comment
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#datajoint.heading.Attribute" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6642,6 +6653,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#datajoint.heading.split_type_comment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        split_type_comment
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#datajoint.heading.Attribute" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -7024,6 +7046,98 @@ including attribute types, constraints, and lineage information.</p>
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="datajoint.heading.split_type_comment" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">split_type_comment</span>
+
+
+<a href="#datajoint.heading.split_type_comment" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">split_type_comment</span><span class="p">(</span><span class="n">comment</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Split a column comment into the declared type it records and the user comment.</p>
+<p><code>declare</code> writes a core type or a codec type at the start of the column
+comment as <code>:type:</code>. A type is read back only if it is one that <code>declare</code>
+writes there: a core type (<code>int32</code>, <code>uuid</code>, <code>varchar(255)</code>, ...) or a
+codec type (<code>&lt;blob&gt;</code>, <code>&lt;blob@store&gt;</code>, ...). Any other comment, including
+one whose marker spans lines, is a plain comment and is returned whole.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>comment</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span> or None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The column comment as stored in the database.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="tuple">tuple</span>[<span title="str">str</span> or None, <span title="str">str</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>(type, comment)</code>. <code>type</code> is None when the comment records no type.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
 
 
 
@@ -7427,11 +7541,15 @@ Default values are not included.</p>
     <div class="doc doc-contents ">
 
         <p>True if the value is stored in external hash-addressed storage.</p>
-<p>Covers <code>&lt;hash@&gt;</code> (external-only) and <code>&lt;blob@&gt;</code>/<code>&lt;attach@&gt;</code> <em>with</em>
-a store. Inline <code>&lt;blob&gt;</code>/<code>&lt;attach&gt;</code> (no store) return False — their
-bytes live in the column, so there is nothing in object storage to
-collect. The <code>store is not None</code> test mirrors the framework's own
-<code>is_store</code> determination (see <code>declare</code>/<code>Heading</code> compilation).</p>
+<p>Decided by the codec chain, not the codec name: True when a
+<code>HashCodec</code> appears anywhere in it. That covers <code>&lt;hash@&gt;</code>,
+<code>&lt;blob@&gt;</code> and <code>&lt;attach@&gt;</code>, and any custom codec whose <code>get_dtype</code>
+leads to one of them. Inline <code>&lt;blob&gt;</code>/<code>&lt;attach&gt;</code> (no store) resolve
+to <code>bytes</code> and return False: their bytes live in the column, so there
+is nothing in object storage to collect.</p>
+<p>A chain that cannot be resolved also returns True. Where its values are
+stored is unknown, so garbage collection must scan the column rather
+than count its objects as orphans.</p>
 
     </div>
 
@@ -7461,10 +7579,13 @@ collect. The <code>store is not None</code> test mirrors the framework's own
     <div class="doc doc-contents ">
 
         <p>True if the value is stored in schema-addressed storage.</p>
-<p>Covers <code>&lt;object@&gt;</code>, <code>&lt;npy@&gt;</code>, and any custom <code>SchemaCodec</code>
-subclass — recognized by codec <em>type</em>, not name, so third-party codecs
-are included (see #1469). Schema-addressed storage is external-only, so
-no store guard is needed.</p>
+<p>Decided by codec <em>type</em>, not name (see #1469): True when a
+<code>SchemaCodec</code> appears anywhere in the codec chain. That covers
+<code>&lt;object@&gt;</code>, <code>&lt;npy@&gt;</code>, custom <code>SchemaCodec</code> subclasses, and any
+custom codec whose <code>get_dtype</code> leads to one of them.
+Schema-addressed storage is external-only, so no store guard is needed.</p>
+<p>As in :attr:<code>is_hash_object</code>, a chain that cannot be resolved returns
+True.</p>
 
     </div>
 
@@ -7948,7 +8069,8 @@ through functional dependencies.</p>
     <div class="doc doc-contents ">
 
         <p>Names of attributes stored in external hash-addressed storage (<code>&lt;hash@&gt;</code>,
-external <code>&lt;blob@&gt;</code>/<code>&lt;attach@&gt;</code>). See :attr:<code>Attribute.is_hash_object</code>.</p>
+external <code>&lt;blob@&gt;</code>/<code>&lt;attach@&gt;</code>, and custom codecs that store through
+them). See :attr:<code>Attribute.is_hash_object</code>.</p>
 
     </div>
 
@@ -7978,7 +8100,8 @@ external <code>&lt;blob@&gt;</code>/<code>&lt;attach@&gt;</code>). See :attr:<co
     <div class="doc doc-contents ">
 
         <p>Names of attributes stored in schema-addressed storage (<code>&lt;object@&gt;</code>,
-<code>&lt;npy@&gt;</code>, custom <code>SchemaCodec</code>). See :attr:<code>Attribute.is_schema_object</code>.</p>
+<code>&lt;npy@&gt;</code>, custom <code>SchemaCodec</code>, and custom codecs that store through
+them). See :attr:<code>Attribute.is_schema_object</code>.</p>
 
     </div>
 

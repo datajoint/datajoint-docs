@@ -5375,10 +5375,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#95-safe-deletion-in-production" class="md-nav__link">
+  <a href="#95-deletion-in-production" class="md-nav__link">
     <span class="md-ellipsis">
       
-        9.5 Safe Deletion in Production
+        9.5 Deletion in Production
       
     </span>
   </a>
@@ -7527,10 +7527,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#95-safe-deletion-in-production" class="md-nav__link">
+  <a href="#95-deletion-in-production" class="md-nav__link">
     <span class="md-ellipsis">
       
-        9.5 Safe Deletion in Production
+        9.5 Deletion in Production
       
     </span>
   </a>
@@ -7951,16 +7951,19 @@ Delete: Remove entities and all dependent data (cascading)
 <span class="n">Subject</span><span class="o">.</span><span class="n">delete</span><span class="p">()</span>
 </code></pre></div>
 <h3 id="44-safe-mode">4.4 Safe Mode<a class="headerlink" href="#44-safe-mode" title="Permanent link">&para;</a></h3>
-<p>When <code>prompt=True</code> (default from config):</p>
-<div class="highlight"><pre><span></span><code>About to delete:
-  Subject: 1 rows
-  Session: 5 rows
-  Trial: 150 rows
-  SessionAnalysis: 150 rows
-
-Commit deletes? [yes, No]:
+<p>When <code>prompt=True</code> (default from config), <code>delete()</code> logs the row count of each
+affected table, runs the cascade inside its transaction, and then, if any rows matched,
+asks:</p>
+<div class="highlight"><pre><span></span><code>Commit deletes? [yes, No]:
 </code></pre></div>
-<p>Disable for automated scripts:</p>
+<p>Answering <code>yes</code> commits. Answering <code>no</code>, or pressing Enter, rolls everything back.
+Any other answer repeats the question.</p>
+<p>The transaction stays open while the question waits, so other users' writes and schema
+changes on the affected tables may wait too, and reads can queue behind a waiting schema
+change. On a shared server, an unanswered prompt can stall other users, so this mode is
+intended for interactive development. With the default
+<code>transaction=True</code>, <code>prompt=True</code> inside an ongoing transaction raises <code>DataJointError</code>.</p>
+<p>Disable for production and automated scripts (Section 9.5):</p>
 <div class="highlight"><pre><span></span><code><span class="n">Subject</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">prompt</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </code></pre></div>
 <h3 id="45-transaction-control">4.5 Transaction Control<a class="headerlink" href="#45-transaction-control" title="Permanent link">&para;</a></h3>
@@ -7970,6 +7973,9 @@ Commit deletes? [yes, No]:
 <span class="c1"># Non-transactional (for nested transactions)</span>
 <span class="p">(</span><span class="n">Subject</span> <span class="o">&amp;</span> <span class="n">condition</span><span class="p">)</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">transaction</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </code></pre></div>
+<p>With <code>transaction=False</code>, <code>delete()</code> asks no confirmation, even with <code>prompt=True</code>. Each
+<code>DELETE</code> takes effect as it runs, and <code>delete()</code> does not roll it back; an enclosing
+transaction, if any, decides whether the deletes are committed.</p>
 <h3 id="46-part-table-constraints">4.6 Part Table Constraints<a class="headerlink" href="#46-part-table-constraints" title="Permanent link">&para;</a></h3>
 <p>Cannot delete from part tables without deleting from master (by default):</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># Error: cannot delete part without master</span>
@@ -8237,13 +8243,19 @@ Commit deletes? [yes, No]:
 <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">all_rows</span><span class="p">:</span>
     <span class="n">Subject</span><span class="o">.</span><span class="n">insert1</span><span class="p">(</span><span class="n">row</span><span class="p">)</span>  <span class="c1"># Slow!</span>
 </code></pre></div>
-<h3 id="95-safe-deletion-in-production">9.5 Safe Deletion in Production<a class="headerlink" href="#95-safe-deletion-in-production" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><span class="c1"># Always use prompt in interactive sessions</span>
-<span class="p">(</span><span class="n">Subject</span> <span class="o">&amp;</span> <span class="n">condition</span><span class="p">)</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">prompt</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-
-<span class="c1"># Disable only in tested automated scripts</span>
-<span class="p">(</span><span class="n">Subject</span> <span class="o">&amp;</span> <span class="n">condition</span><span class="p">)</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">prompt</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<h3 id="95-deletion-in-production">9.5 Deletion in Production<a class="headerlink" href="#95-deletion-in-production" title="Permanent link">&para;</a></h3>
+<p>The confirmation prompt is for interactive development (Section 4.4). In production,
+preview the delete outside any transaction, then delete without the prompt:</p>
+<div class="highlight"><pre><span></span><code><span class="n">restricted</span> <span class="o">=</span> <span class="n">Subject</span> <span class="o">&amp;</span> <span class="n">condition</span>
+<span class="n">dj</span><span class="o">.</span><span class="n">Diagram</span><span class="o">.</span><span class="n">cascade</span><span class="p">(</span><span class="n">restricted</span><span class="p">)</span><span class="o">.</span><span class="n">counts</span><span class="p">()</span>  <span class="c1"># preview</span>
+<span class="n">restricted</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">prompt</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </code></pre></div>
+<p>If <code>delete()</code> gets a <code>part_integrity</code>, pass the same value to the preview so that both
+cover the same rows. With <code>part_integrity="enforce"</code>, both the preview and <code>delete()</code>
+raise <code>DataJointError</code> when the cascade would delete a part row whose master row is not
+also deleted, before any row is deleted. Through 2.3.6, the check ran only in <code>delete()</code>,
+after the deletes, and compared tables rather than rows.</p>
+<p>See <a href="../../../how-to/delete-data/#interactive-and-production-deletes">Delete Data</a>.</p>
 <hr />
 <h2 id="10-quick-reference">10. Quick Reference<a class="headerlink" href="#10-quick-reference" title="Permanent link">&para;</a></h2>
 <table>

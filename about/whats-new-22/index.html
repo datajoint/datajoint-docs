@@ -7293,6 +7293,13 @@
 <p>When a child has multiple restricted ancestors, convergence depends on the mode: <code>cascade()</code> uses OR (any path marks a row for deletion), <code>restrict()</code> uses AND (all conditions must match).</p>
 <p>When a child references the same parent through multiple foreign keys (e.g., <code>source_mouse</code> and <code>target_mouse</code> both referencing <code>Mouse</code>), these paths always combine with OR regardless of the mode — each FK path is an independent reason for the child row to be affected.</p>
 <h3 id="safe-delete-workflow">Safe Delete Workflow<a class="headerlink" href="#safe-delete-workflow" title="Permanent link">&para;</a></h3>
+<div class="admonition note">
+<p class="admonition-title">Current guidance</p>
+<p>The prompt waits for an answer while the delete transaction is open, so it is meant
+for development. In production, preview with <code>Diagram.cascade()</code> and then delete with
+<code>prompt=False</code>. This replaces the advice below that the prompt is safer than a preview
+made before the delete. See <a href="../../how-to/delete-data/#interactive-and-production-deletes">Interactive and Production Deletes</a>.</p>
+</div>
 <p>With <code>safemode=True</code> (the default), <code>delete()</code> provides a built-in preview-and-confirm workflow:</p>
 <ol>
 <li>Builds the cascade diagram and computes all affected tables</li>

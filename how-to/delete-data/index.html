@@ -3142,13 +3142,41 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#confirmation-prompt" class="md-nav__link">
+  <a href="#interactive-and-production-deletes" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Confirmation Prompt
+        Interactive and Production Deletes
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Interactive and Production Deletes">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#confirmation-prompt-for-development" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Confirmation Prompt for Development
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#production-deletes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Production Deletes
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -6532,13 +6560,41 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#confirmation-prompt" class="md-nav__link">
+  <a href="#interactive-and-production-deletes" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Confirmation Prompt
+        Interactive and Production Deletes
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Interactive and Production Deletes">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#confirmation-prompt-for-development" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Confirmation Prompt for Development
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#production-deletes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Production Deletes
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -6755,8 +6811,8 @@
 <span class="p">(</span><span class="n">Subject</span> <span class="o">&amp;</span> <span class="p">{</span><span class="s1">'subject_id'</span><span class="p">:</span> <span class="s1">'M001'</span><span class="p">})</span><span class="o">.</span><span class="n">delete</span><span class="p">()</span>
 </code></pre></div>
 <p>This maintains referential integrity—no orphaned records remain.</p>
-<h2 id="confirmation-prompt">Confirmation Prompt<a class="headerlink" href="#confirmation-prompt" title="Permanent link">&para;</a></h2>
-<p>The <code>prompt</code> parameter controls confirmation behavior:</p>
+<h2 id="interactive-and-production-deletes">Interactive and Production Deletes<a class="headerlink" href="#interactive-and-production-deletes" title="Permanent link">&para;</a></h2>
+<p>The <code>prompt</code> parameter controls whether <code>delete()</code> asks for confirmation:</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># Uses dj.config['safemode'] setting (default behavior)</span>
 <span class="p">(</span><span class="n">Subject</span> <span class="o">&amp;</span> <span class="n">key</span><span class="p">)</span><span class="o">.</span><span class="n">delete</span><span class="p">()</span>
 
@@ -6766,14 +6822,67 @@
 <span class="c1"># Explicitly require confirmation</span>
 <span class="p">(</span><span class="n">Subject</span> <span class="o">&amp;</span> <span class="n">key</span><span class="p">)</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">prompt</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </code></pre></div>
-<p>When prompted, you'll see what will be deleted:</p>
-<div class="highlight"><pre><span></span><code>About to delete:
-  1 rows from `lab`.`subject`
-  5 rows from `lab`.`session`
-  127 rows from `lab`.`trial`
-
-Proceed? [yes, No]:
+<h3 id="confirmation-prompt-for-development">Confirmation Prompt for Development<a class="headerlink" href="#confirmation-prompt-for-development" title="Permanent link">&para;</a></h3>
+<p>With <code>prompt=True</code>, <code>delete()</code> logs the row count of each affected table, opens a
+transaction, runs the whole cascade inside it, and then, if any rows matched, asks
+whether to commit.
+Answering <code>yes</code> commits. Answering <code>no</code>, or pressing Enter, rolls everything back.
+Any other answer repeats the question:</p>
+<div class="highlight"><pre><span></span><code>[2026-01-15 10:30:00] `lab`.`subject` (1 tuples)
+[2026-01-15 10:30:00] `lab`.`session` (5 tuples)
+[2026-01-15 10:30:00] `lab`.`trial` (127 tuples)
+[2026-01-15 10:30:00] Deleting 127 rows from `lab`.`trial`
+[2026-01-15 10:30:00] Deleting 5 rows from `lab`.`session`
+[2026-01-15 10:30:00] Deleting 1 rows from `lab`.`subject`
+Commit deletes? [yes, No]:
 </code></pre></div>
+<p>This mode is meant for prototyping and development, where you watch the delete
+happen and can back out of it.</p>
+<div class="admonition warning">
+<p class="admonition-title">The prompt waits inside an open transaction</p>
+<p>When the question appears, the deletes have already run and the transaction stays
+open until someone answers. While it waits, other users' writes and schema changes
+on the affected tables may wait too, and reads can queue behind a waiting schema
+change such as <code>ALTER TABLE</code>. On a shared server, an unanswered prompt can stall
+other users. Through 2.3.6, pressing Ctrl-C at the prompt leaves the transaction
+open; from 2.3.7, it rolls the deletes back.</p>
+</div>
+<h3 id="production-deletes">Production Deletes<a class="headerlink" href="#production-deletes" title="Permanent link">&para;</a></h3>
+<p>In production, decide what to delete before any transaction opens. Preview the delete,
+then run it with <code>prompt=False</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">datajoint</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">dj</span>
+
+<span class="n">restricted</span> <span class="o">=</span> <span class="n">Session</span> <span class="o">&amp;</span> <span class="p">{</span><span class="s1">'subject_id'</span><span class="p">:</span> <span class="s1">'M001'</span><span class="p">}</span>
+
+<span class="c1"># 1. Preview: read-only, opens no transaction</span>
+<span class="n">counts</span> <span class="o">=</span> <span class="n">dj</span><span class="o">.</span><span class="n">Diagram</span><span class="o">.</span><span class="n">cascade</span><span class="p">(</span><span class="n">restricted</span><span class="p">)</span><span class="o">.</span><span class="n">counts</span><span class="p">()</span>
+<span class="c1"># {'`lab`.`session`': 3, '`lab`.`trial`': 45, '`lab`.`processed_data`': 45}</span>
+
+<span class="c1"># 2. After reviewing the counts, delete without the prompt</span>
+<span class="n">restricted</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">prompt</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p>If you pass <code>part_integrity</code> to <code>delete()</code>, pass the same value to <code>Diagram.cascade()</code>,
+so that the preview covers the same rows. With <code>part_integrity="enforce"</code> (the default),
+a cascade that would delete a part row without also deleting its master row raises a
+<code>DataJointError</code> ("Attempt to delete part table ... before its master ..."). The preview
+raises the same error, so <code>Diagram.cascade()</code> tells you before you call <code>delete()</code>, and
+<code>delete()</code> refuses before it deletes anything.</p>
+<div class="admonition version-changed">
+<p class="admonition-title">Changed in 2.3.7</p>
+<p>Through 2.3.6, the <code>part_integrity</code> check ran only in <code>delete()</code>, after the deletes,
+and compared tables rather than rows: it raised an error only when rows were deleted
+from a part table and none from its master table. A cascade that also deleted other
+rows of the master table could commit part rows deleted without their master, and
+with <code>transaction=False</code> the rows were already deleted when the error was raised.
+The preview did not run the check.</p>
+</div>
+<p><code>delete(prompt=False)</code> runs the cascade in a transaction and commits as soon as the
+deletes finish. The preview opens no transaction, so rows can change between the preview
+and the delete; the delete removes whatever matches the restriction when it runs.
+<a href="#inspecting-cascade-before-deleting">Inspecting Cascade Before Deleting</a> shows the
+counts and a diagram of the affected tables, and how to iterate the cascade to see the
+rows themselves. See <a href="../deploy-production/">Deploy to Production</a> for turning off
+<code>safemode</code> in production processes.</p>
 <h2 id="safe-mode-configuration">Safe Mode Configuration<a class="headerlink" href="#safe-mode-configuration" title="Permanent link">&para;</a></h2>
 <p>Control the default prompting behavior:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">datajoint</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">dj</span>
@@ -6781,7 +6890,7 @@ Proceed? [yes, No]:
 <span class="c1"># Check current setting</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">dj</span><span class="o">.</span><span class="n">config</span><span class="p">[</span><span class="s1">'safemode'</span><span class="p">])</span>
 
-<span class="c1"># Disable prompts globally (use with caution)</span>
+<span class="c1"># Disable prompts globally (production processes)</span>
 <span class="n">dj</span><span class="o">.</span><span class="n">config</span><span class="p">[</span><span class="s1">'safemode'</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span>
 
 <span class="c1"># Re-enable prompts</span>
@@ -6802,6 +6911,9 @@ Proceed? [yes, No]:
     <span class="p">(</span><span class="n">Table2</span> <span class="o">&amp;</span> <span class="n">key2</span><span class="p">)</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">transaction</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
     <span class="n">Table3</span><span class="o">.</span><span class="n">insert</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span>
 </code></pre></div>
+<p>With <code>transaction=False</code>, <code>delete()</code> asks no confirmation, even with <code>prompt=True</code>.
+Each <code>DELETE</code> takes effect as it runs, and <code>delete()</code> does not roll it back. Inside
+your own transaction, as above, that transaction commits or rolls back the deletes.</p>
 <h2 id="part-tables">Part Tables<a class="headerlink" href="#part-tables" title="Permanent link">&para;</a></h2>
 <p>Part tables cannot be deleted directly by default (master-part integrity):</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># This raises an error</span>
@@ -6886,21 +6998,31 @@ Proceed? [yes, No]:
 <p class="admonition-title">New in 2.2</p>
 <p>Cascade inspection via <code>dj.Diagram</code> was added in DataJoint 2.2.</p>
 </div>
-<p>With <code>safemode=True</code> (the default), <code>delete()</code> provides a built-in safety workflow: it executes the cascade inside a transaction, shows all affected tables and row counts, and asks <strong>"Commit deletes?"</strong> before committing. Declining rolls back all changes.</p>
-<p>For programmatic preview without executing, or for complex scenarios — working across schemas or visualizing the dependency graph — use <code>Diagram.cascade()</code> to inspect the cascade:</p>
+<p><code>delete(prompt=True)</code> logs the affected tables and row counts, but it asks for confirmation only after running the deletes inside an open transaction (see <a href="#interactive-and-production-deletes">Interactive and Production Deletes</a>). To preview a delete without running it, to work across schemas, or to visualize the dependency graph, use <code>Diagram.cascade()</code>:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">datajoint</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">dj</span>
 
+<span class="n">restricted</span> <span class="o">=</span> <span class="n">Session</span> <span class="o">&amp;</span> <span class="p">{</span><span class="s1">'subject_id'</span><span class="p">:</span> <span class="s1">'M001'</span><span class="p">}</span>
+
 <span class="c1"># 1. Preview: see affected tables and row counts (across all loaded schemas)</span>
-<span class="n">cascade</span> <span class="o">=</span> <span class="n">dj</span><span class="o">.</span><span class="n">Diagram</span><span class="o">.</span><span class="n">cascade</span><span class="p">(</span><span class="n">Session</span> <span class="o">&amp;</span> <span class="p">{</span><span class="s1">'subject_id'</span><span class="p">:</span> <span class="s1">'M001'</span><span class="p">})</span>
+<span class="n">cascade</span> <span class="o">=</span> <span class="n">dj</span><span class="o">.</span><span class="n">Diagram</span><span class="o">.</span><span class="n">cascade</span><span class="p">(</span><span class="n">restricted</span><span class="p">)</span>
 <span class="n">counts</span> <span class="o">=</span> <span class="n">cascade</span><span class="o">.</span><span class="n">counts</span><span class="p">()</span>
 <span class="c1"># {'`lab`.`session`': 3, '`lab`.`trial`': 45, '`lab`.`processed_data`': 45}</span>
 
 <span class="c1"># 2. Visualize the cascade subgraph (in Jupyter)</span>
 <span class="n">cascade</span>
 
-<span class="c1"># 3. Execute via Table.delete() after reviewing</span>
-<span class="p">(</span><span class="n">Session</span> <span class="o">&amp;</span> <span class="p">{</span><span class="s1">'subject_id'</span><span class="p">:</span> <span class="s1">'M001'</span><span class="p">})</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">prompt</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="c1"># 3. See the rows: each item is a table restricted to the rows to be deleted</span>
+<span class="k">for</span> <span class="n">table</span> <span class="ow">in</span> <span class="n">cascade</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">table</span><span class="o">.</span><span class="n">full_table_name</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">table</span><span class="p">))</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">table</span><span class="o">.</span><span class="n">head</span><span class="p">(</span><span class="mi">5</span><span class="p">))</span>  <span class="c1"># first rows; table.keys() returns all primary keys</span>
+
+<span class="c1"># 4. Execute via Table.delete() after reviewing</span>
+<span class="n">restricted</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">prompt</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </code></pre></div>
+<p>If you delete with a non-default <code>part_integrity</code>, pass the same value to
+<code>Diagram.cascade()</code>. With the default, <code>"enforce"</code>, the preview raises the same error
+as <code>delete()</code> when the cascade would delete part rows without their master rows (from
+2.3.7; see <a href="#production-deletes">Production Deletes</a>).</p>
 <h3 id="when-to-use">When to Use<a class="headerlink" href="#when-to-use" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Preview blast radius</strong>: Understand what a cascade delete will affect before committing</li>

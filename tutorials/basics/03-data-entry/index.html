@@ -1836,10 +1836,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#5-configure-safe-mode-for-production" class="md-nav__link">
+  <a href="#5-in-production-preview-before-deleting" class="md-nav__link">
     <span class="md-ellipsis">
       
-        5. Configure Safe Mode for Production
+        5. In Production, Preview Before Deleting
       
     </span>
   </a>
@@ -6916,10 +6916,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#5-configure-safe-mode-for-production" class="md-nav__link">
+  <a href="#5-in-production-preview-before-deleting" class="md-nav__link">
     <span class="md-ellipsis">
       
-        5. Configure Safe Mode for Production
+        5. In Production, Preview Before Deleting
       
     </span>
   </a>
@@ -8031,7 +8031,7 @@ print(f"Total subjects: {len(Subject())}")</div>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=0b1132ca">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=602daaf7">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -9240,11 +9240,9 @@ print(f"Session inserted with {len(Session.Trial &amp; {'subject_id': 'M007'})} 
     <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">summary</span><span class="p">())</span>
 <span class="n">Subject</span><span class="o">.</span><span class="n">insert</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span>
 </pre></div>
-<h3 id="5-configure-safe-mode-for-production">5. Configure Safe Mode for Production<a class="anchor-link" href="#5-configure-safe-mode-for-production">¶</a></h3><div class="highlight"><pre><span></span><span class="c1"># In production scripts, explicitly control prompt behavior</span>
-<span class="p">(</span><span class="n">Subject</span> <span class="o">&amp;</span> <span class="n">condition</span><span class="p">)</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">prompt</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>  <span class="c1"># No confirmation</span>
-
-<span class="c1"># Or configure globally via settings</span>
-<span class="n">dj</span><span class="o">.</span><span class="n">config</span><span class="p">[</span><span class="s1">'safemode'</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>  <span class="c1"># Require confirmation by default</span>
+<h3 id="5-in-production-preview-before-deleting">5. In Production, Preview Before Deleting<a class="anchor-link" href="#5-in-production-preview-before-deleting">¶</a></h3><p>The confirmation prompt (<code>safemode=True</code>) is for development: it waits for an answer while the delete transaction is open, which can stall other users of a shared server. In production, preview first, then delete with <code>prompt=False</code> (see <a href="../../../how-to/delete-data/#interactive-and-production-deletes">Delete Data</a>):</p>
+<div class="highlight"><pre><span></span><span class="n">dj</span><span class="o">.</span><span class="n">Diagram</span><span class="o">.</span><span class="n">cascade</span><span class="p">(</span><span class="n">Subject</span> <span class="o">&amp;</span> <span class="n">condition</span><span class="p">)</span><span class="o">.</span><span class="n">counts</span><span class="p">()</span>  <span class="c1"># Preview: no transaction</span>
+<span class="p">(</span><span class="n">Subject</span> <span class="o">&amp;</span> <span class="n">condition</span><span class="p">)</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">prompt</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>       <span class="c1"># Delete without confirmation</span>
 </pre></div>
 </div>
 </div>

@@ -8768,19 +8768,42 @@ If this table has populated dependent tables, this will fail.</p>
 <p>Uses graph-driven cascade: builds a dependency diagram, propagates
 restrictions to all descendants, then deletes in reverse topological
 order (leaves first).</p>
-<p>With <code>safemode=True</code> (the default), delete previews all affected
-tables and row counts, executes within a transaction, and asks for
-confirmation before committing. Declining rolls back all changes —
-effectively a built-in dry run.</p>
-<p>To preview cascade impact without executing, use <code>Diagram</code>::</p>
-<pre><code>dj.Diagram.cascade(MyTable &amp; restriction).counts()
+<p>With <code>prompt=True</code> (the default while <code>safemode=True</code>), delete logs
+all affected tables and row counts, runs the deletes inside a
+transaction, and then, if any rows matched, asks for confirmation
+before committing: <code>yes</code> commits; <code>no</code> or Enter (the default) rolls
+back; any other answer repeats the question. The transaction stays open
+while the prompt waits, so other users' writes and schema changes on
+the affected tables may wait until it is answered, and reads can queue
+behind a waiting schema change. This mode is meant for interactive
+development and prototyping, where holding the transaction open is not
+critical.</p>
+<p>In production, or on a database shared with other users, preview the
+delete first, then delete without the prompt. The deletes then run in
+a short transaction that commits as soon as they finish::</p>
+<pre><code>restricted = MyTable &amp; restriction
+cascade = dj.Diagram.cascade(restricted)
+cascade.counts()  # rows per affected table
+restricted.delete(prompt=False)
 </code></pre>
+<p>The preview covers the same tables and restrictions as delete, as long
+as both get the same <code>part_integrity</code>, and reading it opens no
+transaction. The <code>part_integrity="enforce"</code> check itself runs only in
+delete. To see the rows themselves, iterate over the cascade: each
+item is a table restricted to the rows that would be deleted, so
+<code>len()</code>, <code>keys()</code> and <code>head()</code> work on it. The preview holds no
+locks, so rows can change before the delete runs.</p>
 <p>Args:
     transaction: If <code>True</code>, use of the entire delete becomes an atomic transaction.
         This is the default and recommended behavior. Set to <code>False</code> if this delete is
-        nested within another transaction.
-    prompt: If <code>True</code>, show what will be deleted and ask for confirmation.
-        If <code>False</code>, delete without confirmation. Default is <code>dj.config['safemode']</code>.
+        nested within another transaction. With <code>transaction=False</code>, no confirmation
+        is asked, even when <code>prompt=True</code>, and delete does not roll back its own
+        deletes: an enclosing transaction, if any, decides whether they are committed.
+    prompt: If <code>True</code>, show what will be deleted and ask for confirmation before
+        committing, with the delete transaction held open until the answer; meant for
+        interactive use. If <code>False</code>, delete without confirmation and commit as soon as
+        the deletes finish (inside an open transaction, the delete joins it instead);
+        use this in production, after a preview. Default is <code>dj.config['safemode']</code>.
     part_integrity: Policy for master-part integrity. One of:
         - <code>"enforce"</code> (default): Error if parts would be deleted without masters.
         - <code>"ignore"</code>: Allow deleting parts without masters (breaks integrity).
@@ -8788,7 +8811,8 @@ effectively a built-in dry run.</p>
 <p>Returns:
     Number of deleted rows (excluding those from dependent tables).</p>
 <p>Raises:
-    DataJointError: When deleting within an existing transaction.
+    DataJointError: When <code>prompt=True</code>, <code>transaction=True</code> and a transaction is already
+        open. With <code>prompt=False</code>, the delete joins the open transaction instead.
     DataJointError: Deleting a part table before its master (when part_integrity="enforce").
     ValueError: Invalid part_integrity value.</p>
 

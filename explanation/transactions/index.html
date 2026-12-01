@@ -6587,8 +6587,11 @@ table in reverse topological order. To keep that cascade all-or-nothing, <code>d
 runs inside a transaction by default (<code>transaction=True</code>), so a failure partway
 through rolls back the entire cascade rather than leaving descendants deleted and
 ancestors intact. The only reason to opt out with <code>delete(transaction=False)</code> is
-when the delete is already running inside a transaction you opened, since a nested
-transaction is not allowed.</p>
+when the delete is already running inside a transaction you opened: with <code>prompt=True</code>
+a nested transaction raises an error, and with <code>prompt=False</code> <code>delete()</code> joins the open
+transaction on its own. With <code>transaction=False</code>, <code>delete()</code> asks no
+confirmation and does not roll back its own deletes: each <code>DELETE</code> takes effect as it
+runs, and your transaction decides whether they are committed.</p>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../computation-model/">Computation Model</a> — how <code>populate()</code> wraps each

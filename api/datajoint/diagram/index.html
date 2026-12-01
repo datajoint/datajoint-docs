@@ -3229,6 +3229,28 @@ the seed table and its affected descendants.</p>
 </tr>
 </tbody>
 </table>
+<p><span class="doc-section-title">Raises:</span></p>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr class="doc-section-item">
+<td>
+<code><a class="autorefs autorefs-internal" href="../errors/#datajoint.errors.DataJointError" title="DataJointError (datajoint.errors.DataJointError)">DataJointError</a></code>
+</td>
+<td>
+<div class="doc-md-description">
+<p>With <code>part_integrity="enforce"</code>, if the cascade reaches a part
+row whose master row it does not also reach.</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
 <p><span class="doc-section-title">Examples:</span></p>
 <div class="highlight"><pre><span></span><code><span class="gp">&gt;&gt;&gt; </span><span class="c1"># Preview cascade impact across all downstream schemas</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="n">dj</span><span class="o">.</span><span class="n">Diagram</span><span class="o">.</span><span class="n">cascade</span><span class="p">(</span><span class="n">Session</span> <span class="o">&amp;</span> <span class="s1">'subject_id=1'</span><span class="p">)</span><span class="o">.</span><span class="n">counts</span><span class="p">()</span>
