@@ -125,7 +125,7 @@ unfinished problem by one step. The rows written during a call are picked up by 
 one. The `make()` decides when to stop by not writing a next iterate.
 
 The key written is derived from the job's key (`iteration + 1`), so a re-run of the same
-job targets the same row. The `iteration` attribute is the modelled link back to the step
+job targets the same row. The `iteration` attribute is the modeled link back to the step
 that wrote it, and `_prov` records the `Refine` job. A runnable version is in
 [`examples/iterative_entry_writes.py`](https://github.com/datajoint/datajoint-docs/blob/main/examples/iterative_entry_writes.py).
 
@@ -136,11 +136,13 @@ again, someone entered the row directly, or two jobs target the same key. Choose
 happens:
 
 **Error.** A plain `insert1` raises `DuplicateError`. The whole `make()` is rolled back,
-including the job's own row, and the job is recorded as failed. Use it when an existing
+including the job's own row, and `populate()` raises the error (with
+`reserve_jobs=True`, the job is also marked as an error in the jobs table). Use it when an existing
 row means something is wrong.
 
 **Verify.** Insert the row if it is absent; if it is present, check that it holds the
-same values, and raise an error if it does not:
+same values, and raise an error if it does not. `insert` has no option for this, so
+write the check in your code, for example as a helper:
 
 ```python
 def insert1_or_verify(table, row):
@@ -188,7 +190,7 @@ that nothing has been computed from.
 ## Clean up after deleting a job's rows
 
 Deleting a job's row does not delete the entry rows it wrote, because no foreign key
-connects them. Delete them yourself, through the modelled attribute. To repeat the
+connects them. Delete them yourself, through the modeled attribute. To repeat the
 iterative computation of problem 1 from iteration 3:
 
 ```python
@@ -204,7 +206,7 @@ above decides what happens.
 
 ## Find the rows a job wrote
 
-When there is no modelled attribute to restrict on, restrict on `_prov`. The condition
+When there is no modeled attribute to restrict on, restrict on `_prov`. The condition
 must be written as a string, because a dict restriction cannot reach a hidden attribute:
 
 ```python
@@ -222,9 +224,9 @@ To read the `_prov` value itself, use SQL until 2.4; see
 
 ## See also
 
-- [Writing to Entry Tables from make()](../explanation/writing-to-entry-tables.md): when
+- [Writing to Entry Tables from make()](../explanation/writing-to-entry-tables.md) — when
   and why
-- [Record Data Origin](record-data-origin.md): capture, configuration, and querying
+- [Record Data Origin](record-data-origin.md) — capture, configuration, and querying
   `_prov`
-- [Run Computations](run-computations.md): `populate()` and `make()`
-- [Delete Data](delete-data.md): cascading deletes
+- [Run Computations](run-computations.md) — `populate()` and `make()`
+- [Delete Data](delete-data.md) — cascading deletes

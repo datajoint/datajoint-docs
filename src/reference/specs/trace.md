@@ -49,7 +49,7 @@ DataJoint's `make(self, key)` convention has always been:
 Read from self's declared upstream dependencies; write to self (and its Parts).
 ```
 
-This is the **read/write boundary**: data flows in from declared ancestors and out to the target table and its Parts. Anything that crosses this boundary in another direction undermines reproducibility — a `fetch` from an undeclared table makes that dependency invisible to the FK graph; an `insert` into another table sneaks rows past it. (The full rule set is the [make() reproducibility contract](autopopulate.md#43-the-make-reproducibility-contract).)
+This is the **read/write boundary**: data flows in from declared ancestors and out to the target table and its Parts. Anything that crosses this boundary in another direction undermines reproducibility — a `fetch` from an undeclared table makes that dependency invisible to the FK graph; an `insert` into another table sneaks rows past it, unless it adds new rows to an entry table and records their origin (see [Writing to Entry Tables from make()](../../explanation/writing-to-entry-tables.md)). (The full rule set is the [make() reproducibility contract](autopopulate.md#43-the-make-reproducibility-contract).)
 
 `self.upstream` makes the read side of this boundary the path of least resistance:
 

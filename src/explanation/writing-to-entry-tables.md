@@ -24,14 +24,16 @@ So the origin has to be recorded in two other ways, which do different jobs:
 
 - **DataJoint records it automatically.** With origin capture on, every row inserted
   into an entry table carries a hidden `_prov` attribute, and a row inserted from inside
-  a `make()` records the table and key of the job that wrote it. No code in the `make()`
+  a `make()` records the table and key of the job that wrote it. This holds for rows
+  inserted as values (dicts, tuples, or a DataFrame). Rows copied by inserting a query
+  keep the `_prov` of their source rows, or none, and do not record the job. No code in the `make()`
   asks for this, and no insert can set or forge it. See
   [Extrinsic Provenance at Entry Tables](../reference/specs/boundary-provenance.md).
 - **You model the link that the pipeline itself needs.** Hidden attributes cannot be
   joined or restricted the way ordinary attributes can. When downstream code has to
   follow a row back to what produced it, keep that link in an ordinary attribute: the
   `source_file` of a parsed record, or the `iteration` of an iterative computation.
-  `_prov` is the audit record; the modelled attribute is the domain link.
+  `_prov` is the audit record; the modeled attribute is the domain link.
 
 ## When a foreign key is wrong or impossible
 
@@ -81,6 +83,7 @@ The write is part of the job, and these rules keep it so:
   targets the same rows, and two different jobs never target the same row.
 - **Add rows; never change rows that results were computed from.** Modifying an existing
   entry row would change the inputs of results that are already stored.
+- **Insert values, not a query.** Rows copied from a query do not record the job.
 - **Write only to entry tables.** Computed and Imported tables accept inserts only from
   their own `make()`. Lookup tables hold their declared `contents`.
 - **Turn on origin capture** for the deployment, so that `_prov` exists on the target
@@ -102,8 +105,8 @@ The `make()` has to decide what to do, and there are four choices:
 
 | Choice | What happens | Use it when |
 |---|---|---|
-| **Error** (plain `insert1`) | The insert raises a duplicate-key error, the whole `make()` is rolled back, and the job is recorded as failed. | You expect no existing row: one would point to a modelling mistake. This is the safe default. |
-| **Verify** | Compare the stored row with the new one. Skip the insert if they are equal, raise an error if they differ. | Jobs may run again. A re-run that reproduces the same row succeeds, and one that would produce a different row stops. |
+| **Error** (plain `insert1`) | The insert raises a duplicate-key error, the whole `make()` is rolled back, and `populate()` raises the error (with `reserve_jobs=True`, the job is also marked as an error in the jobs table). | You expect no existing row: one would point to a modeling mistake. This is the safe default. |
+| **Verify** (in your code) | Compare the stored row with the new one; `insert` has no flag for this, so the `make()` does it explicitly. Skip the insert if they are equal, raise an error if they differ. | Jobs may run again. A re-run that reproduces the same row succeeds, and one that would produce a different row stops. |
 | **Skip** (`skip_duplicates=True`) | The existing row is kept, with its values and its `_prov`, even if the new values differ. Nothing reports the difference. | The new row is certain to equal the stored one, so comparing is not needed. |
 | **Replace** (`replace=True`) | The existing row is deleted and the new one inserted, with a new `_prov`. It is refused if any other row depends on the existing row. | The stored row is known to be wrong, and nothing has been computed from it. |
 
@@ -121,10 +124,10 @@ its own.
 
 ## See also
 
-- [Write Entry Rows from make()](../how-to/write-entry-rows-from-make.md): fan-out
+- [Write Entry Rows from make()](../how-to/write-entry-rows-from-make.md) — fan-out
   ingestion, iterative computations, the verify helper, and clean-up
-- [Computation Model](computation-model.md): the `make()` contract and `populate()`
+- [Computation Model](computation-model.md) — the `make()` contract and `populate()`
 - [Extrinsic Provenance at Entry Tables](../reference/specs/boundary-provenance.md):
   what `_prov` records
-- [Entity Integrity](entity-integrity.md): the referential-integrity guarantees that
+- [Entity Integrity](entity-integrity.md) — the referential-integrity guarantees that
   these writes step outside of

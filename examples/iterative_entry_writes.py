@@ -3,7 +3,7 @@
 ``Refine`` depends on ``Estimate``. Each ``Refine.make()`` takes one Newton step toward
 the square root of ``Problem.target`` and, until the step is small enough, inserts the
 next iterate into ``Estimate``. A foreign key from ``Estimate`` to ``Refine`` would
-close a cycle, so the dependency graph cannot record that write. The modelled
+close a cycle, so the dependency graph cannot record that write. The modeled
 ``iteration`` attribute and the hidden ``_prov`` attribute record it instead.
 
 Each ``populate()`` reads its keys once, at the start, so each call advances every

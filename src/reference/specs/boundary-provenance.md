@@ -132,7 +132,7 @@ Every `insert()` and `insert1()` into a Manual table that carries the column app
 
 An insert executed inside a `make()` records the ingesting table and key in `context`, for the whole call, including `make_insert` of a tripartite `make()`. This is what makes rows a `make()` adds to entry tables traceable although they carry no foreign key back to it: fan-out ingestion, iterative computations, and the other cases in [Writing to Entry Tables from make()](../../explanation/writing-to-entry-tables.md).
 
-An insert that finds its row already present leaves `_prov` as follows: with `skip_duplicates=True` the stored row keeps its original value; with `replace=True` the row is deleted and inserted again, with a new value.
+An insert that finds its row already present leaves `_prov` as follows: with `skip_duplicates=True` the stored row keeps its original value; with `replace=True` the row is deleted and inserted again, with a new value. Replace is refused when another row depends on the stored row, and on PostgreSQL `replace=True` currently fails ([datajoint-python#1780](https://github.com/datajoint/datajoint-python/issues/1780)). Rows copied by inserting a query keep their source rows' `_prov`, or none, and do not record the ingesting context.
 
 ## Retrofitting Existing Tables
 
