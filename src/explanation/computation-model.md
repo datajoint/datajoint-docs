@@ -48,7 +48,7 @@ result reproducible and `populate()` safely parallel:
 1. **Populate-only** — rows are produced only by `make()` through `populate()`, never inserted directly.
 2. **One entity per call, in isolation** — a `make(key)` computes exactly the entity named by `key` (plus its Part rows) and shares no state across calls.
 3. **Read only the upstream cone** — fetch only declared ancestors, restricted to the current `key` (exposed as `self.upstream`).
-4. **Write only to `self` and its Parts** — atomically, as one unit; any fan-out write elsewhere must record the source identity.
+4. **Write only to `self` and its Parts** — atomically, as one unit; new rows a `make()` adds to entry tables must have their origin recorded (see [Writing to Entry Tables from make()](writing-to-entry-tables.md)).
 5. **No other result-affecting input** — anything that changes *what* is computed must enter through a declared upstream table.
 
 The full contract — with rationale and the enforcement model — is specified in the
@@ -468,5 +468,5 @@ MyTable.populate(key, max_calls=1)
 
 - [Relational workflow model](relational-workflow-model.md) — how computation fits DataJoint's data model.
 - [Data pipelines](data-pipelines.md) — the pipeline abstraction that auto-populated tables extend.
-- [Fan-out ingestion](fan-out-ingestion.md) — one ingestion step populating several entry-point tables, and where origin is recorded.
+- [Writing to Entry Tables from make()](writing-to-entry-tables.md) — when a `make()` adds rows to entry tables (fan-out ingestion, iterative computations), and where their origin is recorded.
 - [Comparison to provenance systems](comparison-to-provenance-systems.md) — how DataJoint's structural lineage relates to dedicated provenance tooling.
