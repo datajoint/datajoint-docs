@@ -37,7 +37,7 @@ dependency graph does not record.
 @schema
 class RecordingFile(dj.Manual):        # the source record
     definition = """
-    file_id : uuid
+    file_id : int32
     ---
     path    : varchar(255)
     """
