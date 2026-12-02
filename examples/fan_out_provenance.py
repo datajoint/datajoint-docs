@@ -6,17 +6,20 @@ writes -- that is what makes the pattern a deliberate exception -- so the
 question "where did this Subject row come from" has nothing structural to
 answer it.
 
-Since 2.3.4 the framework answers it anyway.  Every row written into a Manual
-table carries a hidden ``_prov`` attribute, and a row written from inside an
-ingesting ``make()`` records the ingesting table and key: exactly the link the
-absent foreign key would have carried.  Nothing below asks for that, and nothing
-can forge it.
+Since 2.3.4 the framework answers it anyway.  With origin capture on when the
+tables are declared, every row written into a Manual table carries a hidden
+``_prov`` attribute, and a row written from inside an ingesting ``make()``
+records the ingesting table and key: exactly the link the absent foreign key
+would have carried.  Nothing below asks for that, and nothing can forge it.
 
-Run with a configured source, the way a deployment would set it::
+Run with capture on and a configured source, the way a deployment would set them::
 
+    DJ_PROVENANCE_CAPTURE=true \
     DJ_PROVENANCE_SOURCE='{"system": "AcquisitionShare", "root": "/mnt/raw"}' \
         python examples/fan_out_provenance.py
 """
+
+import json
 
 import datajoint as dj
 
@@ -89,9 +92,11 @@ if __name__ == "__main__":
     RecordingFile.insert1({"file_id": 1, "path": "/mnt/raw/session-001.nwb"})
     Ingest.populate()
 
-    # The hidden attribute is excluded from the heading, so read it explicitly.
-    for row in (Subject & "subject_id = 101").proj("_prov").to_dicts():
-        print(row["_prov"])
+    # The hidden attribute is excluded from the heading, so read it with SQL until 2.4.
+    (prov,) = Subject.connection.query(
+        f"SELECT _prov FROM {Subject.full_table_name} WHERE subject_id = 101"
+    ).fetchone()
+    print(json.loads(prov) if isinstance(prov, str) else prov)
         # {'time': '2026-09-30T14:22:05.481203+00:00',
         #  'agent': {'user': ..., 'host': ..., 'database_name': ...},
         #  'source': {'system': 'AcquisitionShare', 'root': '/mnt/raw'},
@@ -101,4 +106,4 @@ if __name__ == "__main__":
     # The audit question the pattern used to leave unanswerable.
     print("rows with no recorded origin:", len(Subject & "_prov IS NULL"))
 
-    schema.drop()
+    schema.drop(prompt=False)
