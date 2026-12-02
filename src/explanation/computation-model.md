@@ -51,7 +51,7 @@ result reproducible and `populate()` safely parallel:
 4. **Write the result to `self` and its Parts** — atomically, as one unit; a `make()` may also add new rows to entry tables when a foreign key would be wrong or impossible, with their origin recorded (see [Writing to Entry Tables from make()](writing-to-entry-tables.md)).
 5. **No other result-affecting input** — anything that changes *what* is computed must enter through a declared upstream table.
 
-The full contract — with rationale and the enforcement model — is specified in the
+The full contract — with its rationale and who checks it — is specified in the
 [AutoPopulate reference §4.3, "The make() reproducibility contract"](../reference/specs/autopopulate.md#43-the-make-reproducibility-contract).
 
 DataJoint guarantees:
@@ -308,7 +308,7 @@ your table is always within the contract — no further reasoning needed.
 
 These are part of the make() reproducibility contract: the framework does **not**
 enforce them at runtime — they are rules the pipeline author must follow, and
-against which a pipeline should be validated (at review or deploy time). The
+checking a pipeline against them is part of its overall QA process. The
 precise requirements are narrower than the one-job-per-phase rule above, which
 matters when a computation doesn't fit the clean split:
 
@@ -331,7 +331,7 @@ matters when a computation doesn't fit the clean split:
 So the two requirements the contract places on the split are **(a) `make_fetch`
 must not insert** and **(b) `make_compute` must neither fetch nor insert**
 (because it runs outside the transaction) — again, observed by the author and
-checked by validation, not by the runtime. The make() reproducibility contract
+checked by the overall QA process, not by the runtime. The make() reproducibility contract
 still holds overall — reads come from the upstream cone and writes go to `self`
 and its Parts, plus any new entry rows whose origin is recorded. And
 because `make_fetch` performs no writes and `make_compute` touches no database,
