@@ -6765,15 +6765,30 @@ the full behavior.</p>
 <p><strong>Nullable attributes:</strong> An attribute is nullable if and only if its default is <code>NULL</code>.
 DataJoint does not allow other defaults for nullable attributes—this prevents ambiguity
 about whether an attribute is optional.</p>
-<p><strong><code>varchar</code>, <code>char</code>, and <code>enum</code> attributes should default to <code>''</code>, not <code>NULL</code>.</strong> <code>NULL</code>
-and <code>''</code> both read as "nothing," and once an attribute allows both, every query and every
-<code>make()</code> body has to handle two representations of the same absence. For <code>enum</code>, this
-means adding <code>''</code> as an explicit member rather than making the attribute nullable—the
-empty string is then just another value the type already enumerates, not a second
-absence-mechanism layered on top of it. Reserve <code>NULL</code> for an attribute that is
-genuinely optional and where "not yet known" must be distinguishable from "known to be
-empty"—a case that arises rarely for text, and rarer still for a closed set of values a
-schema author chose in the first place.</p>
+<p><strong>For an optional <code>varchar</code>, <code>char</code>, or <code>enum</code> attribute (one with a default), use <code>''</code> rather
+than <code>NULL</code> as the default, unless missing must be told apart from empty.</strong> A non-empty default
+such as <code>"pending"</code> is fine too. DataJoint never supplies <code>''</code> on its own; an attribute gets the
+default its definition declares. Passing <code>None</code> for an attribute that is not nullable inserts its
+declared default, so <code>None</code> for <code>notes</code> above stores <code>''</code>, not <code>NULL</code>. Where missing and empty
+mean the same thing, an attribute that allows both <code>NULL</code> and <code>''</code> stores one fact two ways, and
+every query and every <code>make()</code> that reads it has to test for both: the restriction
+<code>Table &amp; "notes = ''"</code> misses the <code>NULL</code> rows, and <code>Table &amp; "notes IS NULL"</code> misses the empty
+ones. For an <code>enum</code>, add <code>''</code> to its values and default to it; the database rejects a default of
+<code>''</code> that is not among the values when the table is declared. A required string has no default,
+so an insert that omits it, or passes <code>None</code> for it, fails.</p>
+<p>Use <code>varchar</code> for free text and keep <code>char(n)</code> for fixed-width codes. On PostgreSQL, a <code>char(n)</code>
+column pads shorter values with spaces (<code>''</code> reads back as <code>n</code> spaces, <code>'ab'</code> in <code>char(3)</code> as
+<code>'ab '</code>), while MySQL does not. Equality and <code>IN</code> restrictions match on both backends; <code>LIKE</code>
+patterns, other expressions on the column, and comparisons on fetched values do not.</p>
+<p>Declare a string or enum <code>NULL</code> only when the distinction carries information: <code>NULL</code> means the
+value is missing (not yet entered, not recorded), and <code>''</code> means it is known to be empty. The
+definition allows both values:</p>
+<div class="highlight"><pre><span></span><code><span class="n">consent_note</span> <span class="o">=</span> <span class="n">NULL</span> <span class="p">:</span> <span class="n">varchar</span><span class="p">(</span><span class="mi">255</span><span class="p">)</span>   <span class="c1"># NULL: not yet reviewed; '': reviewed, nothing to note</span>
+</code></pre></div>
+<p>and the code that reads the attribute tests for each one separately:</p>
+<div class="highlight"><pre><span></span><code><span class="n">not_reviewed</span> <span class="o">=</span> <span class="n">Consent</span> <span class="o">&amp;</span> <span class="s2">"consent_note IS NULL"</span>
+<span class="n">nothing_to_note</span> <span class="o">=</span> <span class="n">Consent</span> <span class="o">&amp;</span> <span class="p">{</span><span class="s2">"consent_note"</span><span class="p">:</span> <span class="s2">""</span><span class="p">}</span>
+</code></pre></div>
 <h2 id="comments">Comments<a class="headerlink" href="#comments" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="c1"># Table-level comment (first line)</span>
 <span class="n">mouse_id</span> <span class="p">:</span> <span class="n">int32</span>    <span class="c1"># Inline attribute comment</span>
