@@ -7076,6 +7076,10 @@
 
 
 
+
+
+
+
 <div class="doc doc-object doc-class">
 
 
@@ -8936,6 +8940,31 @@ local and global namespace.</p>
             <td>
               <div class="doc-md-description">
                 <p>The definition string for the table in DataJoint DDL format.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Warns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="UserWarning">UserWarning</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If a projected foreign key attribute read from the database is not a
+name a definition can hold, such as a column named <code>a-b</code> by SQL. The
+name is written as is, and <code>alter()</code> refuses the table.</p>
               </div>
             </td>
           </tr>

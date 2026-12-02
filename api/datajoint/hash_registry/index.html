@@ -7103,7 +7103,8 @@ configuration changes affecting existing data.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Metadata dict with keys: path, hash, store (optional).</p>
+                <p>Metadata dict with keys: path, hash, store (optional), and
+attachment_name (only on attachments migrated from DataJoint 0.14).</p>
               </div>
             </td>
             <td>
@@ -7185,6 +7186,14 @@ configuration changes affecting existing data.</p>
       </tbody>
     </table>
 
+
+<details class="note" open>
+  <summary>Notes</summary>
+  <p>DataJoint 0.14 stored an attachment's contents alone in its file, and hashed
+the attachment name, a NUL byte, and the contents. Those are the bytes that
+<code>&lt;attach&gt;</code> stores, so for a migrated attachment the name is put back in
+front of the contents before the hash is checked.</p>
+</details>
 
     </div>
 

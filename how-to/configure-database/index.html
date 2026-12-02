@@ -6893,7 +6893,17 @@ directory — see <a href="../manage-secrets/#option-1-secrets-directory-recomme
 <span class="nb">export</span><span class="w"> </span><span class="nv">DJ_USER</span><span class="o">=</span>myuser
 <span class="nb">export</span><span class="w"> </span><span class="nv">DJ_PASS</span><span class="o">=</span>mypassword
 </code></pre></div>
-<p>Environment variables take precedence over config files, with one exception among the settings below: a <code>database.use_tls</code> value in <code>datajoint.json</code> replaces <code>DJ_USE_TLS</code>.</p>
+<p>An environment variable takes precedence over <code>datajoint.json</code> for every setting that has one,
+when the variable is set to a non-empty value: <code>DJ_HOST=</code> with an empty value does not override
+the file. The table below names each setting's variable.</p>
+<div class="admonition version-changed">
+<p class="admonition-title">Changed in 2.3.7</p>
+<p>Before 2.3.7, a value in <code>datajoint.json</code> replaced the environment variable for some settings,
+among them <code>database.use_tls</code> (<code>DJ_USE_TLS</code>), <code>database.reconnect</code> (<code>DJ_RECONNECT</code>) and
+<code>safemode</code> (<code>DJ_SAFEMODE</code>). A deployment that relied on the file to override one of these
+variables should unset the variable. See
+<a href="../../reference/configuration/#configuration-sources">Configuration Sources</a>.</p>
+</div>
 <h2 id="configuration-settings">Configuration Settings<a class="headerlink" href="#configuration-settings" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -6949,13 +6959,13 @@ directory — see <a href="../manage-secrets/#option-1-secrets-directory-recomme
 </tr>
 <tr>
 <td><code>database.reconnect</code></td>
-<td>—</td>
+<td><code>DJ_RECONNECT</code></td>
 <td><code>True</code></td>
 <td>Auto-reconnect on timeout</td>
 </tr>
 <tr>
 <td><code>safemode</code></td>
-<td>—</td>
+<td><code>DJ_SAFEMODE</code></td>
 <td><code>True</code></td>
 <td>Prompt before destructive operations</td>
 </tr>

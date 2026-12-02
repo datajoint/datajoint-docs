@@ -5232,6 +5232,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#blob-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Blob Settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#provenance-settings" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6595,6 +6606,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#blob-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Blob Settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#provenance-settings" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6810,6 +6832,22 @@
 <li><strong>Secrets directory</strong> (<code>.secrets/</code>)</li>
 <li><strong>Defaults</strong> (lowest priority)</li>
 </ol>
+<p>An environment variable takes precedence over <code>datajoint.json</code> for every setting that has one,
+when the variable is set to a non-empty value. A variable set to an empty string, such as <code>DJ_HOST=</code>,
+leaves the file's value in place; for a setting that takes a number or <code>true</code>/<code>false</code>, such as
+<code>DJ_PORT</code> or <code>DJ_SAFEMODE</code>, an empty value is an error at import. The tables below name each
+setting's variable.</p>
+<div class="admonition version-changed">
+<p class="admonition-title">Changed in 2.3.7</p>
+<p>Before 2.3.7, an environment variable took precedence over <code>datajoint.json</code> only for some
+settings. For <code>database.reconnect</code> (<code>DJ_RECONNECT</code>), <code>database.use_tls</code> (<code>DJ_USE_TLS</code>),
+<code>jobs.*</code> (<code>DJ_JOBS_*</code>), <code>provenance.*</code> (<code>DJ_PROVENANCE_*</code>), <code>safemode</code> (<code>DJ_SAFEMODE</code>),
+<code>query_cache</code> (<code>DJ_QUERY_CACHE</code>), <code>download_path</code> (<code>DJ_DOWNLOAD_PATH</code>), <code>ignore_config_file</code>
+(<code>DJ_IGNORE_CONFIG_FILE</code>) and <code>allow_filepath_outside_store</code>
+(<code>DJ_ALLOW_FILEPATH_OUTSIDE_STORE</code>), a value in <code>datajoint.json</code> replaced the environment
+variable. Now the environment variable wins for these too. A deployment that relied on the
+file to override one of these variables should unset the variable.</p>
+</div>
 <h3 id="configuration-file-search">Configuration File Search<a class="headerlink" href="#configuration-file-search" title="Permanent link">&para;</a></h3>
 <p>When <code>datajoint</code> is imported, it looks for configuration files in this order:</p>
 <ol>
@@ -6828,6 +6866,15 @@ directory that is used and that every user can write produces a warning. A file 
 <code>DJ_CONFIG_FILE</code> or passed to <code>dj.config.load()</code> is loaded without the ownership check. The
 <code>.secrets/</code> directory next to a <code>DJ_CONFIG_FILE</code> file is still checked. On Windows, the search has no ownership check.
 See <a href="../../how-to/manage-secrets/#configuration-on-shared-hosts">Configuration on Shared Hosts</a>.</p>
+</div>
+<div class="admonition version-changed">
+<p class="admonition-title">Changed in 2.3.7</p>
+<p>A skipped file or directory also issues a Python <code>UserWarning</code>, so a logging setup that hides
+warnings no longer hides it. A file that another user owns, used from a directory that not every
+user can write (such as a shared group directory), is logged at info level with its path and the
+owner's user ID. Ownership is compared with the effective user ID. The configuration file found
+at import is logged at debug level (<code>Loading configuration from &lt;path&gt;</code>), so <code>import datajoint</code>
+prints nothing at the default level; set <code>DJ_LOG_LEVEL=debug</code> to see which file was loaded.</p>
 </div>
 <h2 id="database-settings">Database Settings<a class="headerlink" href="#database-settings" title="Permanent link">&para;</a></h2>
 <table>
@@ -6878,7 +6925,7 @@ See <a href="../../how-to/manage-secrets/#configuration-on-shared-hosts">Configu
 </tr>
 <tr>
 <td><code>database.reconnect</code></td>
-<td>—</td>
+<td><code>DJ_RECONNECT</code></td>
 <td><code>True</code></td>
 <td>Auto-reconnect on connection loss</td>
 </tr>
@@ -6892,7 +6939,7 @@ See <a href="../../how-to/manage-secrets/#configuration-on-shared-hosts">Configu
 <td><code>database.database_prefix</code></td>
 <td><code>DJ_DATABASE_PREFIX</code></td>
 <td><code>""</code></td>
-<td><em>(Deprecated — use <code>database.name</code> instead)</em> Prefix for database/schema names</td>
+<td><em>Deprecated; will be removed in a future release.</em> Not applied to schema names: include a prefix in the name passed to <code>dj.Schema</code>. To select a PostgreSQL database, use <code>database.name</code></td>
 </tr>
 <tr>
 <td><code>database.create_tables</code></td>
@@ -7151,6 +7198,7 @@ See <a href="../../how-to/manage-secrets/#configuration-on-shared-hosts">Configu
 <thead>
 <tr>
 <th>Setting</th>
+<th>Environment</th>
 <th>Default</th>
 <th>Description</th>
 </tr>
@@ -7158,41 +7206,75 @@ See <a href="../../how-to/manage-secrets/#configuration-on-shared-hosts">Configu
 <tbody>
 <tr>
 <td><code>jobs.auto_refresh</code></td>
+<td><code>DJ_JOBS_AUTO_REFRESH</code></td>
 <td><code>True</code></td>
 <td>Auto-refresh job queue on populate</td>
 </tr>
 <tr>
 <td><code>jobs.keep_completed</code></td>
+<td><code>DJ_JOBS_KEEP_COMPLETED</code></td>
 <td><code>False</code></td>
 <td>Retain success records in jobs table</td>
 </tr>
 <tr>
 <td><code>jobs.stale_timeout</code></td>
+<td><code>DJ_JOBS_STALE_TIMEOUT</code></td>
 <td><code>3600</code></td>
 <td>Seconds before stale job cleanup</td>
 </tr>
 <tr>
 <td><code>jobs.default_priority</code></td>
+<td><code>DJ_JOBS_DEFAULT_PRIORITY</code></td>
 <td><code>5</code></td>
 <td>Default priority (0-255, lower = more urgent)</td>
 </tr>
 <tr>
 <td><code>jobs.version_method</code></td>
+<td><code>DJ_JOBS_VERSION_METHOD</code></td>
 <td><code>None</code></td>
 <td>Version tracking: <code>git</code>, <code>none</code>, or <code>None</code> (disabled)</td>
 </tr>
 <tr>
 <td><code>jobs.add_job_metadata</code></td>
+<td><code>DJ_JOBS_ADD_JOB_METADATA</code></td>
 <td><code>False</code></td>
 <td>Add hidden metadata to computed tables</td>
 </tr>
 <tr>
 <td><code>jobs.allow_new_pk_fields_in_computed_tables</code></td>
+<td><code>DJ_JOBS_ALLOW_NEW_PK_FIELDS_IN_COMPUTED_TABLES</code></td>
 <td><code>False</code></td>
 <td>Allow non-FK primary key fields</td>
 </tr>
 </tbody>
 </table>
+<h2 id="blob-settings">Blob Settings<a class="headerlink" href="#blob-settings" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Environment</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>blob.max_decompressed_size</code></td>
+<td><code>DJ_BLOB_MAX_DECOMPRESSED_SIZE</code></td>
+<td><code>None</code></td>
+<td>Largest uncompressed size, in bytes, of a compressed blob that is read. <code>None</code>: no limit <em>(new in 2.3.7)</em></td>
+</tr>
+</tbody>
+</table>
+<p>A compressed blob records its uncompressed size. When <code>blob.max_decompressed_size</code> is set, a
+<code>&lt;blob&gt;</code>, <code>&lt;blob@&gt;</code> or <code>&lt;blob@store&gt;</code> value whose recorded size exceeds it raises
+<code>DataJointError</code> on fetch, before anything is decompressed. Uncompressed blobs are not checked:
+they are already in memory. The limit is unset by default, so nothing changes unless a deployment
+sets it. A deployment that reads blobs written by others can set it to bound the memory one blob
+can take:</p>
+<div class="highlight"><pre><span></span><code><span class="nb">export</span><span class="w"> </span><span class="nv">DJ_BLOB_MAX_DECOMPRESSED_SIZE</span><span class="o">=</span><span class="m">2147483648</span><span class="w">  </span><span class="c1"># 2 GiB</span>
+</code></pre></div>
 <h2 id="provenance-settings">Provenance Settings<a class="headerlink" href="#provenance-settings" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -7265,6 +7347,12 @@ recorded and <a href="../../how-to/record-data-origin/">Record Data Origin</a> f
 <td><code>auto</code></td>
 <td>Diagram color theme: <code>auto</code> (one SVG that follows the viewer's light or dark mode), <code>light</code>, or <code>dark</code> <em>(new in 2.3.3)</em></td>
 </tr>
+<tr>
+<td><code>display.diagram_fontname</code></td>
+<td><code>DJ_DIAGRAM_FONTNAME</code></td>
+<td><code>Helvetica</code></td>
+<td>Typeface of node and schema labels in Graphviz diagrams. Graphviz sizes nodes with the face it finds on the rendering machine, so set it only where the face is installed. Mermaid output names no typeface <em>(new in 2.3.7)</em></td>
+</tr>
 </tbody>
 </table>
 <h2 id="top-level-settings">Top-Level Settings<a class="headerlink" href="#top-level-settings" title="Permanent link">&para;</a></h2>
@@ -7282,35 +7370,23 @@ recorded and <a href="../../how-to/record-data-origin/">Record Data Origin</a> f
 <td><code>loglevel</code></td>
 <td><code>DJ_LOG_LEVEL</code></td>
 <td><code>INFO</code></td>
-<td>Log level: <code>DEBUG</code>, <code>INFO</code>, <code>WARNING</code>, <code>ERROR</code>, <code>CRITICAL</code></td>
+<td>Log level: <code>DEBUG</code>, <code>INFO</code>, <code>WARNING</code>, <code>ERROR</code>, <code>CRITICAL</code>, in any case (<code>error</code> is accepted from 2.3.7). A <code>loglevel</code> in <code>datajoint.json</code> applies from import on <em>(from 2.3.7)</em></td>
 </tr>
 <tr>
 <td><code>safemode</code></td>
-<td>—</td>
+<td><code>DJ_SAFEMODE</code></td>
 <td><code>True</code></td>
 <td>Require confirmation for destructive operations</td>
 </tr>
 <tr>
-<td><code>enable_python_native_blobs</code></td>
-<td>—</td>
-<td><code>True</code></td>
-<td>Allow Python-native blob serialization</td>
-</tr>
-<tr>
-<td><code>cache</code></td>
-<td>—</td>
+<td><code>query_cache</code></td>
+<td><code>DJ_QUERY_CACHE</code></td>
 <td><code>None</code></td>
 <td>Path for query result cache</td>
 </tr>
 <tr>
-<td><code>query_cache</code></td>
-<td>—</td>
-<td><code>None</code></td>
-<td>Path for compiled query cache</td>
-</tr>
-<tr>
 <td><code>download_path</code></td>
-<td>—</td>
+<td><code>DJ_DOWNLOAD_PATH</code></td>
 <td><code>.</code></td>
 <td>Download location for attachments/filepaths</td>
 </tr>
@@ -7340,6 +7416,13 @@ recorded and <a href="../../how-to/record-data-origin/">Record Data Origin</a> f
 </tr>
 </tbody>
 </table>
+<div class="admonition version-changed">
+<p class="admonition-title">Changed in 2.3.7</p>
+<p>A <code>loglevel</code> set in <code>datajoint.json</code> now takes effect at import. Before, the logger was reset to
+<code>DJ_LOG_LEVEL</code>, or to <code>INFO</code> when that was unset, after the file had been read, so
+<code>dj.config.loglevel</code> could read <code>WARNING</code> while <code>INFO</code> records were still printed.
+<code>DJ_LOG_LEVEL</code> still takes precedence over the file.</p>
+</div>
 <h2 id="example-configuration">Example Configuration<a class="headerlink" href="#example-configuration" title="Permanent link">&para;</a></h2>
 <h3 id="datajointjson-non-sensitive-settings">datajoint.json (Non-sensitive settings)<a class="headerlink" href="#datajointjson-non-sensitive-settings" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><span class="p">{</span>

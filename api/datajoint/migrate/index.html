@@ -7598,7 +7598,7 @@ the schema will be processed.</p>
 
 
 <a href="#datajoint.migrate.migrate_external" class="headerlink" title="Permanent link">&para;</a></h2>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">migrate_external</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">dry_run</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">finalize</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">migrate_external</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">dry_run</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">finalize</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">legacy_database</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -7608,15 +7608,14 @@ the schema will be processed.</p>
 <ol>
 <li>
 <p><strong>Initial run</strong> (dry_run=False): Adds new <code>&lt;column&gt;_v2</code> columns with JSON
-   type and copies data from the old columns, converting UUID references to
-   JSON metadata.</p>
+   type and fills them with the 2.0 metadata for each 0.14 reference.</p>
 </li>
 <li>
 <p><strong>Verification</strong>: You verify all data is accessible via DataJoint 2.0.</p>
 </li>
 <li>
-<p><strong>Finalize</strong> (finalize=True): Renames columns (old → <code>_v1</code>, new → original
-   name) and optionally drops the old columns.</p>
+<p><strong>Finalize</strong> (dry_run=False, finalize=True): Renames columns (old → <code>_v1</code>,
+   new → original name).</p>
 </li>
 </ol>
 <p>This allows 0.x and 2.0 to coexist during migration and provides a rollback
@@ -7675,12 +7674,31 @@ path if issues are discovered.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If True, rename migrated columns to original names and drop old columns.
-Only run after verifying migration succeeded. Default False.</p>
+                <p>If True, rename the original columns to <code>_v1</code> and the migrated columns
+to the original names. Only run after verifying the migration. Default False.</p>
               </div>
             </td>
             <td>
                   <code>False</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>legacy_database</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The name of the database 0.14 wrote the files from. 0.14 put blob and
+attachment files under it: <code>{database}/{subfolders}/{hex digest}</code>.
+Defaults to the schema's own name. Set it when migrating a copy of a
+0.14 schema, for example one made with <code>create_parallel_schema</code>.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
             </td>
           </tr>
       </tbody>
@@ -7707,7 +7725,8 @@ Only run after verifying migration succeeded. Default False.</p>
 <li>columns_found: Number of external columns found</li>
 <li>columns_migrated: Number of columns processed</li>
 <li>rows_migrated: Number of rows with data converted</li>
-<li>details: Per-column migration details</li>
+<li>details: Per-column migration details. On a dry run, each lists
+  under <code>problems</code> what would stop the migration.</li>
 </ul>
               </div>
             </td>
@@ -7730,16 +7749,32 @@ Only run after verifying migration succeeded. Default False.</p>
 <span class="gp">&gt;&gt;&gt; </span><span class="c1"># Step 3: Verify data is accessible via DataJoint 2.0</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="c1"># ... manual verification ...</span>
 <span class="gp">&gt;&gt;&gt;</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="c1"># Step 4: Finalize (rename columns, drop old)</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="n">result</span> <span class="o">=</span> <span class="n">migrate_external</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">finalize</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="c1"># Step 4: Finalize (rename columns)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">result</span> <span class="o">=</span> <span class="n">migrate_external</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">dry_run</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">finalize</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </code></pre></div>
 
 
 <details class="note" open>
   <summary>Notes</summary>
-  <p>The migration reads from the hidden <code>~external_&lt;store&gt;</code> tables to build
-JSON metadata. Ensure store configuration in datajoint.json matches the
-paths stored in these tables.</p>
+  <p>The migration reads the hidden <code>~external_&lt;store&gt;</code> tables and finds each
+file where 0.14 stored it. Configure each store under its 0.14 name, with
+its 0.14 location and, if 0.14 set one, its <code>subfolding</code>.</p>
+<p>Every referenced file is looked up before anything is changed, on a dry run
+as well, so the stores must be configured and reachable even for a preview.
+This is one existence check per distinct file. If a reference has no
+tracking row or its file is missing, the migration raises and changes
+nothing; a dry run lists these references under <code>problems</code>. If a later step
+fails, the <code>_v2</code> columns the run wrote are dropped again.</p>
+<p>A rerun skips <code>_v2</code> columns that already hold readable metadata. It
+rewrites <code>_v2</code> columns written by an earlier 2.x release, whose values 2.x
+cannot read. It also repairs columns that an earlier release finalized:
+the values are rewritten from the references kept in <code>&lt;name&gt;_v1</code>. That
+release's finalize made every column nullable and did not keep the 0.14
+setting, so a repaired column stays nullable; restore NOT NULL by hand
+where the column was required.</p>
+<p>Finalizing checks first that every <code>_v2</code> column exists and holds readable
+metadata, and changes nothing otherwise. The migrated column keeps the
+original column's nullability.</p>
 </details>
 
     </div>
@@ -7854,7 +7889,7 @@ tables are configured in settings and accessible.</p>
 
 
 <a href="#datajoint.migrate.verify_external_integrity" class="headerlink" title="Permanent link">&para;</a></h2>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">verify_external_integrity</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">store_name</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">verify_external_integrity</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">store_name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">legacy_database</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -7901,6 +7936,24 @@ reference in the ~external_* tables points to an accessible file.</p>
             <td>
               <div class="doc-md-description">
                 <p>Specific store to check. If None, checks all stores.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>legacy_database</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The name of the database 0.14 wrote the files from, under which it put
+blob and attachment files. Defaults to the schema's own name. Set it
+for a copy of a 0.14 schema.</p>
               </div>
             </td>
             <td>
@@ -8098,10 +8151,16 @@ and additional reporting.</p>
         <p>Migrate filepath columns from 0.x to 2.0 format.</p>
 <p>Same multi-step approach as migrate_external:</p>
 <ol>
-<li><strong>Initial run</strong>: Adds new <code>&lt;column&gt;_v2</code> columns with JSON type</li>
+<li><strong>Initial run</strong> (dry_run=False): Adds new <code>&lt;column&gt;_v2</code> columns with JSON type</li>
 <li><strong>Verification</strong>: Verify files accessible via DataJoint 2.0</li>
-<li><strong>Finalize</strong>: Rename columns and drop old</li>
+<li><strong>Finalize</strong> (dry_run=False, finalize=True): Rename columns (old → <code>_v1</code>)</li>
 </ol>
+<p>As with migrate_external, every referenced file is looked up first, on a
+dry run as well, and the migration raises and changes nothing if one is
+missing. Reruns rewrite <code>_v2</code> columns and repair finalized columns written
+by an earlier 2.x release, and finalizing keeps the original nullability.
+0.14 filepath rows whose <code>contents_hash</code> is NULL (0.14.7 and later skip it
+for large files) are migrated like any other: 2.0 does not need it.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -8200,7 +8259,7 @@ and additional reporting.</p>
 <span class="gp">&gt;&gt;&gt; </span><span class="n">result</span> <span class="o">=</span> <span class="n">migrate_filepath</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">dry_run</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="gp">&gt;&gt;&gt;</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="c1"># Finalize after verification</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="n">result</span> <span class="o">=</span> <span class="n">migrate_filepath</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">finalize</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">result</span> <span class="o">=</span> <span class="n">migrate_filepath</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">dry_run</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">finalize</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </code></pre></div>
 
 
@@ -8344,6 +8403,16 @@ for safely testing DataJoint 2.0 migration without affecting production.</p>
 </code></pre></div>
 
 
+<details class="note" open>
+  <summary>Notes</summary>
+  <p>The copy is made with foreign key checks off for the session, because
+tables are created in name order. With <code>copy_data=True</code>, a 0.14 schema's
+in-store columns are copied as they are, with its <code>~external_*</code> tables:
+the copy is still in the 0.14 layout. Its files stay under the source's
+name, so pass <code>legacy_database=source</code> to <code>migrate_external</code> or
+<code>migrate_external_pointers_v2</code> when migrating the copy.</p>
+</details>
+
 <details class="see-also" open>
   <summary>See Also</summary>
   <p>copy_table_data : Copy data between schemas</p>
@@ -8366,7 +8435,7 @@ for safely testing DataJoint 2.0 migration without affecting production.</p>
 
 
 <a href="#datajoint.migrate.copy_table_data" class="headerlink" title="Permanent link">&para;</a></h2>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">copy_table_data</span><span class="p">(</span><span class="n">source_schema</span><span class="p">,</span> <span class="n">dest_schema</span><span class="p">,</span> <span class="n">table</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">where_clause</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">connection</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">copy_table_data</span><span class="p">(</span><span class="n">source_schema</span><span class="p">,</span> <span class="n">dest_schema</span><span class="p">,</span> <span class="n">table</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">where_clause</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">connection</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">legacy_database</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -8481,6 +8550,24 @@ for safely testing DataJoint 2.0 migration without affecting production.</p>
                   <code>None</code>
             </td>
           </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>legacy_database</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The name of the database 0.14 wrote the source's files from. Defaults
+to <code>source_schema</code>. Set it when the source is itself a copy of a 0.14
+schema.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
       </tbody>
     </table>
 
@@ -8523,6 +8610,22 @@ for safely testing DataJoint 2.0 migration without affecting production.</p>
 <span class="gp">... </span><span class="p">)</span>
 </code></pre></div>
 
+
+<details class="note" open>
+  <summary>Notes</summary>
+  <p>When the source table is in the 0.14 layout and the destination table is
+declared by DataJoint 2.0, in-store columns are converted as they are
+copied. A 0.14 <code>blob@store</code>, <code>attach@store</code>, or <code>filepath@store</code>
+column must then be declared <code>&lt;blob@store&gt;</code>, <code>&lt;attach@store&gt;</code>, or
+<code>&lt;filepath@store&gt;</code> in the destination. The destination store names the
+store in the metadata, and must point to the 0.14 location. Files stay
+where they are. Every referenced file is looked up before anything is
+copied; if one has no row in the source's <code>~external_&lt;store&gt;</code> table or is
+missing, the copy raises and copies nothing. The rows are then copied in a
+single statement. 0.14 put blob and attachment files under the name of the
+database it wrote them from, which is <code>source_schema</code> unless
+<code>legacy_database</code> is given.</p>
+</details>
 
     </div>
 
@@ -9042,16 +9145,19 @@ for safely testing DataJoint 2.0 migration without affecting production.</p>
 
 
 <a href="#datajoint.migrate.migrate_external_pointers_v2" class="headerlink" title="Permanent link">&para;</a></h2>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">migrate_external_pointers_v2</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">table</span><span class="p">,</span> <span class="n">attribute</span><span class="p">,</span> <span class="n">source_store</span><span class="p">,</span> <span class="n">dest_store</span><span class="p">,</span> <span class="n">copy_files</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">connection</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">migrate_external_pointers_v2</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">table</span><span class="p">,</span> <span class="n">attribute</span><span class="p">,</span> <span class="n">source_store</span><span class="p">,</span> <span class="n">dest_store</span><span class="p">,</span> <span class="n">copy_files</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">connection</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">legacy_database</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
-        <p>Migrate external storage pointers from 0.14.6 to 2.0 format.</p>
-<p>Converts BINARY(16) UUID references to JSON metadata format.
-Optionally copies blob files to new storage location.</p>
-<p>This is useful when copying production data to _v2 schemas and you need
-to access external storage attributes but don't want to move the files yet.</p>
+        <p>Convert one 0.14 in-store column to 2.0 format, in place.</p>
+<p>Use it on a table still in the 0.14 layout, for example in a copy made with
+<code>create_parallel_schema(..., copy_data=True)</code>, to convert one column and
+name a different 2.0 store. On a copy, pass the original schema's name as
+<code>legacy_database</code>. File copying (<code>copy_files</code>) is not
+implemented yet: the metadata points to the existing files.</p>
+<p>To copy a 0.14 table into a table declared by DataJoint 2.0, use
+<code>copy_table_data</code>, which converts in-store columns as it copies.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -9178,6 +9284,24 @@ If False (default), JSON points to existing files.</p>
                   <code>None</code>
             </td>
           </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>legacy_database</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The name of the database 0.14 wrote the files from. 0.14 put blob and
+attachment files under it. Defaults to <code>schema</code>. Set it on a copy of
+a 0.14 schema.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
       </tbody>
     </table>
 
@@ -9200,7 +9324,8 @@ If False (default), JSON points to existing files.</p>
                 <ul>
 <li>rows_migrated: int - number of pointers migrated</li>
 <li>files_copied: int - number of files copied (if copy_files=True)</li>
-<li>errors: list - any errors encountered</li>
+<li>errors: list - always empty; a reference that cannot be converted
+  raises before anything is changed</li>
 </ul>
               </div>
             </td>
@@ -9210,14 +9335,14 @@ If False (default), JSON points to existing files.</p>
 
 
 <p><span class="doc-section-title">Examples:</span></p>
-    <div class="highlight"><pre><span></span><code><span class="gp">&gt;&gt;&gt; </span><span class="c1"># Migrate pointers without moving files</span>
+    <div class="highlight"><pre><span></span><code><span class="gp">&gt;&gt;&gt; </span><span class="c1"># Migrate pointers without moving files, in a copy of 'my_pipeline'</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="n">result</span> <span class="o">=</span> <span class="n">migrate_external_pointers_v2</span><span class="p">(</span>
 <span class="gp">... </span>    <span class="n">schema</span><span class="o">=</span><span class="s1">'my_pipeline_v2'</span><span class="p">,</span>
 <span class="gp">... </span>    <span class="n">table</span><span class="o">=</span><span class="s1">'recording'</span><span class="p">,</span>
 <span class="gp">... </span>    <span class="n">attribute</span><span class="o">=</span><span class="s1">'signal'</span><span class="p">,</span>
 <span class="gp">... </span>    <span class="n">source_store</span><span class="o">=</span><span class="s1">'external-raw'</span><span class="p">,</span>
 <span class="gp">... </span>    <span class="n">dest_store</span><span class="o">=</span><span class="s1">'raw'</span><span class="p">,</span>
-<span class="gp">... </span>    <span class="n">copy_files</span><span class="o">=</span><span class="kc">False</span>
+<span class="gp">... </span>    <span class="n">legacy_database</span><span class="o">=</span><span class="s1">'my_pipeline'</span><span class="p">,</span>
 <span class="gp">... </span><span class="p">)</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Migrated </span><span class="si">{</span><span class="n">result</span><span class="p">[</span><span class="s1">'rows_migrated'</span><span class="p">]</span><span class="si">}</span><span class="s2"> pointers"</span><span class="p">)</span>
 </code></pre></div>
@@ -9225,21 +9350,21 @@ If False (default), JSON points to existing files.</p>
 
 <details class="note" open>
   <summary>Notes</summary>
-  <p>This function:
-1. Reads BINARY(16) UUID from table column
-2. Looks up file in ~external_{source_store} table
-3. Creates JSON metadata with file path
-4. Optionally copies file to new store location
-5. Updates column with JSON metadata</p>
-<p>The JSON format is:
-{
-  "path": "schema/table/key_hash/file.ext",
-  "size": 12345,
-  "hash": null,
-  "ext": ".dat",
-  "is_dir": false,
-  "timestamp": "2025-01-14T10:30:00+00:00"
-}</p>
+  <p>The column must hold 0.14 references (16 bytes) and keep its 0.14 comment,
+such as <code>:blob@external-raw:</code>, whose store must be <code>source_store</code>. The
+function:</p>
+<ol>
+<li>Looks each reference up in <code>~external_{source_store}</code> and finds its
+   file where 0.14 stored it, through <code>dest_store</code></li>
+<li>Adds a JSON column <code>&lt;attribute&gt;_v2</code> with the 2.0 metadata, as
+   <code>migrate_external</code> and <code>migrate_filepath</code> write it, naming <code>dest_store</code></li>
+<li>Renames <code>attribute</code> to <code>&lt;attribute&gt;_v1</code> and <code>&lt;attribute&gt;_v2</code> to
+   <code>attribute</code>, with the comment <code>:&lt;blob@dest_store&gt;:</code> (or <code>attach</code>,
+   <code>filepath</code>) and the original nullability</li>
+</ol>
+<p>Every reference is looked up before anything is changed: if one has no
+tracking row or its file is missing, the function raises and changes
+nothing. If a later step fails, the added column is dropped again.</p>
 </details>
 
     </div>

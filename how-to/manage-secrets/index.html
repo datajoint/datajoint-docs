@@ -7342,7 +7342,7 @@
 <li><strong>Secrets directory</strong> — <code>.secrets/database.user</code>, <code>.secrets/database.password</code>, <code>.secrets/stores.&lt;name&gt;.&lt;attr&gt;</code> (each fills a value the file and env didn't already set)</li>
 <li><strong>Default values</strong> — Built-in defaults</li>
 </ol>
-<p>Higher priority sources override lower ones, with one limit on environment variables. They take precedence over <code>datajoint.json</code> only for <code>DJ_HOST</code>, <code>DJ_USER</code>, <code>DJ_PASS</code>, <code>DJ_PORT</code>, <code>DJ_BACKEND</code>, <code>DJ_DATABASE_NAME</code>, <code>DJ_DATABASE_PREFIX</code>, <code>DJ_CREATE_TABLES</code>, <code>DJ_LOG_LEVEL</code>, <code>DJ_STORES</code> and the diagram display settings. For other settings, including <code>database.use_tls</code> (<code>DJ_USE_TLS</code>), a value in <code>datajoint.json</code> replaces the environment variable.</p>
+<p>Higher priority sources override lower ones. An environment variable set to a non-empty value takes precedence over <code>datajoint.json</code> for every setting that has one; the <a href="../../reference/configuration/">Configuration Reference</a> names each setting's variable. Before 2.3.7, that held only for some settings: for others, including <code>database.use_tls</code> (<code>DJ_USE_TLS</code>), <code>database.reconnect</code> (<code>DJ_RECONNECT</code>) and the jobs settings (<code>DJ_JOBS_*</code>), a value in <code>datajoint.json</code> replaced the environment variable.</p>
 <p>Set <code>DJ_CONFIG_FILE</code> <em>(new in 2.3.6)</em> to load one named configuration file with no search. Set <code>DJ_IGNORE_CONFIG_FILE=true</code> <em>(new in 2.2.3)</em> to skip both <code>datajoint.json</code> and the secrets directory entirely — see <a href="#env-var-only-deployments">Env-var-only deployments</a> below.</p>
 <h2 id="secrets-directory-structure"><code>.secrets/</code> Directory Structure<a class="headerlink" href="#secrets-directory-structure" title="Permanent link">&para;</a></h2>
 <p>Create a <code>.secrets/</code> directory in your project root:</p>
@@ -7587,8 +7587,14 @@ and for the secret files in them skips an item when both of these are true:</p>
   that lacks the sticky bit. The sticky bit, shown as the <code>t</code> in <code>drwxrwxrwt</code> on <code>/tmp</code>, stops
   users from removing or renaming each other's files.</li>
 </ul>
-<p>Each skipped item is logged as a warning that names it, so <code>DJ_LOG_LEVEL=ERROR</code> hides it. The
-search does not continue to parent directories past a skipped <code>datajoint.json</code>.</p>
+<p>Each skipped item is logged as a warning that names it. From 2.3.7, it also issues a Python
+<code>UserWarning</code>, so a log level such as <code>DJ_LOG_LEVEL=ERROR</code> no longer hides it. Log records go to
+standard output by default and the <code>UserWarning</code> goes to standard error, so at the default log
+level a skipped item is reported once on each stream. The search does not
+continue to parent directories past a skipped <code>datajoint.json</code>.</p>
+<p>From 2.3.7, when DataJoint uses a file or secrets directory that another user owns (its
+directory is not writable by every user), it logs this at info level, with the path and the
+owner's user ID. Ownership is compared with the effective user ID.</p>
 <p>A configuration file, secret file or secrets directory that is used and that every user can
 write also produces a warning. Restrict it with <code>chmod o-w</code>. A secrets directory that every user
 can write but that has the sticky bit, such as a root-owned <code>/run/secrets/datajoint</code> with mode
@@ -7625,8 +7631,10 @@ directory above your project is loaded when your project has none.</p>
 <li>Do not run DataJoint from a directory that another user created, such as one under <code>/tmp</code>,
   unless you trust that user.</li>
 <li>For services and shared pipelines, set <code>DJ_IGNORE_CONFIG_FILE=true</code> and supply every setting
-  through environment variables. Setting environment variables alone is not enough, because
-  they do not override every setting in a file (see <a href="#configuration-priority">Configuration Priority</a>).</li>
+  through environment variables. Setting environment variables alone is not enough: they take
+  precedence over the file only for settings that have a variable, and settings without one,
+  such as <code>display.limit</code> or <code>connection.charset</code>, are still read from the file (see
+  <a href="#configuration-priority">Configuration Priority</a>).</li>
 </ul>
 <h2 id="security-best-practices">Security Best Practices<a class="headerlink" href="#security-best-practices" title="Permanent link">&para;</a></h2>
 <h3 id="development-environment">Development Environment<a class="headerlink" href="#development-environment" title="Permanent link">&para;</a></h3>

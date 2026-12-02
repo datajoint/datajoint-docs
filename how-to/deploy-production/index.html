@@ -2981,33 +2981,22 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#use-database-prefixes" class="md-nav__link">
+  <a href="#use-schema-name-prefixes" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Use Database Prefixes
+        Use Schema Name Prefixes
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Use Database Prefixes">
+    <nav class="md-nav" aria-label="Use Schema Name Prefixes">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#configure-database-prefix" class="md-nav__link">
+  <a href="#name-schemas-with-the-prefix" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Configure Database Prefix
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#apply-prefix-to-schemas" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Apply Prefix to Schemas
+        Name Schemas with the Prefix
       
     </span>
   </a>
@@ -6608,33 +6597,22 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#use-database-prefixes" class="md-nav__link">
+  <a href="#use-schema-name-prefixes" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Use Database Prefixes
+        Use Schema Name Prefixes
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Use Database Prefixes">
+    <nav class="md-nav" aria-label="Use Schema Name Prefixes">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#configure-database-prefix" class="md-nav__link">
+  <a href="#name-schemas-with-the-prefix" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Configure Database Prefix
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#apply-prefix-to-schemas" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Apply Prefix to Schemas
+        Name Schemas with the Prefix
       
     </span>
   </a>
@@ -6927,38 +6905,35 @@
 
 <span class="n">NewTable</span><span class="p">()</span>  <span class="c1"># Creates the table</span>
 </code></pre></div>
-<h2 id="use-database-prefixes">Use Database Prefixes<a class="headerlink" href="#use-database-prefixes" title="Permanent link">&para;</a></h2>
-<p>When multiple projects share a database server, use prefixes to avoid naming collisions and organize schemas.</p>
-<h3 id="configure-database-prefix">Configure Database Prefix<a class="headerlink" href="#configure-database-prefix" title="Permanent link">&para;</a></h3>
+<h2 id="use-schema-name-prefixes">Use Schema Name Prefixes<a class="headerlink" href="#use-schema-name-prefixes" title="Permanent link">&para;</a></h2>
+<p>When multiple projects share a database server, give the schemas of each project a common prefix to avoid naming collisions and organize schemas.</p>
+<h3 id="name-schemas-with-the-prefix">Name Schemas with the Prefix<a class="headerlink" href="#name-schemas-with-the-prefix" title="Permanent link">&para;</a></h3>
+<p>Write the prefix into the name passed to <code>dj.Schema</code>. DataJoint uses the name as given:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">datajoint</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">dj</span>
+
+<span class="n">subject_schema</span> <span class="o">=</span> <span class="n">dj</span><span class="o">.</span><span class="n">Schema</span><span class="p">(</span><span class="s1">'myproject_subject'</span><span class="p">)</span>
+<span class="n">session_schema</span> <span class="o">=</span> <span class="n">dj</span><span class="o">.</span><span class="n">Schema</span><span class="p">(</span><span class="s1">'myproject_session'</span><span class="p">)</span>
+<span class="n">ephys_schema</span> <span class="o">=</span> <span class="n">dj</span><span class="o">.</span><span class="n">Schema</span><span class="p">(</span><span class="s1">'myproject_ephys'</span><span class="p">)</span>
+</code></pre></div>
+<p>To keep the prefix in one place, define it once in the pipeline code. A pipeline that runs against several targets with different prefixes can read it from a variable of its own:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">datajoint</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">dj</span>
+
+<span class="c1"># MYPROJECT_SCHEMA_PREFIX is the pipeline's own variable, not a DataJoint setting</span>
+<span class="n">SCHEMA_PREFIX</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'MYPROJECT_SCHEMA_PREFIX'</span><span class="p">,</span> <span class="s1">'myproject_'</span><span class="p">)</span>
+
+<span class="n">subject_schema</span> <span class="o">=</span> <span class="n">dj</span><span class="o">.</span><span class="n">Schema</span><span class="p">(</span><span class="n">SCHEMA_PREFIX</span> <span class="o">+</span> <span class="s1">'subject'</span><span class="p">)</span>   <span class="c1"># myproject_subject</span>
+<span class="n">session_schema</span> <span class="o">=</span> <span class="n">dj</span><span class="o">.</span><span class="n">Schema</span><span class="p">(</span><span class="n">SCHEMA_PREFIX</span> <span class="o">+</span> <span class="s1">'session'</span><span class="p">)</span>   <span class="c1"># myproject_session</span>
+<span class="n">ephys_schema</span> <span class="o">=</span> <span class="n">dj</span><span class="o">.</span><span class="n">Schema</span><span class="p">(</span><span class="n">SCHEMA_PREFIX</span> <span class="o">+</span> <span class="s1">'ephys'</span><span class="p">)</span>       <span class="c1"># myproject_ephys</span>
+</code></pre></div>
 <div class="admonition version-deprecated">
 <p class="admonition-title">Deprecated in 2.2.1</p>
-<p><code>database_prefix</code> is deprecated. For PostgreSQL, use <code>database.name</code> to select a database instead. <code>database_prefix</code> will be removed in 2.3.</p>
+<p>The <code>database.database_prefix</code> setting (<code>DJ_DATABASE_PREFIX</code>) is deprecated and will be
+removed in a future release. It is not applied to schema names. While it is set, activating a
+schema issues a <code>DeprecationWarning</code>. Do not use it in production configuration. To select a
+PostgreSQL database, use <code>database.name</code>.</p>
 </div>
-<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">datajoint</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">dj</span>
-
-<span class="n">dj</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">database</span><span class="o">.</span><span class="n">database_prefix</span> <span class="o">=</span> <span class="s1">'myproject_'</span>
-</code></pre></div>
-<p>Or via environment variable:</p>
-<div class="highlight"><pre><span></span><code><span class="nb">export</span><span class="w"> </span><span class="nv">DJ_DATABASE_PREFIX</span><span class="o">=</span>myproject_
-</code></pre></div>
-<p>Or in <code>datajoint.json</code>:</p>
-<div class="highlight"><pre><span></span><code><span class="p">{</span>
-<span class="w">  </span><span class="nt">"database"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">    </span><span class="nt">"database_prefix"</span><span class="p">:</span><span class="w"> </span><span class="s2">"myproject_"</span>
-<span class="w">  </span><span class="p">}</span>
-<span class="p">}</span>
-</code></pre></div>
-<h3 id="apply-prefix-to-schemas">Apply Prefix to Schemas<a class="headerlink" href="#apply-prefix-to-schemas" title="Permanent link">&para;</a></h3>
-<p>Use the prefix when creating schemas:</p>
-<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">datajoint</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">dj</span>
-
-<span class="n">prefix</span> <span class="o">=</span> <span class="n">dj</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">database</span><span class="o">.</span><span class="n">database_prefix</span>  <span class="c1"># 'myproject_'</span>
-
-<span class="c1"># Schema names include prefix</span>
-<span class="n">subject_schema</span> <span class="o">=</span> <span class="n">dj</span><span class="o">.</span><span class="n">Schema</span><span class="p">(</span><span class="n">prefix</span> <span class="o">+</span> <span class="s1">'subject'</span><span class="p">)</span>   <span class="c1"># myproject_subject</span>
-<span class="n">session_schema</span> <span class="o">=</span> <span class="n">dj</span><span class="o">.</span><span class="n">Schema</span><span class="p">(</span><span class="n">prefix</span> <span class="o">+</span> <span class="s1">'session'</span><span class="p">)</span>   <span class="c1"># myproject_session</span>
-<span class="n">ephys_schema</span> <span class="o">=</span> <span class="n">dj</span><span class="o">.</span><span class="n">Schema</span><span class="p">(</span><span class="n">prefix</span> <span class="o">+</span> <span class="s1">'ephys'</span><span class="p">)</span>       <span class="c1"># myproject_ephys</span>
-</code></pre></div>
 <h3 id="benefits">Benefits<a class="headerlink" href="#benefits" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Isolation</strong>: Multiple projects coexist without conflicts</li>
@@ -6989,6 +6964,14 @@ like <code>'10.0.0.%'</code> to limit access to your internal network.</p>
 <li><strong>Secrets directory</strong> (<code>.secrets/</code>)</li>
 <li><strong>Defaults</strong> (lowest priority)</li>
 </ol>
+<p>An environment variable takes precedence over <code>datajoint.json</code> for every setting that has one, so one committed <code>datajoint.json</code> can serve every environment, with the production values set in the environment. The <a href="../../reference/configuration/">Configuration Reference</a> names each setting's variable.</p>
+<div class="admonition version-changed">
+<p class="admonition-title">Changed in 2.3.7</p>
+<p>Before 2.3.7, a value in <code>datajoint.json</code> replaced the environment variable for some settings,
+among them <code>database.reconnect</code> (<code>DJ_RECONNECT</code>), <code>database.use_tls</code> (<code>DJ_USE_TLS</code>), <code>safemode</code>
+(<code>DJ_SAFEMODE</code>) and the jobs settings (<code>DJ_JOBS_*</code>). A deployment that relied on the file to
+override one of these variables should unset the variable.</p>
+</div>
 <h3 id="development-setup">Development Setup<a class="headerlink" href="#development-setup" title="Permanent link">&para;</a></h3>
 <p><strong>datajoint.json</strong> (committed):
 <div class="highlight"><pre><span></span><code><span class="p">{</span>
@@ -7010,7 +6993,6 @@ like <code>'10.0.0.%'</code> to limit access to your internal network.</p>
 
 <span class="c1"># Production mode</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">DJ_CREATE_TABLES</span><span class="o">=</span><span class="nb">false</span>
-<span class="nb">export</span><span class="w"> </span><span class="nv">DJ_DATABASE_PREFIX</span><span class="o">=</span>myproject_
 
 <span class="c1"># Disable interactive prompts</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">DJ_SAFEMODE</span><span class="o">=</span><span class="nb">false</span>
@@ -7024,7 +7006,6 @@ like <code>'10.0.0.%'</code> to limit access to your internal network.</p>
 <span class="w">    </span><span class="nt">environment</span><span class="p">:</span>
 <span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">DJ_HOST=db.example.com</span>
 <span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">DJ_CREATE_TABLES=false</span>
-<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">DJ_DATABASE_PREFIX=prod_</span>
 <span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
 <span class="w">      </span><span class="c1"># Mount secrets directory</span>
 <span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">bind</span>
@@ -7078,12 +7059,15 @@ chmod<span class="w"> </span><span class="m">600</span><span class="w"> </span>s
 
 <span class="c1"># Production behavior</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">DJ_CREATE_TABLES</span><span class="o">=</span><span class="nb">false</span>
-<span class="nb">export</span><span class="w"> </span><span class="nv">DJ_DATABASE_PREFIX</span><span class="o">=</span>prod_
 <span class="nb">export</span><span class="w"> </span><span class="nv">DJ_SAFEMODE</span><span class="o">=</span><span class="nb">false</span>
 
 <span class="c1"># Logging</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">DJ_LOG_LEVEL</span><span class="o">=</span>WARNING
+
+<span class="c1"># Optional (new in 2.3.7): refuse a compressed blob that would expand beyond 2 GiB</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">DJ_BLOB_MAX_DECOMPRESSED_SIZE</span><span class="o">=</span><span class="m">2147483648</span>
 </code></pre></div>
+<p><code>DJ_LOG_LEVEL</code> can also be set as <code>loglevel</code> in <code>datajoint.json</code>; from 2.3.7, that value applies from import on. <code>DJ_BLOB_MAX_DECOMPRESSED_SIZE</code> bounds the memory that one blob can take when the pipeline reads blobs written by others; see <a href="../../reference/configuration/#blob-settings">Blob Settings</a>.</p>
 <h3 id="verification-script">Verification Script<a class="headerlink" href="#verification-script" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><span class="ch">#!/usr/bin/env python</span>
 <span class="sd">"""Verify production configuration before deployment."""</span>
@@ -7096,10 +7080,6 @@ chmod<span class="w"> </span><span class="m">600</span><span class="w"> </span>s
     <span class="c1"># Check create_tables is disabled</span>
     <span class="k">if</span> <span class="n">dj</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">database</span><span class="o">.</span><span class="n">create_tables</span><span class="p">:</span>
         <span class="n">errors</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"create_tables should be False in production"</span><span class="p">)</span>
-
-    <span class="c1"># Check database prefix is set</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="n">dj</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">database</span><span class="o">.</span><span class="n">database_prefix</span><span class="p">:</span>
-        <span class="n">errors</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"database_prefix should be set in production"</span><span class="p">)</span>
 
     <span class="c1"># Check not pointing to localhost</span>
     <span class="k">if</span> <span class="n">dj</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">database</span><span class="o">.</span><span class="n">host</span> <span class="o">==</span> <span class="s1">'localhost'</span><span class="p">:</span>
@@ -7131,11 +7111,6 @@ chmod<span class="w"> </span><span class="m">600</span><span class="w"> </span>s
 <td><code>database.create_tables</code></td>
 <td><code>true</code></td>
 <td><code>false</code></td>
-</tr>
-<tr>
-<td><code>database.database_prefix</code></td>
-<td><code>""</code> or <code>dev_</code></td>
-<td><code>prod_</code></td>
 </tr>
 <tr>
 <td><code>safemode</code></td>

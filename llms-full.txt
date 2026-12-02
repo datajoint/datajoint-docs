@@ -1,6 +1,6 @@
 # DataJoint Documentation (Full)
 
-Generated: 2026-12-01 23:17:15 UTC
+Generated: 2026-12-02 19:54:24 UTC
 Commit: unknown
 Branch: unknown
 
@@ -15215,7 +15215,16 @@ export DJ_USER=myuser
 export DJ_PASS=mypassword
 ```
 
-Environment variables take precedence over config files, with one exception among the settings below: a `database.use_tls` value in `datajoint.json` replaces `DJ_USE_TLS`.
+An environment variable takes precedence over `datajoint.json` for every setting that has one,
+when the variable is set to a non-empty value: `DJ_HOST=` with an empty value does not override
+the file. The table below names each setting's variable.
+
+!!! version-changed "Changed in 2.3.7"
+    Before 2.3.7, a value in `datajoint.json` replaced the environment variable for some settings,
+    among them `database.use_tls` (`DJ_USE_TLS`), `database.reconnect` (`DJ_RECONNECT`) and
+    `safemode` (`DJ_SAFEMODE`). A deployment that relied on the file to override one of these
+    variables should unset the variable. See
+    [Configuration Sources](../reference/configuration.md#configuration-sources).
 
 ## Configuration Settings
 
@@ -15228,8 +15237,8 @@ Environment variables take precedence over config files, with one exception amon
 | `database.backend` | `DJ_BACKEND` | `mysql` | Database backend: `mysql` or `postgresql` |
 | `database.name` | `DJ_DATABASE_NAME` | `None` | Database name (PostgreSQL only). Defaults to `"postgres"` |
 | `database.use_tls` | `DJ_USE_TLS` | `None` | Use TLS encryption: unset (`None`) uses TLS when the server offers it, `true` requires it, `false` turns it off. See [TLS Configuration](#tls-configuration) |
-| `database.reconnect` | — | `True` | Auto-reconnect on timeout |
-| `safemode` | — | `True` | Prompt before destructive operations |
+| `database.reconnect` | `DJ_RECONNECT` | `True` | Auto-reconnect on timeout |
+| `safemode` | `DJ_SAFEMODE` | `True` | Prompt before destructive operations |
 
 ## Test Connection
 
@@ -17066,51 +17075,42 @@ class NewTable(dj.Manual):
 NewTable()  # Creates the table
 ```
 
-## Use Database Prefixes
+## Use Schema Name Prefixes
 
-When multiple projects share a database server, use prefixes to avoid naming collisions and organize schemas.
+When multiple projects share a database server, give the schemas of each project a common prefix to avoid naming collisions and organize schemas.
 
-### Configure Database Prefix
+### Name Schemas with the Prefix
+
+Write the prefix into the name passed to `dj.Schema`. DataJoint uses the name as given:
+
+```python
+import datajoint as dj
+
+subject_schema = dj.Schema('myproject_subject')
+session_schema = dj.Schema('myproject_session')
+ephys_schema = dj.Schema('myproject_ephys')
+```
+
+To keep the prefix in one place, define it once in the pipeline code. A pipeline that runs against several targets with different prefixes can read it from a variable of its own:
+
+```python
+import os
+
+import datajoint as dj
+
+# MYPROJECT_SCHEMA_PREFIX is the pipeline's own variable, not a DataJoint setting
+SCHEMA_PREFIX = os.environ.get('MYPROJECT_SCHEMA_PREFIX', 'myproject_')
+
+subject_schema = dj.Schema(SCHEMA_PREFIX + 'subject')   # myproject_subject
+session_schema = dj.Schema(SCHEMA_PREFIX + 'session')   # myproject_session
+ephys_schema = dj.Schema(SCHEMA_PREFIX + 'ephys')       # myproject_ephys
+```
 
 !!! version-deprecated "Deprecated in 2.2.1"
-    `database_prefix` is deprecated. For PostgreSQL, use `database.name` to select a database instead. `database_prefix` will be removed in 2.3.
-
-```python
-import datajoint as dj
-
-dj.config.database.database_prefix = 'myproject_'
-```
-
-Or via environment variable:
-
-```bash
-export DJ_DATABASE_PREFIX=myproject_
-```
-
-Or in `datajoint.json`:
-
-```json
-{
-  "database": {
-    "database_prefix": "myproject_"
-  }
-}
-```
-
-### Apply Prefix to Schemas
-
-Use the prefix when creating schemas:
-
-```python
-import datajoint as dj
-
-prefix = dj.config.database.database_prefix  # 'myproject_'
-
-# Schema names include prefix
-subject_schema = dj.Schema(prefix + 'subject')   # myproject_subject
-session_schema = dj.Schema(prefix + 'session')   # myproject_session
-ephys_schema = dj.Schema(prefix + 'ephys')       # myproject_ephys
-```
+    The `database.database_prefix` setting (`DJ_DATABASE_PREFIX`) is deprecated and will be
+    removed in a future release. It is not applied to schema names. While it is set, activating a
+    schema issues a `DeprecationWarning`. Do not use it in production configuration. To select a
+    PostgreSQL database, use `database.name`.
 
 ### Benefits
 
@@ -17147,6 +17147,14 @@ DataJoint loads settings in priority order:
 3. **Secrets directory** (`.secrets/`)
 4. **Defaults** (lowest priority)
 
+An environment variable takes precedence over `datajoint.json` for every setting that has one, so one committed `datajoint.json` can serve every environment, with the production values set in the environment. The [Configuration Reference](../reference/configuration.md) names each setting's variable.
+
+!!! version-changed "Changed in 2.3.7"
+    Before 2.3.7, a value in `datajoint.json` replaced the environment variable for some settings,
+    among them `database.reconnect` (`DJ_RECONNECT`), `database.use_tls` (`DJ_USE_TLS`), `safemode`
+    (`DJ_SAFEMODE`) and the jobs settings (`DJ_JOBS_*`). A deployment that relied on the file to
+    override one of these variables should unset the variable.
+
 ### Development Setup
 
 **datajoint.json** (committed):
@@ -17176,7 +17184,6 @@ export DJ_PASS=prod_password
 
 # Production mode
 export DJ_CREATE_TABLES=false
-export DJ_DATABASE_PREFIX=myproject_
 
 # Disable interactive prompts
 export DJ_SAFEMODE=false
@@ -17194,7 +17201,6 @@ services:
     environment:
       - DJ_HOST=db.example.com
       - DJ_CREATE_TABLES=false
-      - DJ_DATABASE_PREFIX=prod_
     volumes:
       # Mount secrets directory
       - type: bind
@@ -17261,12 +17267,16 @@ export DJ_PASS=<from-secret-manager>
 
 # Production behavior
 export DJ_CREATE_TABLES=false
-export DJ_DATABASE_PREFIX=prod_
 export DJ_SAFEMODE=false
 
 # Logging
 export DJ_LOG_LEVEL=WARNING
+
+# Optional (new in 2.3.7): refuse a compressed blob that would expand beyond 2 GiB
+export DJ_BLOB_MAX_DECOMPRESSED_SIZE=2147483648
 ```
+
+`DJ_LOG_LEVEL` can also be set as `loglevel` in `datajoint.json`; from 2.3.7, that value applies from import on. `DJ_BLOB_MAX_DECOMPRESSED_SIZE` bounds the memory that one blob can take when the pipeline reads blobs written by others; see [Blob Settings](../reference/configuration.md#blob-settings).
 
 ### Verification Script
 
@@ -17282,10 +17292,6 @@ def verify_production_config():
     # Check create_tables is disabled
     if dj.config.database.create_tables:
         errors.append("create_tables should be False in production")
-
-    # Check database prefix is set
-    if not dj.config.database.database_prefix:
-        errors.append("database_prefix should be set in production")
 
     # Check not pointing to localhost
     if dj.config.database.host == 'localhost':
@@ -17309,7 +17315,6 @@ if __name__ == '__main__':
 | Setting | Development | Production |
 | --------- | ------------- | ------------ |
 | `database.create_tables` | `true` | `false` |
-| `database.database_prefix` | `""` or `dev_` | `prod_` |
 | `safemode` | `true` | `false` (automated) |
 | `loglevel` | `DEBUG` | `WARNING` |
 
@@ -17934,13 +17939,17 @@ Every managed path embeds the schema name (`{hash_prefix}/{schema}/...` and
 `{schema_prefix}/{schema}/...`), so garbage collection is **per-schema**: each
 schema is scanned against its own subtree. You may pass any subset of the
 schemas sharing a store — a schema not passed is simply not scanned; its live
-objects are never seen and never at risk.
+objects are never seen and never at risk. The root-level layout
+(`schema_prefix: ""`) is the exception: there, a file in a subfolder of
+`{schema}/` that only rows of other schemas reference is listed as an orphan.
+See [Root-Level Layout](#root-level-layout).
 
 ```python
 # Clean several schemas at once...
 stats = dj.gc.GarbageCollector(schema_raw, schema_processed, schema_analysis).collect(dry_run=False)
 
 # ...or just one — safe even when others share the same store
+# (except in the root-level layout; see Root-Level Layout below)
 stats = dj.gc.GarbageCollector(schema_raw).collect(dry_run=False)
 ```
 
@@ -18062,6 +18071,34 @@ DataJoint uses two storage patterns:
   collected
 - GC never touches the store's declared `filepath_prefix` namespace
   (user-managed `<filepath@>` files)
+- In the root-level layout (`schema_prefix: ""`), GC keeps the files listed
+  below
+
+### Root-Level Layout
+
+Files migrated from pre-2.0 DataJoint stay where it stored them,
+`{schema}/...`, which is then inside the schema-addressed section, and
+`<filepath@>` files may lie there too. In this layout only, GC keeps these
+files:
+
+- A file that a hash reference (such as a migrated `<blob@>` or `<attach@>`
+  value) or a `<filepath@>` reference points to counts as referenced.
+- A file named as pre-2.0 DataJoint named blobs and attachments (32 hex digits,
+  optionally followed by `.` and a name) is never an orphan.
+- A file directly under `{schema}/`, with no subfolder, is never an orphan.
+  2.0 schema-addressed paths are `{schema}/{table}/...`, so such a file is a
+  pre-2.0 file stored without subfolding, or a blob that pre-2.0 DataJoint had
+  migrated from an earlier release.
+- The section of a schema that still has pre-2.0 `~external_*` tables is not
+  listed at all, and the report names the schema under `skipped_schemas`.
+
+GC reads references only from the schemas it collects, in the store it
+collects. A file in a subfolder of `{schema}/` that is not named as pre-2.0
+DataJoint named its files, and that only rows of other schemas reference (for
+example a `<filepath@>` file referenced from another schema), is still listed
+as an orphan. Pass every schema whose rows reference files in the store, such
+as a copy migrated with `legacy_database`, to the same collector, and preview
+with `dry_run=True` before deleting. See [Migrate to 2.0](migrate-to-v20.md).
 
 ## Troubleshooting
 
@@ -19425,7 +19462,7 @@ DataJoint loads configuration in this priority order (highest to lowest):
 4. **Secrets directory** — `.secrets/database.user`, `.secrets/database.password`, `.secrets/stores.<name>.<attr>` (each fills a value the file and env didn't already set)
 5. **Default values** — Built-in defaults
 
-Higher priority sources override lower ones, with one limit on environment variables. They take precedence over `datajoint.json` only for `DJ_HOST`, `DJ_USER`, `DJ_PASS`, `DJ_PORT`, `DJ_BACKEND`, `DJ_DATABASE_NAME`, `DJ_DATABASE_PREFIX`, `DJ_CREATE_TABLES`, `DJ_LOG_LEVEL`, `DJ_STORES` and the diagram display settings. For other settings, including `database.use_tls` (`DJ_USE_TLS`), a value in `datajoint.json` replaces the environment variable.
+Higher priority sources override lower ones. An environment variable set to a non-empty value takes precedence over `datajoint.json` for every setting that has one; the [Configuration Reference](../reference/configuration.md) names each setting's variable. Before 2.3.7, that held only for some settings: for others, including `database.use_tls` (`DJ_USE_TLS`), `database.reconnect` (`DJ_RECONNECT`) and the jobs settings (`DJ_JOBS_*`), a value in `datajoint.json` replaced the environment variable.
 
 Set `DJ_CONFIG_FILE` *(new in 2.3.6)* to load one named configuration file with no search. Set `DJ_IGNORE_CONFIG_FILE=true` *(new in 2.2.3)* to skip both `datajoint.json` and the secrets directory entirely — see [Env-var-only deployments](#env-var-only-deployments) below.
 
@@ -19671,8 +19708,15 @@ and for the secret files in them skips an item when both of these are true:
   that lacks the sticky bit. The sticky bit, shown as the `t` in `drwxrwxrwt` on `/tmp`, stops
   users from removing or renaming each other's files.
 
-Each skipped item is logged as a warning that names it, so `DJ_LOG_LEVEL=ERROR` hides it. The
-search does not continue to parent directories past a skipped `datajoint.json`.
+Each skipped item is logged as a warning that names it. From 2.3.7, it also issues a Python
+`UserWarning`, so a log level such as `DJ_LOG_LEVEL=ERROR` no longer hides it. Log records go to
+standard output by default and the `UserWarning` goes to standard error, so at the default log
+level a skipped item is reported once on each stream. The search does not
+continue to parent directories past a skipped `datajoint.json`.
+
+From 2.3.7, when DataJoint uses a file or secrets directory that another user owns (its
+directory is not writable by every user), it logs this at info level, with the path and the
+owner's user ID. Ownership is compared with the effective user ID.
 
 A configuration file, secret file or secrets directory that is used and that every user can
 write also produces a warning. Restrict it with `chmod o-w`. A secrets directory that every user
@@ -19714,8 +19758,10 @@ directory above your project is loaded when your project has none.
 - Do not run DataJoint from a directory that another user created, such as one under `/tmp`,
   unless you trust that user.
 - For services and shared pipelines, set `DJ_IGNORE_CONFIG_FILE=true` and supply every setting
-  through environment variables. Setting environment variables alone is not enough, because
-  they do not override every setting in a file (see [Configuration Priority](#configuration-priority)).
+  through environment variables. Setting environment variables alone is not enough: they take
+  precedence over the file only for settings that have a variable, and settings without one,
+  such as `display.limit` or `connection.charset`, are still read from the file (see
+  [Configuration Priority](#configuration-priority)).
 
 ## Security Best Practices
 
@@ -22417,6 +22463,14 @@ for table in tables:
     print(f"{table}: copied {result['rows_copied']} rows")
 ```
 
+**Tables with in-store columns:** `copy_table_data` converts `blob@store`, `attach@store`, and `filepath@store` columns as it copies them. Each must be declared with the same codec in your 2.0 code, for example `<blob@raw>` for a pre-2.0 `blob@raw` column. Files stay where they are:
+
+- The 2.0 store named in the declaration must point to the pre-2.0 location (step 0). If your pre-2.0 configuration set `subfolding` for the store, set the same value. Otherwise leave it out or set it to `null` (as the configuration template writes it): the pre-2.0 default, `[2, 2]`, is then used to find the files. Set `[]` only if your pre-2.0 store turned subfolding off.
+- Every file is looked up before anything is copied, through that store, which must be configured and reachable. If a file is missing, or has no entry in the pre-2.0 `~external_<store>` table, `copy_table_data` raises an error and copies nothing.
+- A pre-2.0 in-store column copied into a column with a different codec, such as `<blob>`, is refused.
+- Pre-2.0 DataJoint put blob and attachment files in a folder named after the schema (database) it wrote them from, `{schema}/...`. `copy_table_data` looks for them under `source_schema`. If the source is itself a copy, such as one made with `create_parallel_schema`, pass the original name as `legacy_database='my_pipeline'`. Without it, the files are not found and nothing is copied; the error says to pass `legacy_database`.
+- Keep the default `schema_prefix` (`_schema`) on a store that points to the pre-2.0 location. With `schema_prefix: ""` (the root-level layout), the pre-2.0 files lie inside the schema-addressed section; [Clean Up Object Storage: Root-Level Layout](garbage-collection.md#root-level-layout) lists which of them garbage collection keeps. Read it before you collect such a store, pass every schema whose rows reference files in it, including a copy migrated with `legacy_database`, to the same collector, and preview with `dry_run=True` before deleting.
+
 #### 3. Populate Computed Tables
 
 ```python
@@ -22429,22 +22483,22 @@ Analysis.populate(display_progress=True)
 
 #### 4. Migrate In-Store Metadata
 
-**Important:** Your code already handles in-store codecs (converted in Phase I). This step just updates metadata format.
+Tables copied with `copy_table_data` in step 2 are already converted, and tables populated in step 3 store their files with 2.0. For them, no further step is needed.
 
-If you have tables using `<blob@>`, `<attach@>`, or `<filepath@>` codecs, migrate the storage metadata from legacy BINARY(16) UUID format to 2.0 JSON format:
+To convert one in-store column of a table that is still in the pre-2.0 layout, use `migrate_external_pointers_v2`. For example, use it on a copy made with `create_parallel_schema(..., copy_data=True)`, or to give a store a new 2.0 name. The copy keeps the pre-2.0 layout and its `~external_*` tables, but its files stay under the original database name, so name the original with `legacy_database`:
 
 ```python
-from datajoint.migrate import migrate_external_pointers_v2
+from datajoint.migrate import create_parallel_schema, migrate_external_pointers_v2
 
-# Update metadata format (UUID → JSON)
-# This does NOT move files—just updates database pointers
+create_parallel_schema('my_pipeline', 'my_pipeline_copy', copy_data=True)
+
 result = migrate_external_pointers_v2(
-    schema='my_pipeline_v2',
+    schema='my_pipeline_copy',
     table='recording',
     attribute='signal',
-    source_store='raw',  # Legacy pre-2.0 store name
+    source_store='raw',  # Pre-2.0 store name, as in the column comment
     dest_store='raw',  # 2.0 store name (from datajoint.json)
-    copy_files=False,  # Keep files in place (recommended)
+    legacy_database='my_pipeline',  # The database pre-2.0 DataJoint wrote the files from
 )
 
 print(f"Migrated {result['rows_migrated']} pointers")
@@ -22452,12 +22506,16 @@ print(f"Migrated {result['rows_migrated']} pointers")
 
 **What this does:**
 
-- Reads legacy BINARY(16) UUID pointers from `~external_*` hidden tables
-- Creates new JSON metadata with file path, store name, hash
-- Writes JSON to the `<blob@store>` column (code written in Phase I)
-- Does NOT copy files (unless `copy_files=True`)
+- Reads the pre-2.0 pointers in the column and looks each one up in the schema's `~external_<source_store>` table
+- Finds each file where pre-2.0 DataJoint stored it, through `dest_store`, which must point to the pre-2.0 location. Blob and attachment files are under `legacy_database`, which defaults to `schema`; on a copy, pass the original name.
+- Adds a JSON column with the 2.0 metadata, then renames the original column to `<name>_v1` and gives its name to the new column, with the comment `:<blob@dest_store>:` (or `attach`, `filepath`). A required column stays required.
+- Does NOT copy files (`copy_files=True` is not implemented yet)
 
-**Result:** Files stay in place, but 2.0 code can now access them via the new codec system.
+Every file is looked up before anything changes. If a pointer has no entry in the hidden table, or its file is missing, the function raises an error and changes nothing. A column already declared by 2.0 holds no pre-2.0 pointers, so it is refused.
+
+`create_parallel_schema` copies tables with foreign key checks off for its session, because it creates them in name order and the `~external_*` tables sort last. The copy's foreign keys point to the copy's own tables. To migrate a whole copy in place instead, follow Option B on it and pass `legacy_database='my_pipeline'` to `migrate_external` (`migrate_filepath` needs no such argument, because filepath paths are stored in full).
+
+**Result:** Files stay in place, and 2.0 code reads them through the in-store codecs.
 
 #### 5. Validate Data Integrity
 
@@ -22608,24 +22666,55 @@ print(f"Rebuilt lineage: {result['lineage_entries']} entries")
 
 If you use `blob@store`, `attach@store`, or `filepath@store`:
 
+Configure each store under its pre-2.0 name, with its pre-2.0 location, and keep its default `schema_prefix` (see the note on garbage collection under Option A, step 2). If your pre-2.0 configuration set `subfolding` for the store, set the same value. Otherwise leave it out or set it to `null` (as the configuration template writes it): the pre-2.0 default, `[2, 2]`, is then used to find the files. Set `[]` only if your pre-2.0 store turned subfolding off. Files stay where they are.
+
 ```python
 from datajoint.migrate import migrate_external, migrate_filepath
 
 # Preview external blob/attach migration
 result = migrate_external(schema, dry_run=True)
 print(f"Found {result['columns_found']} external columns")
+for detail in result['details']:
+    for problem in detail.get('problems', []):
+        print(f"  Cannot migrate: {problem}")
 
 # Apply migration (adds _v2 columns with JSON metadata)
 result = migrate_external(schema, dry_run=False)
 print(f"Migrated {result['rows_migrated']} rows")
 
 # Similarly for filepath columns
+result = migrate_filepath(schema, dry_run=True)
+print(f"Found {result['columns_found']} filepath columns")
+for detail in result['details']:
+    for problem in detail.get('problems', []):
+        print(f"  Cannot migrate: {problem}")
+
 result = migrate_filepath(schema, dry_run=False)
+print(f"Migrated {result['rows_migrated']} rows")
 
 # After verification, finalize (rename columns)
-result = migrate_external(schema, finalize=True)
-result = migrate_filepath(schema, finalize=True)
+result = migrate_external(schema, dry_run=False, finalize=True)
+result = migrate_filepath(schema, dry_run=False, finalize=True)
 ```
+
+**What this does:**
+
+- Looks up every file where pre-2.0 DataJoint stored it before changing anything. If a file is missing, the migration raises an error and changes nothing. The preview lists these files.
+- Blob and attachment files are under the name of the database pre-2.0 DataJoint wrote them from. If you migrate a copy of the schema rather than the schema itself, pass the original name: `migrate_external(schema, dry_run=False, legacy_database='my_pipeline')`, and the same for the preview.
+- The preview looks up the files too, so every store must be configured and reachable before you run it. This is one existence check per file, which is one request per file on S3.
+- Adds a `<name>_v2` column for each in-store column, with the type marker (for example `:<blob@raw>:`) in its comment. Fetch the `_v2` columns with DataJoint 2.0 to verify them before you finalize. If a step fails, the `_v2` columns the run added are dropped again, and the original columns are unchanged.
+- Finalizing renames each original column to `<name>_v1` and gives its name to the migrated column. A required column stays required, except one that an earlier release already finalized (see below). It needs `dry_run=False`: with the default `dry_run=True`, it only previews. It first checks that every `_v2` column exists and reads in 2.0, and changes nothing otherwise.
+
+**If you ran this step with an earlier DataJoint 2.x release:** those releases wrote values that 2.0 cannot read. Rerun the migration with `dry_run=False` and the current release. It rewrites `_v2` columns that do not read, and skips the ones that do; the preview shows them with the action `rewrite`. If you had already finalized, it rewrites the finalized columns from the pointers kept in `<name>_v1`, with the action `repair`. The original pointers are never changed, so no data is lost.
+
+Repair cannot restore `NOT NULL`. The earlier release's finalize made every migrated column optional and did not record which ones were required, so a repaired column stays optional. The preview marks these columns with `nullable: True`, and the run logs a warning for each. If a column was required, restore it in SQL, keeping its comment:
+
+```sql
+ALTER TABLE `my_pipeline`.`recording`
+  MODIFY COLUMN `signal` JSON NOT NULL COMMENT ':<blob@raw>:raw signal';
+```
+
+`alter()` cannot make this change while the table keeps its `<name>_v1` columns, because their pre-2.0 type, `binary(16)`, is not accepted in a 2.0 definition.
 
 #### Step 5: Verify Migration
 
@@ -27330,6 +27419,22 @@ Configuration is loaded in priority order:
 3. **Secrets directory** (`.secrets/`)
 4. **Defaults** (lowest priority)
 
+An environment variable takes precedence over `datajoint.json` for every setting that has one,
+when the variable is set to a non-empty value. A variable set to an empty string, such as `DJ_HOST=`,
+leaves the file's value in place; for a setting that takes a number or `true`/`false`, such as
+`DJ_PORT` or `DJ_SAFEMODE`, an empty value is an error at import. The tables below name each
+setting's variable.
+
+!!! version-changed "Changed in 2.3.7"
+    Before 2.3.7, an environment variable took precedence over `datajoint.json` only for some
+    settings. For `database.reconnect` (`DJ_RECONNECT`), `database.use_tls` (`DJ_USE_TLS`),
+    `jobs.*` (`DJ_JOBS_*`), `provenance.*` (`DJ_PROVENANCE_*`), `safemode` (`DJ_SAFEMODE`),
+    `query_cache` (`DJ_QUERY_CACHE`), `download_path` (`DJ_DOWNLOAD_PATH`), `ignore_config_file`
+    (`DJ_IGNORE_CONFIG_FILE`) and `allow_filepath_outside_store`
+    (`DJ_ALLOW_FILEPATH_OUTSIDE_STORE`), a value in `datajoint.json` replaced the environment
+    variable. Now the environment variable wins for these too. A deployment that relied on the
+    file to override one of these variables should unset the variable.
+
 ### Configuration File Search
 
 When `datajoint` is imported, it looks for configuration files in this order:
@@ -27350,6 +27455,14 @@ When `datajoint` is imported, it looks for configuration files in this order:
     `.secrets/` directory next to a `DJ_CONFIG_FILE` file is still checked. On Windows, the search has no ownership check.
     See [Configuration on Shared Hosts](../how-to/manage-secrets.md#configuration-on-shared-hosts).
 
+!!! version-changed "Changed in 2.3.7"
+    A skipped file or directory also issues a Python `UserWarning`, so a logging setup that hides
+    warnings no longer hides it. A file that another user owns, used from a directory that not every
+    user can write (such as a shared group directory), is logged at info level with its path and the
+    owner's user ID. Ownership is compared with the effective user ID. The configuration file found
+    at import is logged at debug level (`Loading configuration from <path>`), so `import datajoint`
+    prints nothing at the default level; set `DJ_LOG_LEVEL=debug` to see which file was loaded.
+
 ## Database Settings
 
 | Setting | Environment | Default | Description |
@@ -27360,9 +27473,9 @@ When `datajoint` is imported, it looks for configuration files in this order:
 | `database.user` | `DJ_USER` | — | Database username (required) |
 | `database.password` | `DJ_PASS` | — | Database password (required) |
 | `database.name` | `DJ_DATABASE_NAME` | `None` | Database name for PostgreSQL connections. Defaults to `"postgres"` if not set. *(new in 2.2.1)* |
-| `database.reconnect` | — | `True` | Auto-reconnect on connection loss |
+| `database.reconnect` | `DJ_RECONNECT` | `True` | Auto-reconnect on connection loss |
 | `database.use_tls` | `DJ_USE_TLS` | `None` | TLS encryption: unset (`None`) uses TLS when the server offers it, `true` requires it, `false` turns it off. A dict with certificate options is passed in code. See [TLS Configuration](../how-to/configure-database.md#tls-configuration) *(env var new in 2.1)* |
-| `database.database_prefix` | `DJ_DATABASE_PREFIX` | `""` | *(Deprecated — use `database.name` instead)* Prefix for database/schema names |
+| `database.database_prefix` | `DJ_DATABASE_PREFIX` | `""` | *Deprecated; will be removed in a future release.* Not applied to schema names: include a prefix in the name passed to `dj.Schema`. To select a PostgreSQL database, use `database.name` |
 | `database.create_tables` | `DJ_CREATE_TABLES` | `True` | Default for `Schema(create_tables=)`. Set `False` for production mode |
 
 ## Connection Settings
@@ -27490,15 +27603,32 @@ If table lacks partition attributes, it follows normal path structure.
 
 ## Jobs Settings
 
-| Setting | Default | Description |
-| --------- | --------- | ------------- |
-| `jobs.auto_refresh` | `True` | Auto-refresh job queue on populate |
-| `jobs.keep_completed` | `False` | Retain success records in jobs table |
-| `jobs.stale_timeout` | `3600` | Seconds before stale job cleanup |
-| `jobs.default_priority` | `5` | Default priority (0-255, lower = more urgent) |
-| `jobs.version_method` | `None` | Version tracking: `git`, `none`, or `None` (disabled) |
-| `jobs.add_job_metadata` | `False` | Add hidden metadata to computed tables |
-| `jobs.allow_new_pk_fields_in_computed_tables` | `False` | Allow non-FK primary key fields |
+| Setting | Environment | Default | Description |
+| --------- | ------------- | --------- | ------------- |
+| `jobs.auto_refresh` | `DJ_JOBS_AUTO_REFRESH` | `True` | Auto-refresh job queue on populate |
+| `jobs.keep_completed` | `DJ_JOBS_KEEP_COMPLETED` | `False` | Retain success records in jobs table |
+| `jobs.stale_timeout` | `DJ_JOBS_STALE_TIMEOUT` | `3600` | Seconds before stale job cleanup |
+| `jobs.default_priority` | `DJ_JOBS_DEFAULT_PRIORITY` | `5` | Default priority (0-255, lower = more urgent) |
+| `jobs.version_method` | `DJ_JOBS_VERSION_METHOD` | `None` | Version tracking: `git`, `none`, or `None` (disabled) |
+| `jobs.add_job_metadata` | `DJ_JOBS_ADD_JOB_METADATA` | `False` | Add hidden metadata to computed tables |
+| `jobs.allow_new_pk_fields_in_computed_tables` | `DJ_JOBS_ALLOW_NEW_PK_FIELDS_IN_COMPUTED_TABLES` | `False` | Allow non-FK primary key fields |
+
+## Blob Settings
+
+| Setting | Environment | Default | Description |
+| --------- | ------------- | --------- | ------------- |
+| `blob.max_decompressed_size` | `DJ_BLOB_MAX_DECOMPRESSED_SIZE` | `None` | Largest uncompressed size, in bytes, of a compressed blob that is read. `None`: no limit *(new in 2.3.7)* |
+
+A compressed blob records its uncompressed size. When `blob.max_decompressed_size` is set, a
+`<blob>`, `<blob@>` or `<blob@store>` value whose recorded size exceeds it raises
+`DataJointError` on fetch, before anything is decompressed. Uncompressed blobs are not checked:
+they are already in memory. The limit is unset by default, so nothing changes unless a deployment
+sets it. A deployment that reads blobs written by others can set it to bound the memory one blob
+can take:
+
+```bash
+export DJ_BLOB_MAX_DECOMPRESSED_SIZE=2147483648  # 2 GiB
+```
 
 ## Provenance Settings
 
@@ -27526,21 +27656,26 @@ recorded and [Record Data Origin](../how-to/record-data-origin.md) for the task-
 | `display.show_tuple_count` | — | `True` | Show row count in output |
 | `display.diagram_direction` | `DJ_DIAGRAM_DIRECTION` | `LR` | Diagram layout: `LR` (left-right) or `TB` (top-bottom) *(new in 2.1)* |
 | `display.diagram_theme` | `DJ_DIAGRAM_THEME` | `auto` | Diagram color theme: `auto` (one SVG that follows the viewer's light or dark mode), `light`, or `dark` *(new in 2.3.3)* |
+| `display.diagram_fontname` | `DJ_DIAGRAM_FONTNAME` | `Helvetica` | Typeface of node and schema labels in Graphviz diagrams. Graphviz sizes nodes with the face it finds on the rendering machine, so set it only where the face is installed. Mermaid output names no typeface *(new in 2.3.7)* |
 
 ## Top-Level Settings
 
 | Setting | Environment | Default | Description |
 | --------- | ------------- | --------- | ------------- |
-| `loglevel` | `DJ_LOG_LEVEL` | `INFO` | Log level: `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
-| `safemode` | — | `True` | Require confirmation for destructive operations |
-| `enable_python_native_blobs` | — | `True` | Allow Python-native blob serialization |
-| `cache` | — | `None` | Path for query result cache |
-| `query_cache` | — | `None` | Path for compiled query cache |
-| `download_path` | — | `.` | Download location for attachments/filepaths |
+| `loglevel` | `DJ_LOG_LEVEL` | `INFO` | Log level: `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`, in any case (`error` is accepted from 2.3.7). A `loglevel` in `datajoint.json` applies from import on *(from 2.3.7)* |
+| `safemode` | `DJ_SAFEMODE` | `True` | Require confirmation for destructive operations |
+| `query_cache` | `DJ_QUERY_CACHE` | `None` | Path for query result cache |
+| `download_path` | `DJ_DOWNLOAD_PATH` | `.` | Download location for attachments/filepaths |
 | `allow_filepath_outside_store` | `DJ_ALLOW_FILEPATH_OUTSIDE_STORE` | `False` | Accept `<filepath@>` paths that lead outside their store. Use only with trusted data; see [Paths outside the store](../how-to/configure-storage.md#paths-outside-the-store). *(new in 2.3.6)* |
 | `stores` | `DJ_STORES` | `{}` | JSON-encoded `stores` dict. Replaces the `stores` block from `datajoint.json`. *(new in 2.2.4)* |
 | `ignore_config_file` | `DJ_IGNORE_CONFIG_FILE` | `False` | Skip `datajoint.json` and the secrets directory. *(new in 2.2.3)* |
 | — | `DJ_CONFIG_FILE` | — | Path of the configuration file to load, with no search. See [Configuration File Search](#configuration-file-search). *(new in 2.3.6)* |
+
+!!! version-changed "Changed in 2.3.7"
+    A `loglevel` set in `datajoint.json` now takes effect at import. Before, the logger was reset to
+    `DJ_LOG_LEVEL`, or to `INFO` when that was unset, after the file had been read, so
+    `dj.config.loglevel` could read `WARNING` while `INFO` records were still printed.
+    `DJ_LOG_LEVEL` still takes precedence over the file.
 
 ## Example Configuration
 

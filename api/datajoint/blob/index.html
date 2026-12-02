@@ -7337,7 +7337,7 @@ Decimal, and MATLAB-compatible MatCell/MatStruct.</p>
 
 
 <a href="#datajoint.blob.unpack" class="headerlink" title="Permanent link">&para;</a></h2>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">unpack</span><span class="p">(</span><span class="n">blob</span><span class="p">,</span> <span class="n">squeeze</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">unpack</span><span class="p">(</span><span class="n">blob</span><span class="p">,</span> <span class="n">squeeze</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">max_decompressed_size</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -7386,6 +7386,23 @@ Decimal, and MATLAB-compatible MatCell/MatStruct.</p>
             </td>
             <td>
                   <code>False</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>max_decompressed_size</code>
+            </td>
+            <td>
+                  <code><span title="int">int</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Refuse a compressed blob whose recorded uncompressed size exceeds this
+many bytes, before decompressing it. None (default): no limit.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
             </td>
           </tr>
       </tbody>
