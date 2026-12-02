@@ -10803,14 +10803,6 @@ mysqldump<span class="w"> </span>my_pipeline<span class="w"> </span>&gt;<span cl
     <span class="p">)</span>
     <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">table</span><span class="si">}</span><span class="s2">: copied </span><span class="si">{</span><span class="n">result</span><span class="p">[</span><span class="s1">'rows_copied'</span><span class="p">]</span><span class="si">}</span><span class="s2"> rows"</span><span class="p">)</span>
 </code></pre></div>
-<p><strong>Tables with in-store columns:</strong> <code>copy_table_data</code> converts <code>blob@store</code>, <code>attach@store</code>, and <code>filepath@store</code> columns as it copies them. Each must be declared with the same codec in your 2.0 code, for example <code>&lt;blob@raw&gt;</code> for a pre-2.0 <code>blob@raw</code> column. Files stay where they are:</p>
-<ul>
-<li>The 2.0 store named in the declaration must point to the pre-2.0 location (step 0). If your pre-2.0 configuration set <code>subfolding</code> for the store, set the same value. Otherwise leave it out or set it to <code>null</code> (as the configuration template writes it): the pre-2.0 default, <code>[2, 2]</code>, is then used to find the files. Set <code>[]</code> only if your pre-2.0 store turned subfolding off.</li>
-<li>Every file is looked up before anything is copied, through that store, which must be configured and reachable. If a file is missing, or has no entry in the pre-2.0 <code>~external_&lt;store&gt;</code> table, <code>copy_table_data</code> raises an error and copies nothing.</li>
-<li>A pre-2.0 in-store column copied into a column with a different codec, such as <code>&lt;blob&gt;</code>, is refused.</li>
-<li>Pre-2.0 DataJoint put blob and attachment files in a folder named after the schema (database) it wrote them from, <code>{schema}/...</code>. <code>copy_table_data</code> looks for them under <code>source_schema</code>. If the source is itself a copy, such as one made with <code>create_parallel_schema</code>, pass the original name as <code>legacy_database='my_pipeline'</code>. Without it, the files are not found and nothing is copied; the error says to pass <code>legacy_database</code>.</li>
-<li>Keep the default <code>schema_prefix</code> (<code>_schema</code>) on a store that points to the pre-2.0 location. With <code>schema_prefix: ""</code> (the root-level layout), the pre-2.0 files lie inside the schema-addressed section; <a href="../garbage-collection/#root-level-layout">Clean Up Object Storage: Root-Level Layout</a> lists which of them garbage collection keeps. Read it before you collect such a store, pass every schema whose rows reference files in it, including a copy migrated with <code>legacy_database</code>, to the same collector, and preview with <code>dry_run=True</code> before deleting.</li>
-</ul>
 <h4 id="3-populate-computed-tables">3. Populate Computed Tables<a class="headerlink" href="#3-populate-computed-tables" title="Permanent link">&para;</a></h4>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">your_pipeline_v2</span><span class="w"> </span><span class="kn">import</span> <span class="n">Neuron</span><span class="p">,</span> <span class="n">Analysis</span>
 
@@ -10819,33 +10811,31 @@ mysqldump<span class="w"> </span>my_pipeline<span class="w"> </span>&gt;<span cl
 <span class="n">Analysis</span><span class="o">.</span><span class="n">populate</span><span class="p">(</span><span class="n">display_progress</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </code></pre></div>
 <h4 id="4-migrate-in-store-metadata">4. Migrate In-Store Metadata<a class="headerlink" href="#4-migrate-in-store-metadata" title="Permanent link">&para;</a></h4>
-<p>Tables copied with <code>copy_table_data</code> in step 2 are already converted, and tables populated in step 3 store their files with 2.0. For them, no further step is needed.</p>
-<p>To convert one in-store column of a table that is still in the pre-2.0 layout, use <code>migrate_external_pointers_v2</code>. For example, use it on a copy made with <code>create_parallel_schema(..., copy_data=True)</code>, or to give a store a new 2.0 name. The copy keeps the pre-2.0 layout and its <code>~external_*</code> tables, but its files stay under the original database name, so name the original with <code>legacy_database</code>:</p>
-<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datajoint.migrate</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_parallel_schema</span><span class="p">,</span> <span class="n">migrate_external_pointers_v2</span>
+<p><strong>Important:</strong> Your code already handles in-store codecs (converted in Phase I). This step just updates metadata format.</p>
+<p>If you have tables using <code>&lt;blob@&gt;</code>, <code>&lt;attach@&gt;</code>, or <code>&lt;filepath@&gt;</code> codecs, migrate the storage metadata from legacy BINARY(16) UUID format to 2.0 JSON format:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datajoint.migrate</span><span class="w"> </span><span class="kn">import</span> <span class="n">migrate_external_pointers_v2</span>
 
-<span class="n">create_parallel_schema</span><span class="p">(</span><span class="s1">'my_pipeline'</span><span class="p">,</span> <span class="s1">'my_pipeline_copy'</span><span class="p">,</span> <span class="n">copy_data</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-
+<span class="c1"># Update metadata format (UUID → JSON)</span>
+<span class="c1"># This does NOT move files—just updates database pointers</span>
 <span class="n">result</span> <span class="o">=</span> <span class="n">migrate_external_pointers_v2</span><span class="p">(</span>
-    <span class="n">schema</span><span class="o">=</span><span class="s1">'my_pipeline_copy'</span><span class="p">,</span>
+    <span class="n">schema</span><span class="o">=</span><span class="s1">'my_pipeline_v2'</span><span class="p">,</span>
     <span class="n">table</span><span class="o">=</span><span class="s1">'recording'</span><span class="p">,</span>
     <span class="n">attribute</span><span class="o">=</span><span class="s1">'signal'</span><span class="p">,</span>
-    <span class="n">source_store</span><span class="o">=</span><span class="s1">'raw'</span><span class="p">,</span>  <span class="c1"># Pre-2.0 store name, as in the column comment</span>
+    <span class="n">source_store</span><span class="o">=</span><span class="s1">'raw'</span><span class="p">,</span>  <span class="c1"># Legacy pre-2.0 store name</span>
     <span class="n">dest_store</span><span class="o">=</span><span class="s1">'raw'</span><span class="p">,</span>  <span class="c1"># 2.0 store name (from datajoint.json)</span>
-    <span class="n">legacy_database</span><span class="o">=</span><span class="s1">'my_pipeline'</span><span class="p">,</span>  <span class="c1"># The database pre-2.0 DataJoint wrote the files from</span>
+    <span class="n">copy_files</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>  <span class="c1"># Keep files in place (recommended)</span>
 <span class="p">)</span>
 
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Migrated </span><span class="si">{</span><span class="n">result</span><span class="p">[</span><span class="s1">'rows_migrated'</span><span class="p">]</span><span class="si">}</span><span class="s2"> pointers"</span><span class="p">)</span>
 </code></pre></div>
 <p><strong>What this does:</strong></p>
 <ul>
-<li>Reads the pre-2.0 pointers in the column and looks each one up in the schema's <code>~external_&lt;source_store&gt;</code> table</li>
-<li>Finds each file where pre-2.0 DataJoint stored it, through <code>dest_store</code>, which must point to the pre-2.0 location. Blob and attachment files are under <code>legacy_database</code>, which defaults to <code>schema</code>; on a copy, pass the original name.</li>
-<li>Adds a JSON column with the 2.0 metadata, then renames the original column to <code>&lt;name&gt;_v1</code> and gives its name to the new column, with the comment <code>:&lt;blob@dest_store&gt;:</code> (or <code>attach</code>, <code>filepath</code>). A required column stays required.</li>
-<li>Does NOT copy files (<code>copy_files=True</code> is not implemented yet)</li>
+<li>Reads legacy BINARY(16) UUID pointers from <code>~external_*</code> hidden tables</li>
+<li>Creates new JSON metadata with file path, store name, hash</li>
+<li>Writes JSON to the <code>&lt;blob@store&gt;</code> column (code written in Phase I)</li>
+<li>Does NOT copy files (unless <code>copy_files=True</code>)</li>
 </ul>
-<p>Every file is looked up before anything changes. If a pointer has no entry in the hidden table, or its file is missing, the function raises an error and changes nothing. A column already declared by 2.0 holds no pre-2.0 pointers, so it is refused.</p>
-<p><code>create_parallel_schema</code> copies tables with foreign key checks off for its session, because it creates them in name order and the <code>~external_*</code> tables sort last. The copy's foreign keys point to the copy's own tables. To migrate a whole copy in place instead, follow Option B on it and pass <code>legacy_database='my_pipeline'</code> to <code>migrate_external</code> (<code>migrate_filepath</code> needs no such argument, because filepath paths are stored in full).</p>
-<p><strong>Result:</strong> Files stay in place, and 2.0 code reads them through the in-store codecs.</p>
+<p><strong>Result:</strong> Files stay in place, but 2.0 code can now access them via the new codec system.</p>
 <h4 id="5-validate-data-integrity">5. Validate Data Integrity<a class="headerlink" href="#5-validate-data-integrity" title="Permanent link">&para;</a></h4>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datajoint.migrate</span><span class="w"> </span><span class="kn">import</span> <span class="n">compare_query_results</span>
 
@@ -10964,48 +10954,23 @@ git<span class="w"> </span>push<span class="w"> </span>origin<span class="w"> </
 </code></pre></div>
 <h4 id="step-4-migrate-external-storage-if-applicable">Step 4: Migrate External Storage (if applicable)<a class="headerlink" href="#step-4-migrate-external-storage-if-applicable" title="Permanent link">&para;</a></h4>
 <p>If you use <code>blob@store</code>, <code>attach@store</code>, or <code>filepath@store</code>:</p>
-<p>Configure each store under its pre-2.0 name, with its pre-2.0 location, and keep its default <code>schema_prefix</code> (see the note on garbage collection under Option A, step 2). If your pre-2.0 configuration set <code>subfolding</code> for the store, set the same value. Otherwise leave it out or set it to <code>null</code> (as the configuration template writes it): the pre-2.0 default, <code>[2, 2]</code>, is then used to find the files. Set <code>[]</code> only if your pre-2.0 store turned subfolding off. Files stay where they are.</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datajoint.migrate</span><span class="w"> </span><span class="kn">import</span> <span class="n">migrate_external</span><span class="p">,</span> <span class="n">migrate_filepath</span>
 
 <span class="c1"># Preview external blob/attach migration</span>
 <span class="n">result</span> <span class="o">=</span> <span class="n">migrate_external</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">dry_run</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Found </span><span class="si">{</span><span class="n">result</span><span class="p">[</span><span class="s1">'columns_found'</span><span class="p">]</span><span class="si">}</span><span class="s2"> external columns"</span><span class="p">)</span>
-<span class="k">for</span> <span class="n">detail</span> <span class="ow">in</span> <span class="n">result</span><span class="p">[</span><span class="s1">'details'</span><span class="p">]:</span>
-    <span class="k">for</span> <span class="n">problem</span> <span class="ow">in</span> <span class="n">detail</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'problems'</span><span class="p">,</span> <span class="p">[]):</span>
-        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  Cannot migrate: </span><span class="si">{</span><span class="n">problem</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
 <span class="c1"># Apply migration (adds _v2 columns with JSON metadata)</span>
 <span class="n">result</span> <span class="o">=</span> <span class="n">migrate_external</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">dry_run</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Migrated </span><span class="si">{</span><span class="n">result</span><span class="p">[</span><span class="s1">'rows_migrated'</span><span class="p">]</span><span class="si">}</span><span class="s2"> rows"</span><span class="p">)</span>
 
 <span class="c1"># Similarly for filepath columns</span>
-<span class="n">result</span> <span class="o">=</span> <span class="n">migrate_filepath</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">dry_run</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Found </span><span class="si">{</span><span class="n">result</span><span class="p">[</span><span class="s1">'columns_found'</span><span class="p">]</span><span class="si">}</span><span class="s2"> filepath columns"</span><span class="p">)</span>
-<span class="k">for</span> <span class="n">detail</span> <span class="ow">in</span> <span class="n">result</span><span class="p">[</span><span class="s1">'details'</span><span class="p">]:</span>
-    <span class="k">for</span> <span class="n">problem</span> <span class="ow">in</span> <span class="n">detail</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'problems'</span><span class="p">,</span> <span class="p">[]):</span>
-        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  Cannot migrate: </span><span class="si">{</span><span class="n">problem</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-
 <span class="n">result</span> <span class="o">=</span> <span class="n">migrate_filepath</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">dry_run</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Migrated </span><span class="si">{</span><span class="n">result</span><span class="p">[</span><span class="s1">'rows_migrated'</span><span class="p">]</span><span class="si">}</span><span class="s2"> rows"</span><span class="p">)</span>
 
 <span class="c1"># After verification, finalize (rename columns)</span>
-<span class="n">result</span> <span class="o">=</span> <span class="n">migrate_external</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">dry_run</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">finalize</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-<span class="n">result</span> <span class="o">=</span> <span class="n">migrate_filepath</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">dry_run</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">finalize</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">migrate_external</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">finalize</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">migrate_filepath</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">finalize</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </code></pre></div>
-<p><strong>What this does:</strong></p>
-<ul>
-<li>Looks up every file where pre-2.0 DataJoint stored it before changing anything. If a file is missing, the migration raises an error and changes nothing. The preview lists these files.</li>
-<li>Blob and attachment files are under the name of the database pre-2.0 DataJoint wrote them from. If you migrate a copy of the schema rather than the schema itself, pass the original name: <code>migrate_external(schema, dry_run=False, legacy_database='my_pipeline')</code>, and the same for the preview.</li>
-<li>The preview looks up the files too, so every store must be configured and reachable before you run it. This is one existence check per file, which is one request per file on S3.</li>
-<li>Adds a <code>&lt;name&gt;_v2</code> column for each in-store column, with the type marker (for example <code>:&lt;blob@raw&gt;:</code>) in its comment. Fetch the <code>_v2</code> columns with DataJoint 2.0 to verify them before you finalize. If a step fails, the <code>_v2</code> columns the run added are dropped again, and the original columns are unchanged.</li>
-<li>Finalizing renames each original column to <code>&lt;name&gt;_v1</code> and gives its name to the migrated column. A required column stays required, except one that an earlier release already finalized (see below). It needs <code>dry_run=False</code>: with the default <code>dry_run=True</code>, it only previews. It first checks that every <code>_v2</code> column exists and reads in 2.0, and changes nothing otherwise.</li>
-</ul>
-<p><strong>If you ran this step with an earlier DataJoint 2.x release:</strong> those releases wrote values that 2.0 cannot read. Rerun the migration with <code>dry_run=False</code> and the current release. It rewrites <code>_v2</code> columns that do not read, and skips the ones that do; the preview shows them with the action <code>rewrite</code>. If you had already finalized, it rewrites the finalized columns from the pointers kept in <code>&lt;name&gt;_v1</code>, with the action <code>repair</code>. The original pointers are never changed, so no data is lost.</p>
-<p>Repair cannot restore <code>NOT NULL</code>. The earlier release's finalize made every migrated column optional and did not record which ones were required, so a repaired column stays optional. The preview marks these columns with <code>nullable: True</code>, and the run logs a warning for each. If a column was required, restore it in SQL, keeping its comment:</p>
-<div class="highlight"><pre><span></span><code><span class="k">ALTER</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="o">`</span><span class="n">my_pipeline</span><span class="o">`</span><span class="p">.</span><span class="o">`</span><span class="n">recording</span><span class="o">`</span>
-<span class="w">  </span><span class="k">MODIFY</span><span class="w"> </span><span class="k">COLUMN</span><span class="w"> </span><span class="o">`</span><span class="n">signal</span><span class="o">`</span><span class="w"> </span><span class="n">JSON</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">COMMENT</span><span class="w"> </span><span class="s1">':&lt;blob@raw&gt;:raw signal'</span><span class="p">;</span>
-</code></pre></div>
-<p><code>alter()</code> cannot make this change while the table keeps its <code>&lt;name&gt;_v1</code> columns, because their pre-2.0 type, <code>binary(16)</code>, is not accepted in a 2.0 definition.</p>
 <h4 id="step-5-verify-migration">Step 5: Verify Migration<a class="headerlink" href="#step-5-verify-migration" title="Permanent link">&para;</a></h4>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datajoint.migrate</span><span class="w"> </span><span class="kn">import</span> <span class="n">verify_schema_v20</span>
 
