@@ -58,10 +58,12 @@ hidden `_prov` attribute on every Manual table, written by the framework from
 deployment configuration and from the executing context rather than by the
 author — see
 [Extrinsic Provenance at Entry Tables](../reference/specs/boundary-provenance.md).
-A single ingestion step may populate several such tables that carry no
-foreign-key dependency on the loader (the
-[fan-out ingestion pattern](fan-out-ingestion.md)); rows written from inside that
-loader record it, which is the link the absent foreign key would have carried.
+A `make()` may also add rows to such tables that carry no foreign-key dependency
+on it: one ingestion step populating several tables, or an iterative computation
+registering its next step (see
+[Writing to Entry Tables from make()](writing-to-entry-tables.md)). Rows written
+from inside a `make()` record the job that wrote them, which is the link the
+absent foreign key would have carried.
 
 At the boundary, the two integrate **in both directions** — when explicitly
 configured:
@@ -86,5 +88,5 @@ industry provenance standards is ensured by the DataJoint Platform.
 - [Relational Workflow Model](relational-workflow-model.md) — the conceptual basis for treating the schema as the pipeline specification
 - [Entity Integrity](entity-integrity.md) — the referential-integrity guarantees that make lineage structural
 - [Computation Model](computation-model.md) — the `make()` contract and `populate()`
-- [Fan-Out Ingestion](fan-out-ingestion.md) — how one source populates several entry-point tables, and where origin is recorded
+- [Writing to Entry Tables from make()](writing-to-entry-tables.md) — when a `make()` adds rows to entry tables, and where their origin is recorded
 - [Comparison to Workflow Languages](comparison-to-workflow-languages.md) — the companion comparison for pipeline and orchestration tools

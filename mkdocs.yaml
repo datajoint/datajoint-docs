@@ -19,7 +19,7 @@ nav:
           - Normalization: explanation/normalization.md
           - Transactions: explanation/transactions.md
           - Computation Model: explanation/computation-model.md
-          - Fan-Out Ingestion: explanation/fan-out-ingestion.md
+          - Writing to Entry Tables from make(): explanation/writing-to-entry-tables.md
           - Schema as a Workflow Specification: explanation/schema-as-workflow-specification.md
           - Comparison to Workflow Languages: explanation/comparison-to-workflow-languages.md
           - Comparison to Provenance Systems: explanation/comparison-to-provenance-systems.md
@@ -80,6 +80,7 @@ nav:
       - Data Operations:
           - Insert Data: how-to/insert-data.md
           - Record Data Origin: how-to/record-data-origin.md
+          - Write Entry Rows from make(): how-to/write-entry-rows-from-make.md
           - Query Data: how-to/query-data.md
           - Fetch Results: how-to/fetch-results.md
           - Delete Data: how-to/delete-data.md
@@ -200,6 +201,9 @@ plugins:
         # whats-new-2-2-4 was folded into whats-new-22 (Changes in 2.2.4);
         # keep the published URL working.
         about/whats-new-2-2-4.md: about/whats-new-22.md
+        # fan-out-ingestion.md was folded into the how-to on writing entry rows
+        # from make(), where fan-out is one of several cases.
+        explanation/fan-out-ingestion.md: how-to/write-entry-rows-from-make.md
         # branch-resolution.md specified a setting that never shipped; the
         # page was removed. Keep the published URL landing on the index.
         reference/specs/branch-resolution.md: reference/specs/index.md
