@@ -1,6 +1,6 @@
 # DataJoint Documentation (Full)
 
-Generated: 2026-12-02 20:51:57 UTC
+Generated: 2026-12-02 23:16:46 UTC
 Commit: unknown
 Branch: unknown
 
@@ -303,7 +303,7 @@ result reproducible and `populate()` safely parallel:
 4. **Write the result to `self` and its Parts** — atomically, as one unit; a `make()` may also add new rows to entry tables when a foreign key would be wrong or impossible, with their origin recorded (see [Writing to Entry Tables from make()](writing-to-entry-tables.md)).
 5. **No other result-affecting input** — anything that changes *what* is computed must enter through a declared upstream table.
 
-The full contract — with rationale and the enforcement model — is specified in the
+The full contract — with its rationale and who checks it — is specified in the
 [AutoPopulate reference §4.3, "The make() reproducibility contract"](../reference/specs/autopopulate.md#43-the-make-reproducibility-contract).
 
 DataJoint guarantees:
@@ -560,7 +560,7 @@ your table is always within the contract — no further reasoning needed.
 
 These are part of the make() reproducibility contract: the framework does **not**
 enforce them at runtime — they are rules the pipeline author must follow, and
-against which a pipeline should be validated (at review or deploy time). The
+checking a pipeline against them is part of its overall QA process. The
 precise requirements are narrower than the one-job-per-phase rule above, which
 matters when a computation doesn't fit the clean split:
 
@@ -583,7 +583,7 @@ matters when a computation doesn't fit the clean split:
 So the two requirements the contract places on the split are **(a) `make_fetch`
 must not insert** and **(b) `make_compute` must neither fetch nor insert**
 (because it runs outside the transaction) — again, observed by the author and
-checked by validation, not by the runtime. The make() reproducibility contract
+checked by the overall QA process, not by the runtime. The make() reproducibility contract
 still holds overall — reads come from the upstream cone and writes go to `self`
 and its Parts, plus any new entry rows whose origin is recorded. And
 because `make_fetch` performs no writes and `make_compute` touches no database,
@@ -4489,7 +4489,6 @@ For pipelines that are predominantly internal (no analytic publish), `<blob@>` e
 - Spec: [Codec API](../reference/specs/codec-api.md) — the base `Codec` interface.
 - How-to: [Use Plugin Codecs](../how-to/use-plugin-codecs.md) — installing and registering codec plugins.
 - How-to: [Create Custom Codecs](../how-to/create-custom-codec.md) — writing your own codec.
-- Strategic background: Databricks integration's Linked Delta Tables — covered in `datajoint-databricks/DECISIONS.md` (internal repo; summary on request).
 
 
 ---
@@ -29434,7 +29433,7 @@ In one line: **read from `self.upstream`, write to `self`.** The read/write boun
 **Tripartite extension.** When `make()` is written as the [tripartite pattern](#45-tripartite-make-pattern) (`make_fetch` / `make_compute` / `make_insert`), the contract extends to the phases: `make_fetch` must not insert, `make_compute` must neither fetch nor insert (it runs outside the transaction), and `make_insert` — which always runs inside the transaction — performs the write and may also fetch or compute. The simple convention is one job per phase; see [§4.5](#45-tripartite-make-pattern) for details.
 
 !!! note "How the contract is upheld"
-    The contract has historically been a **convention** — observed by discipline, not enforced. DataJoint 2.3 adds an ergonomic read surface that makes it easy to follow and to inspect: `self.upstream` gives each `make()` its key-restricted upstream cone directly, and [`Diagram.trace`](diagram.md) walks the same ancestry for any row after the fact. The framework does not itself enforce the contract at runtime; observing it remains the pipeline author's responsibility.
+    The contract has historically been a **convention** — observed by discipline, not enforced. DataJoint 2.3 adds an ergonomic read surface that makes it easy to follow and to inspect: `self.upstream` gives each `make()` its key-restricted upstream cone directly, and [`Diagram.trace`](diagram.md) walks the same ancestry for any row after the fact. The framework does not itself enforce the contract at runtime; observing it remains the pipeline author's responsibility, and checking it is part of the pipeline's overall QA process.
 
 !!! note "Reproducibility means tracked derivation, not bitwise determinism"
     The contract guarantees that every row is **derived only from its declared, key-restricted upstream inputs** — its derivation is fully tracked — not that `make()` is bitwise deterministic. **Stochastic computations are fully allowed.** Optimization and machine-learning algorithms are frequently non-deterministic, and DataJoint's model does not oppose this: re-running such a `make()` produces an equally valid, equally-traceable result, just not a byte-identical one. Bitwise reproducibility holds *only if the computation itself is reproducible* — for that, the pipeline author must control the sources of nondeterminism (fix random seeds, pin library versions, and so on). In the [tripartite pattern](#45-tripartite-make-pattern) this is why nondeterministic work belongs in `make_compute` (run once, never re-verified) and never in `make_fetch` (re-run and hash-verified, so it must be bitwise reproducible).
@@ -29481,7 +29480,7 @@ DataJoint 2.3 introduced `self.upstream` (and the underlying [`Diagram.trace`](d
 
 For long-running computations, use the tripartite pattern to separate fetch, compute, and insert phases. This enables better transaction management for jobs that take minutes or hours.
 
-**Phase contract.** The simple convention is one job per phase: `make_fetch` only fetches, `make_compute` only computes, and `make_insert` only inserts. The precise requirements the [make() reproducibility contract](#43-the-make-reproducibility-contract) places on the split — observed by the author and checked by validation, not enforced at runtime — are:
+**Phase contract.** The simple convention is one job per phase: `make_fetch` only fetches, `make_compute` only computes, and `make_insert` only inserts. The precise requirements the [make() reproducibility contract](#43-the-make-reproducibility-contract) places on the split — observed by the author and checked by the pipeline's overall QA process, not enforced at runtime — are:
 
 - **`make_fetch(key)` must not insert, and must be bitwise reproducible.** It fetches the entity's inputs (and may perform *deterministic* computation), then returns them. It runs *outside* the transaction and is re-run *inside* it, where its output is **hash-verified** against the first call to detect inputs that changed mid-computation — so the two calls must return byte-identical data. It must also have no write side effects.
 - **`make_compute(key, *fetched)` must neither fetch nor insert, but need not be deterministic.** It runs outside the transaction and depends only on the values `make_fetch` returned (no database access). Because its output is inserted once and never re-verified, it *may* use stochastic functions (random initialization, sampling, non-deterministic solvers) — unlike `make_fetch`, its result need not be bitwise reproducible.
@@ -37537,7 +37536,7 @@ This document specifies the `SparkAdapter` Protocol — an opt-in contract that 
 The Protocol is intentionally small: a single method, no inheritance, no abstract-method surface area on the existing `Codec` base class. Consumers detect support via `isinstance(codec, SparkAdapter)`.
 
 !!! version-added "New in DataJoint 2.3"
-    Introduced for the Databricks Linked Delta Tables ("silver layer") integration. Independent of any consumer: any codec author can implement `to_spark()` and any downstream tool can check for it.
+    Introduced for publishing DataJoint tables to a Databricks silver layer. Independent of any consumer: any codec author can implement `to_spark()` and any downstream tool can check for it.
 
 For the `Codec` base class itself, see [Codec API Specification](codec-api.md). For background on why the protocol is needed, see [Spark Adapters and Silver-Layer Publishing](../../explanation/spark-adapters.md).
 
@@ -37545,7 +37544,7 @@ For the `Codec` base class itself, see [Codec API Specification](codec-api.md). 
 
 DataJoint's `<blob@>` codec stores arbitrary Python values — numpy arrays, lists, dicts, custom objects — as serialized binary. That generality is the right call for most use cases, but it makes the column **opaque** to consumers that need typed access at query time: SQL engines, dataframe libraries, BI tools, federated query systems. Such consumers can only treat blob columns as `BINARY` and rely on the application to decode.
 
-The downstream concrete case is **Databricks Linked Delta Tables** (the "silver layer"): every column must render to Spark-native types so the data is queryable with Spark SQL, exposed through Delta Sharing, and usable by Genie / BI without round-tripping through DataJoint. A `BINARY` blob doesn't qualify.
+The downstream concrete case is a **Databricks silver layer**: every column must render to Spark-native types so the data is queryable with Spark SQL, exposed through Delta Sharing, and usable by Genie / BI without round-tripping through DataJoint. A `BINARY` blob doesn't qualify.
 
 `SparkAdapter` is the minimum framework-side contract to make typed rendering possible **without** forcing every codec to support it. Generic codecs (`<blob@>`, `<hash@>`) remain unsupported by design. Typed codecs (`<float_array@>`, `<image_2d@>`, future shapes) opt in by implementing the method.
 
@@ -37687,7 +37686,7 @@ class PointWithLabelCodec(dj.Codec):
 
 ## Consumer pattern
 
-A simplified silver-layer publish loop (the actual `datajoint-databricks` consumer is more elaborate):
+A simplified silver-layer publish loop (a production consumer is more elaborate):
 
 ```python
 def publish_row_to_silver(table, key, target_table):
@@ -39433,8 +39432,8 @@ Teams adopt the read surface incrementally:
 
 ## What is not in this specification
 
-- **Enforcement of the `make()` contract.** `trace` and `self.upstream` make the contract easy to follow and to inspect, but the DataJoint Library does not check it at runtime. Confirming that a `make()` reads only from its declared ancestors and writes only to its target, across every access path, is a code-inspection problem — performed by the DataJoint Platform's code-deployment CI/CD (static analysis where sound, agentic review for the dynamic cases), backed by commit-pinned governed execution. See the [make() reproducibility contract](autopopulate.md#43-the-make-reproducibility-contract).
-- **Row-level lineage metadata in storage**. The features here provide the *graph operation* and the *per-`make()` read surface*; persisting per-row upstream projections (the dj-delta-style silver-layer features) is a downstream consumer concern, tracked separately.
+- **Checking the `make()` contract.** `trace` and `self.upstream` make the contract easy to follow and to inspect, but the DataJoint Library does not check it at run time: nothing prevents a `make()` from reading tables other than through `self.upstream`. Checking that a `make()` reads only from its declared ancestors and writes only to its target is part of the pipeline's overall QA process, outside the scope of this specification. See the [make() reproducibility contract](autopopulate.md#43-the-make-reproducibility-contract).
+- **Row-level lineage metadata in storage**. The features here provide the *graph operation* and the *per-`make()` read surface*; persisting per-row upstream projections (as silver-layer publishing does) is a downstream consumer concern, outside the scope of this specification.
 
 ## References
 
@@ -42121,7 +42120,7 @@ Upgrade with `pip install --upgrade "datajoint>=2.3.6"`. The conda-forge package
 
 2.3.1 is a patch release on the 2.3 line. If you are upgrading from **2.3.0**:
 
-- **`strict_provenance` removed.** The opt-in `dj.config["strict_provenance"]` runtime guardrail that shipped in 2.3.0 has been retired. Comprehensively checking the `make()` read/write contract across every access path is a code-inspection problem rather than a runtime one, so it is validated at review or deploy time rather than by an in-process flag. The flag was off by default with no known adoption, so existing pipelines are unaffected. The ergonomic read surface — `Diagram.trace` and `self.upstream` — is unchanged, and the rules are documented as the [make() reproducibility contract](../reference/specs/autopopulate.md#43-the-make-reproducibility-contract).
+- **`strict_provenance` removed.** The opt-in `dj.config["strict_provenance"]` runtime guardrail that shipped in 2.3.0 has been retired. Comprehensively checking the `make()` read/write contract across every access path is a code-inspection problem rather than a runtime one, so it belongs to the pipeline's overall QA process rather than to an in-process flag. The flag was off by default with no known adoption, so existing pipelines are unaffected. The ergonomic read surface — `Diagram.trace` and `self.upstream` — is unchanged, and the rules are documented as the [make() reproducibility contract](../reference/specs/autopopulate.md#43-the-make-reproducibility-contract).
 - **Python 3.14 support.** `requires-python` now spans `>=3.10,<3.15`; CI exercises both ends of the range (3.10 and 3.14).
 - **Cascade multi-part-master fix.** `Table.delete(part_integrity="cascade")` now restricts the master from *every* restricted Part, closing a silent-integrity path where two Parts of the same Master reached through different foreign-key paths could leave the Master with rows that should have been deleted. See [Cascade Specification](../reference/specs/cascade.md).
 - **Garbage-collection fix.** `gc.collect()` now discovers codec-referenced files correctly, closing a path where live custom-codec and schema-addressed object-store files (`<object@>`, `<npy@>`) could be misclassified as orphans and deleted. See [Clean Up Object Storage](../how-to/garbage-collection.md).
@@ -42179,7 +42178,7 @@ DataJoint's `<blob@>` codec stores arbitrary Python values as serialized binary 
 
 - It's a small, opt-in `@runtime_checkable` `Protocol` — no inheritance, no abstract-method burden on existing codecs.
 - Generic codecs (`<blob@>`, `<hash@>`) remain non-adapting by design; typed codecs (`<float_array@>`, `<image_2d@>`, and future shapes) opt in.
-- The downstream driver is Databricks Linked Delta Tables (the "silver layer"), where every column must render to a Spark-native type to be queryable.
+- The downstream driver is publishing to a Databricks silver layer, where every column must render to a Spark-native type to be queryable.
 
 See the [SparkAdapter Codec Protocol Specification](../reference/specs/spark-adapter.md) and the [explainer](../explanation/spark-adapters.md).
 

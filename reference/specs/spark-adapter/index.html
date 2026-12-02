@@ -6558,12 +6558,12 @@
 <p>The Protocol is intentionally small: a single method, no inheritance, no abstract-method surface area on the existing <code>Codec</code> base class. Consumers detect support via <code>isinstance(codec, SparkAdapter)</code>.</p>
 <div class="admonition version-added">
 <p class="admonition-title">New in DataJoint 2.3</p>
-<p>Introduced for the Databricks Linked Delta Tables ("silver layer") integration. Independent of any consumer: any codec author can implement <code>to_spark()</code> and any downstream tool can check for it.</p>
+<p>Introduced for publishing DataJoint tables to a Databricks silver layer. Independent of any consumer: any codec author can implement <code>to_spark()</code> and any downstream tool can check for it.</p>
 </div>
 <p>For the <code>Codec</code> base class itself, see <a href="../codec-api/">Codec API Specification</a>. For background on why the protocol is needed, see <a href="../../../explanation/spark-adapters/">Spark Adapters and Silver-Layer Publishing</a>.</p>
 <h2 id="why-this-exists">Why this exists<a class="headerlink" href="#why-this-exists" title="Permanent link">&para;</a></h2>
 <p>DataJoint's <code>&lt;blob@&gt;</code> codec stores arbitrary Python values — numpy arrays, lists, dicts, custom objects — as serialized binary. That generality is the right call for most use cases, but it makes the column <strong>opaque</strong> to consumers that need typed access at query time: SQL engines, dataframe libraries, BI tools, federated query systems. Such consumers can only treat blob columns as <code>BINARY</code> and rely on the application to decode.</p>
-<p>The downstream concrete case is <strong>Databricks Linked Delta Tables</strong> (the "silver layer"): every column must render to Spark-native types so the data is queryable with Spark SQL, exposed through Delta Sharing, and usable by Genie / BI without round-tripping through DataJoint. A <code>BINARY</code> blob doesn't qualify.</p>
+<p>The downstream concrete case is a <strong>Databricks silver layer</strong>: every column must render to Spark-native types so the data is queryable with Spark SQL, exposed through Delta Sharing, and usable by Genie / BI without round-tripping through DataJoint. A <code>BINARY</code> blob doesn't qualify.</p>
 <p><code>SparkAdapter</code> is the minimum framework-side contract to make typed rendering possible <strong>without</strong> forcing every codec to support it. Generic codecs (<code>&lt;blob@&gt;</code>, <code>&lt;hash@&gt;</code>) remain unsupported by design. Typed codecs (<code>&lt;float_array@&gt;</code>, <code>&lt;image_2d@&gt;</code>, future shapes) opt in by implementing the method.</p>
 <h2 id="the-protocol">The protocol<a class="headerlink" href="#the-protocol" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Protocol</span><span class="p">,</span> <span class="n">runtime_checkable</span>
@@ -6692,7 +6692,7 @@
         <span class="p">}</span>
 </code></pre></div>
 <h2 id="consumer-pattern">Consumer pattern<a class="headerlink" href="#consumer-pattern" title="Permanent link">&para;</a></h2>
-<p>A simplified silver-layer publish loop (the actual <code>datajoint-databricks</code> consumer is more elaborate):</p>
+<p>A simplified silver-layer publish loop (a production consumer is more elaborate):</p>
 <div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">publish_row_to_silver</span><span class="p">(</span><span class="n">table</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">target_table</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Publish one row of `table` (restricted by `key`) to a Spark-renderable target."""</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">datajoint.spark</span><span class="w"> </span><span class="kn">import</span> <span class="n">SparkAdapter</span>

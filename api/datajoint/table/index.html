@@ -7408,6 +7408,31 @@ caller's namespace.</p>
     </table>
 
 
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="DataJointError (datajoint.errors.DataJointError)" href="../errors/#datajoint.errors.DataJointError">DataJointError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If called inside a transaction. On PostgreSQL, alter() runs its
+statements in a transaction of its own, so that a failure in any of
+them leaves the table as it was.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
     </div>
 
 </div>
