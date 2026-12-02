@@ -48,7 +48,7 @@ result reproducible and `populate()` safely parallel:
 1. **Populate-only** — rows are produced only by `make()` through `populate()`, never inserted directly.
 2. **One entity per call, in isolation** — a `make(key)` computes exactly the entity named by `key` (plus its Part rows) and shares no state across calls.
 3. **Read only the upstream cone** — fetch only declared ancestors, restricted to the current `key` (exposed as `self.upstream`).
-4. **Write only to `self` and its Parts** — atomically, as one unit; any fan-out write elsewhere must record the source identity.
+4. **Write the result to `self` and its Parts** — atomically, as one unit; a `make()` may also add new rows to entry tables when a foreign key would be wrong or impossible, with their origin recorded (see [Writing to Entry Tables from make()](writing-to-entry-tables.md)).
 5. **No other result-affecting input** — anything that changes *what* is computed must enter through a declared upstream table.
 
 The full contract — with rationale and the enforcement model — is specified in the
@@ -66,7 +66,9 @@ These guarantees hold because a well-behaved `make()` observes a small set of
 rules — the **make() reproducibility contract** listed above.
 The organizing idea is a single **read/write boundary**: a `make(key)` reads only
 from its declared upstream dependencies, restricted to the current `key`, and
-writes only to `self` and its Part tables. Because each call sees a fixed,
+writes its result to `self` and its Part tables (it may also add new rows to entry
+tables whose origin is recorded; see
+[Writing to Entry Tables from make()](writing-to-entry-tables.md)). Because each call sees a fixed,
 key-restricted slice of the pipeline and shares no state with other calls, every
 computed row is *self-contained* — produced by one `make()` over a specific set
 of declared inputs — which is exactly what makes results reproducible and
@@ -322,7 +324,7 @@ matters when a computation doesn't fit the clean split:
   and never re-verified, it *may* use stochastic functions (random initialization,
   sampling) — unlike `make_fetch`, it need not be bitwise reproducible.
 - **`make_insert(key, *computed)` inserts the result** into `self` and its
-  Part tables. It *always* runs inside the transaction, so it may additionally
+  Part tables, and any new rows the `make()` adds to entry tables. It *always* runs inside the transaction, so it may additionally
   fetch data or compute there — those reads and the write are covered by the same
   transaction, so this does not break the model.
 
@@ -330,8 +332,8 @@ So the two requirements the contract places on the split are **(a) `make_fetch`
 must not insert** and **(b) `make_compute` must neither fetch nor insert**
 (because it runs outside the transaction) — again, observed by the author and
 checked by validation, not by the runtime. The make() reproducibility contract
-still holds overall — reads come from the upstream cone and writes go only to
-`self` and its Parts. And
+still holds overall — reads come from the upstream cone and writes go to `self`
+and its Parts, plus any new entry rows whose origin is recorded. And
 because `make_fetch` performs no writes and `make_compute` touches no database,
 both can be called and tested **directly and safely** (see
 [Best Practices](#best-practices)).
@@ -468,5 +470,5 @@ MyTable.populate(key, max_calls=1)
 
 - [Relational workflow model](relational-workflow-model.md) — how computation fits DataJoint's data model.
 - [Data pipelines](data-pipelines.md) — the pipeline abstraction that auto-populated tables extend.
-- [Fan-out ingestion](fan-out-ingestion.md) — one ingestion step populating several entry-point tables, and where origin is recorded.
+- [Writing to Entry Tables from make()](writing-to-entry-tables.md) — when a `make()` adds rows to entry tables (fan-out ingestion, iterative computations), and where their origin is recorded.
 - [Comparison to provenance systems](comparison-to-provenance-systems.md) — how DataJoint's structural lineage relates to dedicated provenance tooling.

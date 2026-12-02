@@ -78,7 +78,7 @@ Keys are omitted when they have nothing to report: `source` when none is configu
 
 This is the design rather than a limitation. A field an operator can set is weaker evidence than one the system sets, which is what *attributable* and *contemporaneous* require of externally-sourced data. It also removes the failure mode a supported-but-optional field would have: there is nothing left for a pipeline to neglect.
 
-**Anything an author wants to record deliberately belongs in the data model**, as an ordinary visible attribute. Pipeline code can restrict and join on a modeled column; it cannot on a hidden one. The two do different jobs — `_prov` is the audit record, a modeled column is the domain link. See [Fan-Out Ingestion](../../explanation/fan-out-ingestion.md), where both appear side by side.
+**Anything an author wants to record deliberately belongs in the data model**, as an ordinary visible attribute. Pipeline code can restrict and join on a modeled column; it cannot on a hidden one. The two do different jobs — `_prov` is the audit record, a modeled column is the domain link. See [Write Entry Rows from make()](../../how-to/write-entry-rows-from-make.md), where both appear side by side.
 
 ## Configuration
 
@@ -130,7 +130,9 @@ Every `insert()` and `insert1()` into a Manual table that carries the column app
 
 ### Inside `make()`
 
-An insert executed inside a `make()` records the ingesting table and key in `context`. This is what makes the [fan-out ingestion pattern](../../explanation/fan-out-ingestion.md) traceable: rows written into Manual tables that carry no foreign key back to the loader still record what wrote them.
+An insert executed inside a `make()` records the ingesting table and key in `context`, for the whole call, including `make_insert` of a tripartite `make()`. This is what makes rows a `make()` adds to entry tables traceable although they carry no foreign key back to it: fan-out ingestion, iterative computations, and the other cases in [Writing to Entry Tables from make()](../../explanation/writing-to-entry-tables.md).
+
+An insert that finds its row already present leaves `_prov` as follows: with `skip_duplicates=True` the stored row keeps its original value; with `replace=True` the row is deleted and inserted again, with a new value. Replace is refused when another row depends on the stored row, and on PostgreSQL `replace=True` currently fails ([datajoint-python#1780](https://github.com/datajoint/datajoint-python/issues/1780)). Rows copied by inserting a query keep their source rows' `_prov`, or none, and do not record the ingesting context.
 
 ## Retrofitting Existing Tables
 
@@ -232,5 +234,5 @@ implements anything of its own for it.
 
 - [Hidden Job Metadata](job-metadata.md) — the same hidden-attribute mechanism, for the automated tiers
 - [Record Data Origin](../../how-to/record-data-origin.md) — the task-oriented guide
-- [Fan-Out Ingestion](../../explanation/fan-out-ingestion.md) — where a loader writes into tables that do not depend on it
+- [Writing to Entry Tables from make()](../../explanation/writing-to-entry-tables.md) — where a `make()` writes into tables that do not depend on it
 - [Comparison to Provenance Systems](../../explanation/comparison-to-provenance-systems.md) — what DataJoint records and what it leaves to provenance systems
