@@ -93,11 +93,6 @@ Later releases on the line added **redesigned diagram rendering** on the DataJoi
 
     See [Alter Tables](../how-to/alter-tables.md#what-can-be-altered).
 
-- **`schema.rebuild_lineage()` works on PostgreSQL.** On both backends, a rebuild that fails leaves the existing lineage entries in place instead of an empty `~lineage` table ([#1641](https://github.com/datajoint/datajoint-python/issues/1641), [#1664](https://github.com/datajoint/datajoint-python/pull/1664)).
-    - `rebuild_lineage()` now raises `DataJointError` inside a transaction. Call it outside `connection.transaction`.
-
-    See [`schema.rebuild_lineage()`](../reference/specs/semantic-matching.md#schemarebuild_lineage).
-
 - **An optional size limit for compressed blobs.** The new setting [`blob.max_decompressed_size`](../reference/configuration.md#blob-settings) (environment variable `DJ_BLOB_MAX_DECOMPRESSED_SIZE`) refuses to expand a compressed blob whose recorded size exceeds it. It is unset by default, so nothing changes unless you set it. In the same fix, foreign-key references again accept any Python identifier as a name, as in 2.3.5 and earlier, and `dj.Diagram` draws a schema whose column names contain quotes or backslashes, or whose tables cannot be described ([#1717](https://github.com/datajoint/datajoint-python/issues/1717), [#1738](https://github.com/datajoint/datajoint-python/pull/1738)).
     - With the setting on, fetching a larger compressed blob raises `DataJointError`.
     - If a projected foreign-key attribute has a name that is not a Python identifier, such as a column renamed in SQL to `a-b`, `describe()` now warns and `alter()` raises. Rename the column first.
