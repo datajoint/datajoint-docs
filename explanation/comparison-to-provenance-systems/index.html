@@ -815,14 +815,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../fan-out-ingestion/" class="md-nav__link">
+      <a href="../writing-to-entry-tables/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Fan-Out Ingestion
+    Writing to Entry Tables from make()
   
 
     
@@ -3001,6 +3001,8 @@
       
         
       
+        
+      
     
     
     
@@ -3086,6 +3088,34 @@
     
   
     Record Data Origin
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how-to/write-entry-rows-from-make/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write Entry Rows from make()
   
 
     
@@ -6450,10 +6480,12 @@ hidden <code>_prov</code> attribute on every Manual table, written by the framew
 deployment configuration and from the executing context rather than by the
 author — see
 <a href="../../reference/specs/boundary-provenance/">Extrinsic Provenance at Entry Tables</a>.
-A single ingestion step may populate several such tables that carry no
-foreign-key dependency on the loader (the
-<a href="../fan-out-ingestion/">fan-out ingestion pattern</a>); rows written from inside that
-loader record it, which is the link the absent foreign key would have carried.</p>
+A <code>make()</code> may also add rows to such tables that carry no foreign-key dependency
+on it: one ingestion step populating several tables, or an iterative computation
+registering its next step (see
+<a href="../writing-to-entry-tables/">Writing to Entry Tables from make()</a>). Rows written
+from inside a <code>make()</code> record the job that wrote them, which is the link the
+absent foreign key would have carried.</p>
 <p>At the boundary, the two integrate <strong>in both directions</strong> — when explicitly
 configured:</p>
 <ul>
@@ -6474,7 +6506,7 @@ industry provenance standards is ensured by the DataJoint Platform.</p>
 <li><a href="../relational-workflow-model/">Relational Workflow Model</a> — the conceptual basis for treating the schema as the pipeline specification</li>
 <li><a href="../entity-integrity/">Entity Integrity</a> — the referential-integrity guarantees that make lineage structural</li>
 <li><a href="../computation-model/">Computation Model</a> — the <code>make()</code> contract and <code>populate()</code></li>
-<li><a href="../fan-out-ingestion/">Fan-Out Ingestion</a> — how one source populates several entry-point tables, and where origin is recorded</li>
+<li><a href="../writing-to-entry-tables/">Writing to Entry Tables from make()</a> — when a <code>make()</code> adds rows to entry tables, and where their origin is recorded</li>
 <li><a href="../comparison-to-workflow-languages/">Comparison to Workflow Languages</a> — the companion comparison for pipeline and orchestration tools</li>
 </ul>
 

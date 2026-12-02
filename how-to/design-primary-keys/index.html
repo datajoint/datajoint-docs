@@ -811,14 +811,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../explanation/fan-out-ingestion/" class="md-nav__link">
+      <a href="../../explanation/writing-to-entry-tables/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Fan-Out Ingestion
+    Writing to Entry Tables from make()
   
 
     
@@ -3073,6 +3073,8 @@
       
         
       
+        
+      
     
     
     
@@ -3158,6 +3160,34 @@
     
   
     Record Data Origin
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../write-entry-rows-from-make/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write Entry Rows from make()
   
 
     
@@ -6553,10 +6583,12 @@
 <li>Cannot be changed after insertion</li>
 <li>Are inherited by dependent tables via foreign keys</li>
 </ul>
-<p>The primary key is how a table enforces
+<p>The primary key is the database's part of
 <a href="../../explanation/entity-integrity/">entity integrity</a> — the one-to-one
-correspondence between rows and the real-world entities they represent. Every
-principle below follows from that responsibility.</p>
+correspondence between rows and the real-world entities they represent. It
+keeps key values unique and non-null. The correspondence also needs an
+identification process that gives the same entity the same key every time and
+never gives two entities the same key. The principles below serve both.</p>
 <h2 id="natural-keys">Natural Keys<a class="headerlink" href="#natural-keys" title="Permanent link">&para;</a></h2>
 <p>A key is <em>natural</em> when it identifies the entity <strong>outside</strong> the database —
 printed on labels, written in lab notebooks, or spoken in conversation. Use one
@@ -6685,8 +6717,9 @@ Add a sequence number only when the date alone doesn't identify the entity.</p>
 </code></pre></div>
 <h2 id="see-also">See Also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
-<li><a href="../../explanation/entity-integrity/">Entity Integrity</a> — why every table needs
-  a primary key and how it enforces the one-to-one correspondence with entities</li>
+<li><a href="../../explanation/entity-integrity/">Entity Integrity</a> — what the primary key
+  contributes to the one-to-one correspondence with entities, and what the
+  identification process must supply</li>
 <li><a href="../../explanation/normalization/">Normalization</a> — organizing attributes so
   each fact lives in exactly one place</li>
 <li><a href="../define-tables/">Define Tables</a> — Table definition syntax</li>

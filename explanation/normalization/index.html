@@ -902,10 +902,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#workflow-normalization-is-stricter-than-3nf" class="md-nav__link">
+  <a href="#a-table-in-third-normal-form-can-still-merge-workflow-steps" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Workflow normalization is stricter than 3NF
+        A table in third normal form can still merge workflow steps
       
     </span>
   </a>
@@ -1139,14 +1139,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../fan-out-ingestion/" class="md-nav__link">
+      <a href="../writing-to-entry-tables/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Fan-Out Ingestion
+    Writing to Entry Tables from make()
   
 
     
@@ -3223,6 +3223,8 @@
       
         
       
+        
+      
     
     
     
@@ -3308,6 +3310,34 @@
     
   
     Record Data Origin
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how-to/write-entry-rows-from-make/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write Entry Rows from make()
   
 
     
@@ -6658,10 +6688,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#workflow-normalization-is-stricter-than-3nf" class="md-nav__link">
+  <a href="#a-table-in-third-normal-form-can-still-merge-workflow-steps" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Workflow normalization is stricter than 3NF
+        A table in third normal form can still merge workflow steps
       
     </span>
   </a>
@@ -6872,17 +6902,21 @@ the same design.</p>
 </tr>
 <tr>
 <td><strong>DataJoint</strong> (workflow)</td>
-<td>Each table represents <em>one workflow step</em>, and foreign keys prescribe the order of operations.</td>
+<td>Each table holds the facts about one entity type that arise at <em>one workflow step</em>, and foreign keys prescribe the order of operations.</td>
 </tr>
 </tbody>
 </table>
-<p>The remarkable fact is that these three lenses <strong>converge on the same schema</strong>.
-Codd reasons abstractly about functional dependencies; Chen reasons concretely
-about the entities in a domain; DataJoint reasons operationally about when each
-entity comes into being. Faced with the same tangled table, all three prescribe
-the same decomposition. They differ only in the reasoning that gets you there —
-and in strictness: the workflow lens is the tightest of the three, as the
-<a href="#workflow-normalization-is-stricter-than-3nf">e-commerce example below</a> shows.</p>
+<p>The three lenses ask different questions of the same design. Codd asks which
+values determine which; Chen asks what entities the domain contains; DataJoint
+asks when each fact comes into being. Each lens catches what the others cannot
+see, so they are not ranks on one scale. Functional dependencies cannot record
+what an entity is or when a fact arises: a table can satisfy every normal form
+and still merge workflow steps, as the
+<a href="#a-table-in-third-normal-form-can-still-merge-workflow-steps">order lifecycle below</a>
+shows. A design built entity by entity tends to satisfy the classical normal
+forms as a consequence, because an attribute determined by something other than
+its entity describes that something instead. The analysis of functional
+dependencies then serves as a check on the design.</p>
 <h3 id="the-mathematical-lens-classical-normal-forms">The mathematical lens: classical normal forms<a class="headerlink" href="#the-mathematical-lens-classical-normal-forms" title="Permanent link">&para;</a></h3>
 <p>Edgar Codd's normal forms, developed in the early 1970s, ground normalization in
 <strong>functional dependencies</strong>. An attribute <code>A</code> <em>functionally determines</em> <code>B</code>
@@ -6928,9 +6962,10 @@ primary key. Every non-key attribute must describe that entity type
   mouse). This is the entity-level reading of 3NF.</li>
 <li><strong>Completely</strong> — the attribute depends on the entire key, not a part of it.
   This is the entity-level reading of 2NF.</li>
-<li><strong>Non-optionally</strong> — the attribute is present for every instance. Attributes
-  that are <code>NULL</code> for many rows are a hint that two entity types have been folded
-  together.</li>
+<li><strong>Non-optionally</strong> — the attribute applies to every instance of the entity
+  type. A nullable attribute is for a value that may be unknown, or may not
+  apply, when a particular instance is entered. Attributes that are <code>NULL</code> for
+  many rows are a hint that two entity types have been folded together.</li>
 </ul>
 <p>A relationship with its own attributes is itself an entity type. An enrollment
 that carries a <code>grade</code> is not merely an edge between <code>Student</code> and <code>Course</code>; it
@@ -6949,17 +6984,23 @@ need to plot and manipulate data cleanly.</p>
 <h3 id="the-workflow-lens">The workflow lens<a class="headerlink" href="#the-workflow-lens" title="Permanent link">&para;</a></h3>
 <p>DataJoint adds a dimension the first two leave implicit: <em>time</em>. Entity
 normalization asks <em>what</em> entities exist; workflow normalization asks <em>when and
-how</em> each one is created. A table represents not just an entity type but an
-entity type produced at a specific step of a workflow, and its foreign keys do
+how</em> each fact about them comes into being. A table holds the facts about one
+entity type that arise at one step of a workflow, and its foreign keys do
 double duty — enforcing referential integrity <em>and</em> prescribing the order in
 which steps may run. The rest of this page develops that lens.</p>
 <h2 id="the-workflow-normalization-principle">The Workflow Normalization Principle<a class="headerlink" href="#the-workflow-normalization-principle" title="Permanent link">&para;</a></h2>
 <blockquote>
-<p><strong>"Every table represents an entity type that is created at a specific step
-in a workflow, and all attributes describe that entity as it exists at that
-workflow step."</strong></p>
+<p><strong>"Every table represents the facts about one entity type that come into
+being at one step of a workflow, and all of its attributes describe that
+entity as it exists at that step."</strong></p>
 </blockquote>
-<p>This principle naturally leads to well-normalized schemas.</p>
+<p>Most steps produce entities of their own: a session, a recording, a
+segmentation. Some entity types have facts that arise at several steps.
+Workflow normalization then splits the type across several tables, one per
+step, and the tables share the entity's identity. The first step's table
+identifies the entities. Each later table takes its entire primary key from a
+foreign key to an earlier one, so it extends that table one to one and
+<a href="../entity-integrity/#inherited-identity">inherits its identity</a>.</p>
 <h2 id="the-intrinsic-attributes-principle">The Intrinsic Attributes Principle<a class="headerlink" href="#the-intrinsic-attributes-principle" title="Permanent link">&para;</a></h2>
 <blockquote>
 <p><strong>"Each entity should contain only its intrinsic attributes—properties that are inherent to the entity itself. Relationships, assignments, and events that happen over time belong in separate tables."</strong></p>
@@ -7040,7 +7081,6 @@ table structure. DataJoint takes a different approach: design tables around
 <span class="s2">    assignment_date : date</span>
 <span class="s2">    ---</span>
 <span class="s2">    -&gt; Cage</span>
-<span class="s2">    removal_date=null : date</span>
 <span class="s2">    """</span>
 
 <span class="nd">@schema</span>
@@ -7061,11 +7101,15 @@ table structure. DataJoint takes a different approach: design tables around
 <li><strong>Later events separate</strong> — Cage assignments, weight measurements happen after initial tracking</li>
 <li><strong>History preserved</strong> — Can track cage moves over time without data loss</li>
 </ul>
-<h2 id="workflow-normalization-is-stricter-than-3nf">Workflow normalization is stricter than 3NF<a class="headerlink" href="#workflow-normalization-is-stricter-than-3nf" title="Permanent link">&para;</a></h2>
-<p>The three lenses converge, but they are not equally demanding. A table can
-satisfy Codd's normal forms <em>and</em> entity normalization and still violate workflow
-normalization. Consider an e-commerce <code>Order</code> that records the whole lifecycle of
-an order in a single row:</p>
+<p><code>CageAssignment</code> carries no end date. A move is a new <code>CageAssignment</code> row, and
+the earlier assignment ends where the next one begins. An end that is recorded
+on its own, such as a mouse leaving the colony, is a later event and belongs in
+a later table (see <a href="#temporal-associations">Temporal Associations</a>).</p>
+<h2 id="a-table-in-third-normal-form-can-still-merge-workflow-steps">A table in third normal form can still merge workflow steps<a class="headerlink" href="#a-table-in-third-normal-form-can-still-merge-workflow-steps" title="Permanent link">&para;</a></h2>
+<p>A table can satisfy Codd's normal forms <em>and</em> entity normalization and still
+violate workflow normalization, because neither functional dependencies nor
+entity types record when a fact comes into being. Consider an e-commerce <code>Order</code>
+that records the whole lifecycle of an order in a single row:</p>
 <div class="highlight"><pre><span></span><code>Order
 ┌───────────┬────────────┬─────────────┬──────────────┬───────────────┬───────────────┐
 │ order_id* │ product_id │ customer_id │ payment_date │ shipment_date │ delivery_date │
@@ -7095,8 +7139,8 @@ shipment, because that sequence is not expressed anywhere.</p>
 <span class="k">class</span><span class="w"> </span><span class="nc">Order</span><span class="p">(</span><span class="n">dj</span><span class="o">.</span><span class="n">Manual</span><span class="p">):</span>
     <span class="n">definition</span> <span class="o">=</span> <span class="s2">"""</span>
 <span class="s2">    order_id : int32</span>
-<span class="s2">    order_date : datetime</span>
 <span class="s2">    ---</span>
+<span class="s2">    order_date : datetime</span>
 <span class="s2">    -&gt; Product</span>
 <span class="s2">    -&gt; Customer</span>
 <span class="s2">    """</span>
@@ -7133,17 +7177,25 @@ shipment, because that sequence is not expressed anywhere.</p>
 <p><img alt="Workflow-normalized order schema, left to right: Order (referencing Product and Customer as secondary, dashed foreign keys), then a one-to-one chain Order → Payment → Shipment → Delivery, each step a separate table." src="../../images/norm-order-workflow.light.svg#only-light" /><img alt="Workflow-normalized order schema, left to right: Order (referencing Product and Customer as secondary, dashed foreign keys), then a one-to-one chain Order → Payment → Shipment → Delivery, each step a separate table." src="../../images/norm-order-workflow.dark.svg#only-dark" /></p>
 <p>The foreign keys now form a chain — <code>Order → Payment → Shipment → Delivery</code> —
 that is simultaneously the referential-integrity structure and the workflow
-diagram. Every attribute is non-nullable, because a row exists only once its step
-has actually happened. There are no <code>NULL</code>s standing in for "not yet," no updates
-as the order advances, and the order of operations is enforced by construction.
-As a bonus, workflow state becomes a query: paid-but-not-yet-shipped orders are
-simply <code>Payment - Shipment</code>.</p>
+diagram. The four tables represent one entity type, the order, split by the
+step at which each fact arises. <code>Order</code> identifies each order, and <code>Payment</code>,
+<code>Shipment</code>, and <code>Delivery</code> are keyed by <code>order_id</code> alone, each extending the
+step before it one to one. Every attribute is non-nullable, because a row exists
+only once its step has actually happened. There are no <code>NULL</code>s standing in for
+"not yet," no updates as the order advances, and the order of operations is
+enforced by construction. Workflow state becomes a query:
+paid-but-not-yet-shipped orders are simply <code>Payment - Shipment</code>.</p>
+<p>Null keeps one meaning: the value was not provided when the row was created,
+because it was unknown or does not apply. A value that becomes known later is a
+row of a later table, and until then it is an absent row.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p>This is what "stricter than 3NF" means in practice. Codd and Chen separate
-data by <em>dependency</em> and by <em>entity type</em>; the workflow lens additionally
-separates it by <em>when it comes into being</em>. Every workflow-normalized schema
-is in 3NF, but not every 3NF schema is workflow-normalized.</p>
+<p>Codd and Chen separate data by <em>dependency</em> and by <em>entity type</em>; the
+workflow lens separates it by <em>when it comes into being</em>. <code>payment_date</code>,
+<code>shipment_date</code>, and <code>delivery_date</code> are each determined by <code>order_id</code>
+alone, so no functional dependency tells them apart, and all three describe
+the order, so the entity lens keeps them together. Only the step at which
+each fact arises separates them.</p>
 </div>
 <h2 id="updates-as-a-design-smell">Updates as a design smell<a class="headerlink" href="#updates-as-a-design-smell" title="Permanent link">&para;</a></h2>
 <p>The e-commerce redesign points to a heuristic that runs through all of
@@ -7162,16 +7214,18 @@ that <em>does</em> change over time lives in its own table — usually with a da
 timestamp in the primary key, so a change is recorded as a new row rather than an
 overwrite. "Updating" a mouse's weight is an <code>INSERT</code> into <code>MouseWeight</code>;
 correcting a step means <code>DELETE</code> the affected row and let the cascade remove
-everything derived from it, then recompute. Both preserve history and keep
-derived results consistent with their inputs.</p>
+everything downstream of it, then reinsert and recompute. Both preserve history
+and keep derived results consistent with their inputs.</p>
 <p>Reaching for <code>UPDATE</code> in ordinary operation is a signal that something is
 mismodeled — a time-varying attribute was left inside an entity table, or two
 workflow steps were merged. DataJoint does provide <code>update1()</code>, but it is a
-surgical tool for correcting data-entry errors, and only when nothing downstream
-depends on the attribute being changed. The reason is that an in-place edit to an
-upstream row silently invalidates every downstream result derived from it: the
-foreign keys still match, so the database raises no error, yet the derived rows
-now reflect inputs that no longer exist. Deleting instead of updating makes that
+surgical tool for correcting data-entry errors, and only in a row that nothing
+depends on, directly or as a part of a master that something depends on.
+<code>update1()</code> does not look for dependent rows, so that judgment is the caller's.
+The reason is that an in-place edit to an upstream row silently invalidates
+every downstream result derived from it: the foreign keys still match, so the
+database raises no error, yet the derived rows now reflect inputs that no
+longer exist. Deleting instead of updating makes that
 dependency explicit — the cascade forces you to recompute what depended on the
 corrected value, keeping the pipeline reproducible.</p>
 <h2 id="the-workflow-test">The Workflow Test<a class="headerlink" href="#the-workflow-test" title="Permanent link">&para;</a></h2>
@@ -7196,7 +7250,8 @@ corrected value, keeping the pipeline reproducible.</p>
 </ul>
 <h2 id="common-patterns">Common Patterns<a class="headerlink" href="#common-patterns" title="Permanent link">&para;</a></h2>
 <h3 id="lookup-tables">Lookup Tables<a class="headerlink" href="#lookup-tables" title="Permanent link">&para;</a></h3>
-<p>Store reference data that doesn't change:</p>
+<p>Declare reference data with the table. The rows in <code>contents</code> are part of the
+schema definition and are versioned with the code:</p>
 <div class="highlight"><pre><span></span><code><span class="nd">@schema</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">Species</span><span class="p">(</span><span class="n">dj</span><span class="o">.</span><span class="n">Lookup</span><span class="p">):</span>
     <span class="n">definition</span> <span class="o">=</span> <span class="s2">"""</span>
@@ -7210,7 +7265,7 @@ corrected value, keeping the pipeline reproducible.</p>
     <span class="p">]</span>
 </code></pre></div>
 <h3 id="parameter-sets">Parameter Sets<a class="headerlink" href="#parameter-sets" title="Permanent link">&para;</a></h3>
-<p>Store versioned configurations:</p>
+<p>Store versioned configurations. A new parameter set is a new row in <code>contents</code>:</p>
 <div class="highlight"><pre><span></span><code><span class="nd">@schema</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">AnalysisParams</span><span class="p">(</span><span class="n">dj</span><span class="o">.</span><span class="n">Lookup</span><span class="p">):</span>
     <span class="n">definition</span> <span class="o">=</span> <span class="s2">"""</span>
@@ -7219,6 +7274,10 @@ corrected value, keeping the pipeline reproducible.</p>
 <span class="s2">    threshold : float32</span>
 <span class="s2">    window_size : int32</span>
 <span class="s2">    """</span>
+    <span class="n">contents</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">,</span> <span class="mi">100</span><span class="p">),</span>
+        <span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mf">0.8</span><span class="p">,</span> <span class="mi">200</span><span class="p">),</span>
+    <span class="p">]</span>
 </code></pre></div>
 <h3 id="temporal-tracking">Temporal Tracking<a class="headerlink" href="#temporal-tracking" title="Permanent link">&para;</a></h3>
 <p>Track measurements or observations over time:</p>
@@ -7237,10 +7296,16 @@ corrected value, keeping the pipeline reproducible.</p>
 <span class="k">class</span><span class="w"> </span><span class="nc">GroupAssignment</span><span class="p">(</span><span class="n">dj</span><span class="o">.</span><span class="n">Manual</span><span class="p">):</span>
     <span class="n">definition</span> <span class="o">=</span> <span class="s2">"""</span>
 <span class="s2">    -&gt; Subject</span>
-<span class="s2">    assignment_date : date</span>
-<span class="s2">    ---</span>
 <span class="s2">    -&gt; ExperimentalGroup</span>
-<span class="s2">    removal_date=null : date</span>
+<span class="s2">    assignment_date : date</span>
+<span class="s2">    """</span>
+
+<span class="nd">@schema</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">GroupRemoval</span><span class="p">(</span><span class="n">dj</span><span class="o">.</span><span class="n">Manual</span><span class="p">):</span>
+    <span class="n">definition</span> <span class="o">=</span> <span class="s2">"""</span>
+<span class="s2">    -&gt; GroupAssignment         # an assignment ends at most once</span>
+<span class="s2">    ---</span>
+<span class="s2">    removal_date : date</span>
 <span class="s2">    """</span>
 
 <span class="nd">@schema</span>
@@ -7254,6 +7319,14 @@ corrected value, keeping the pipeline reproducible.</p>
 <span class="s2">    """</span>
 </code></pre></div>
 <p><strong>Key pattern:</strong> The relationship itself (subject-to-group, animal-to-cage) is <strong>not intrinsic</strong> to either entity. It's a temporal event that happens during the workflow.</p>
+<p>The end of an assignment is a later event, so it is a row of a later table.
+<code>GroupRemoval</code> takes its entire primary key from <code>GroupAssignment</code>. A subject
+may belong to several groups at once, so a new group assignment does not end an
+earlier one, as a new cage assignment does; each group assignment ends with its
+own <code>GroupRemoval</code> row, and the assignments still in force are
+<code>GroupAssignment - GroupRemoval</code>. A nullable
+<code>removal_date</code> on <code>GroupAssignment</code> would make null stand for "not yet" and
+would need an update to fill.</p>
 <h2 id="benefits-in-datajoint">Benefits in DataJoint<a class="headerlink" href="#benefits-in-datajoint" title="Permanent link">&para;</a></h2>
 <ol>
 <li>
@@ -7281,11 +7354,13 @@ corrected value, keeping the pipeline reproducible.</p>
   the key.</li>
 <li><strong>Chen (entity):</strong> each table is one entity type; every attribute describes
   it directly, completely, and non-optionally.</li>
-<li><strong>DataJoint (workflow):</strong> each table is one workflow step; foreign keys
-  define the order of operations.</li>
+<li><strong>DataJoint (workflow):</strong> each table holds the facts about one entity
+  type that arise at one workflow step; foreign keys define the order of
+  operations.</li>
 </ul>
-<p>All three converge on the same schema. The workflow lens is the strictest,
-because it also separates data by <em>when</em> it is created.</p>
+<p>Each lens catches what the others cannot see. Functional dependencies and
+entity types do not record <em>when</em> a fact comes into being; the workflow
+lens does.</p>
 </div>
 <p><strong>Core principles:</strong></p>
 <ol>
@@ -7301,11 +7376,11 @@ because it also separates data by <em>when</em> it is created.</p>
 <li>Does this attribute change over time? (Yes → temporal table)</li>
 <li>Is this a relationship or event? (Yes → association/event table)</li>
 </ul>
-<p>Following these principles achieves <strong>full workflow entity normalization</strong> where each table represents a single, well-defined entity type entered at a specific workflow step.</p>
+<p>Following these principles achieves <strong>full workflow entity normalization</strong> where each table holds the facts about a single, well-defined entity type that arise at one workflow step.</p>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
-<li><a href="../entity-integrity/">Entity Integrity</a> — the uniqueness guarantee that a
-  normalized table's primary key enforces</li>
+<li><a href="../entity-integrity/">Entity Integrity</a> — the one-to-one correspondence
+  between entities and rows, and the primary key's part in it</li>
 <li><a href="../../how-to/design-primary-keys/">Design Primary Keys</a> — choosing the keys
   that identify each normalized entity</li>
 <li><a href="../../how-to/model-relationships/">Model Relationships</a> — connecting

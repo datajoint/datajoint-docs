@@ -1022,14 +1022,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../fan-out-ingestion/" class="md-nav__link">
+      <a href="../writing-to-entry-tables/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Fan-Out Ingestion
+    Writing to Entry Tables from make()
   
 
     
@@ -3106,6 +3106,8 @@
       
         
       
+        
+      
     
     
     
@@ -3191,6 +3193,34 @@
     
   
     Record Data Origin
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how-to/write-entry-rows-from-make/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write Entry Rows from make()
   
 
     
@@ -6874,9 +6904,9 @@ the items produced together. Insertions and deletions cascade as a unit,
 enforcing transactional semantics without application code.</p>
 <h2 id="workflow-normalization">Workflow normalization<a class="headerlink" href="#workflow-normalization" title="Permanent link">&para;</a></h2>
 <blockquote>
-<p>"Every table represents an entity type created at a specific workflow
-step, and all attributes describe that entity as it exists at that
-step."</p>
+<p>"Every table represents the facts about one entity type that come into
+being at one step of a workflow, and all of its attributes describe that
+entity as it exists at that step."</p>
 </blockquote>
 <p>Classical normalization theory decomposes tables to eliminate redundancy
 through normal forms based on functional dependencies. Entity normalization

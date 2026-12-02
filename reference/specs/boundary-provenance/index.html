@@ -811,14 +811,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../../explanation/fan-out-ingestion/" class="md-nav__link">
+      <a href="../../../explanation/writing-to-entry-tables/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Fan-Out Ingestion
+    Writing to Entry Tables from make()
   
 
     
@@ -2895,6 +2895,8 @@
       
         
       
+        
+      
     
     
     
@@ -2980,6 +2982,34 @@
     
   
     Record Data Origin
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../how-to/write-entry-rows-from-make/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write Entry Rows from make()
   
 
     
@@ -6790,7 +6820,7 @@ carry it either.</p>
 <h3 id="the-author-cannot-write-it">The author cannot write it<a class="headerlink" href="#the-author-cannot-write-it" title="Permanent link">&para;</a></h3>
 <p><code>insert()</code> takes no provenance argument, and passing <code>_prov</code> in a row raises <code>KeyError</code> — hidden attributes are not in the heading.</p>
 <p>This is the design rather than a limitation. A field an operator can set is weaker evidence than one the system sets, which is what <em>attributable</em> and <em>contemporaneous</em> require of externally-sourced data. It also removes the failure mode a supported-but-optional field would have: there is nothing left for a pipeline to neglect.</p>
-<p><strong>Anything an author wants to record deliberately belongs in the data model</strong>, as an ordinary visible attribute. Pipeline code can restrict and join on a modeled column; it cannot on a hidden one. The two do different jobs — <code>_prov</code> is the audit record, a modeled column is the domain link. See <a href="../../../explanation/fan-out-ingestion/">Fan-Out Ingestion</a>, where both appear side by side.</p>
+<p><strong>Anything an author wants to record deliberately belongs in the data model</strong>, as an ordinary visible attribute. Pipeline code can restrict and join on a modeled column; it cannot on a hidden one. The two do different jobs — <code>_prov</code> is the audit record, a modeled column is the domain link. See <a href="../../../how-to/write-entry-rows-from-make/">Write Entry Rows from make()</a>, where both appear side by side.</p>
 <h2 id="configuration">Configuration<a class="headerlink" href="#configuration" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -6843,7 +6873,8 @@ carry it either.</p>
 <h3 id="at-insert">At insert<a class="headerlink" href="#at-insert" title="Permanent link">&para;</a></h3>
 <p>Every <code>insert()</code> and <code>insert1()</code> into a Manual table that carries the column appends the assembled document. A table declared without the column is left alone and the insert succeeds — silently, which is what <a href="#retrofitting-existing-tables">retrofitting</a> addresses.</p>
 <h3 id="inside-make">Inside <code>make()</code><a class="headerlink" href="#inside-make" title="Permanent link">&para;</a></h3>
-<p>An insert executed inside a <code>make()</code> records the ingesting table and key in <code>context</code>. This is what makes the <a href="../../../explanation/fan-out-ingestion/">fan-out ingestion pattern</a> traceable: rows written into Manual tables that carry no foreign key back to the loader still record what wrote them.</p>
+<p>An insert executed inside a <code>make()</code> records the ingesting table and key in <code>context</code>, for the whole call, including <code>make_insert</code> of a tripartite <code>make()</code>. This is what makes rows a <code>make()</code> adds to entry tables traceable although they carry no foreign key back to it: fan-out ingestion, iterative computations, and the other cases in <a href="../../../explanation/writing-to-entry-tables/">Writing to Entry Tables from make()</a>.</p>
+<p>An insert that finds its row already present leaves <code>_prov</code> as follows: with <code>skip_duplicates=True</code> the stored row keeps its original value; with <code>replace=True</code> the row is deleted and inserted again, with a new value. Replace is refused when another row depends on the stored row, and on PostgreSQL <code>replace=True</code> currently fails (<a href="https://github.com/datajoint/datajoint-python/issues/1780">datajoint-python#1780</a>). Rows copied by inserting a query keep their source rows' <code>_prov</code>, or none, and do not record the ingesting context.</p>
 <h2 id="retrofitting-existing-tables">Retrofitting Existing Tables<a class="headerlink" href="#retrofitting-existing-tables" title="Permanent link">&para;</a></h2>
 <p>Tables declared before 2.3.4, or while capture was off, have no column and record nothing. <code>datajoint.deploy.add_prov_column</code> adds the slot:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datajoint.deploy</span><span class="w"> </span><span class="kn">import</span> <span class="n">add_prov_column</span>
@@ -6951,7 +6982,7 @@ implements anything of its own for it.</p>
 <ul>
 <li><a href="../job-metadata/">Hidden Job Metadata</a> — the same hidden-attribute mechanism, for the automated tiers</li>
 <li><a href="../../../how-to/record-data-origin/">Record Data Origin</a> — the task-oriented guide</li>
-<li><a href="../../../explanation/fan-out-ingestion/">Fan-Out Ingestion</a> — where a loader writes into tables that do not depend on it</li>
+<li><a href="../../../explanation/writing-to-entry-tables/">Writing to Entry Tables from make()</a> — where a <code>make()</code> writes into tables that do not depend on it</li>
 <li><a href="../../../explanation/comparison-to-provenance-systems/">Comparison to Provenance Systems</a> — what DataJoint records and what it leaves to provenance systems</li>
 </ul>
 

@@ -811,14 +811,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../explanation/fan-out-ingestion/" class="md-nav__link">
+      <a href="../../explanation/writing-to-entry-tables/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Fan-Out Ingestion
+    Writing to Entry Tables from make()
   
 
     
@@ -2895,6 +2895,8 @@
       
         
       
+        
+      
     
     
     
@@ -2980,6 +2982,34 @@
     
   
     Record Data Origin
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how-to/write-entry-rows-from-make/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write Entry Rows from make()
   
 
     
@@ -6770,7 +6800,7 @@ input and settings that earlier releases accepted. See <a href="#changes-in-236"
 <h2 id="changes-in-234">Changes in 2.3.4<a class="headerlink" href="#changes-in-234" title="Permanent link">&para;</a></h2>
 <p>2.3.4 is a patch release on the 2.3 line. If you are upgrading from <strong>2.3.3</strong>:</p>
 <ul>
-<li><strong>Rows that enter the pipeline record where they came from.</strong> A <code>Manual</code> table can carry a hidden <code>_prov</code> attribute, declared when a deployment enables <code>provenance.capture</code> and filled on insert. Inside a pipeline provenance is structural — a computed row cannot exist without its declared upstream, so the foreign-key graph is the lineage — but at the boundary that runs out, and until now each pipeline invented its own record of external origin. <code>_prov</code> gives the boundary one shape, so that "which rows have no recorded origin" is a query rather than an audit. <strong>No author writes it:</strong> <code>insert()</code> takes no provenance argument, and the content comes from deployment configuration (<code>provenance.source</code>), from the connection (user, host, database, time, code version), and — for an insert running inside a <code>make()</code> — from the ingesting table and key. That last source is what makes the <a href="../../explanation/fan-out-ingestion/">fan-out ingestion pattern</a> traceable without a foreign key. A field the operator can set is weaker evidence than one the system sets, which is the point for an audit; anything an author wants to record deliberately belongs in the data model as a visible attribute, where queries can reach it. A table declared before capture was enabled has no column and records nothing until <code>dj.deploy.add_prov_column</code> adds it. See <a href="../../reference/specs/boundary-provenance/">Extrinsic Provenance at Entry Tables</a>, <a href="../../how-to/record-data-origin/">Record Data Origin</a> and <a href="https://github.com/datajoint/datajoint-python/issues/1547">#1547</a>.</li>
+<li><strong>Rows that enter the pipeline record where they came from.</strong> A <code>Manual</code> table can carry a hidden <code>_prov</code> attribute, declared when a deployment enables <code>provenance.capture</code> and filled on insert. Inside a pipeline provenance is structural — a computed row cannot exist without its declared upstream, so the foreign-key graph is the lineage — but at the boundary that runs out, and until now each pipeline invented its own record of external origin. <code>_prov</code> gives the boundary one shape, so that "which rows have no recorded origin" is a query rather than an audit. <strong>No author writes it:</strong> <code>insert()</code> takes no provenance argument, and the content comes from deployment configuration (<code>provenance.source</code>), from the connection (user, host, database, time, code version), and — for an insert running inside a <code>make()</code> — from the ingesting table and key. That last source is what makes the <a href="../../how-to/write-entry-rows-from-make/#fan-out-ingestion">fan-out ingestion pattern</a> traceable without a foreign key. A field the operator can set is weaker evidence than one the system sets, which is the point for an audit; anything an author wants to record deliberately belongs in the data model as a visible attribute, where queries can reach it. A table declared before capture was enabled has no column and records nothing until <code>dj.deploy.add_prov_column</code> adds it. See <a href="../../reference/specs/boundary-provenance/">Extrinsic Provenance at Entry Tables</a>, <a href="../../how-to/record-data-origin/">Record Data Origin</a> and <a href="https://github.com/datajoint/datajoint-python/issues/1547">#1547</a>.</li>
 <li><strong>New settings: <code>provenance.capture</code> and <code>provenance.source</code>.</strong> Capture defaults to <strong>off</strong>, like <code>jobs.add_job_metadata</code> and for the same reason: it changes the DDL of every <code>Manual</code> table declared afterwards, so upgrading to 2.3.4 leaves an unchanged schema declaring exactly what it declared under 2.3.3. <code>provenance.source</code> names the external system a process draws from, set per deployment through <code>DJ_PROVENANCE_SOURCE</code>, the config file, or the secrets directory rather than in pipeline code. See <a href="../../reference/configuration/#provenance-settings">Configuration</a>.</li>
 <li><strong>Three tiers gain a second name.</strong> <code>dj.Entry</code>, <code>dj.Ingest</code> and <code>dj.Compute</code> join <code>dj.Manual</code>, <code>dj.Imported</code> and <code>dj.Computed</code>. Each pair is one class rather than a subclass, so a table declared either way is identical — same SQL prefix, same tier detection, same <code>describe()</code> and diagram — and both names are permanent, with no deprecation and nothing to migrate. <code>dj.Lookup</code> and <code>dj.Part</code> are unchanged. The documentation keeps the original names for now; adopting the new ones as primary is slated for 2.4 (<a href="https://github.com/datajoint/datajoint-python/issues/1546">#1546</a>). See <a href="../../explanation/relational-workflow-model/">Relational Workflow Model</a> and <a href="https://github.com/datajoint/datajoint-python/issues/1546">#1546</a>.</li>
 <li><strong>Every platform-managed column goes through the DataJoint type system.</strong> <code>_job_start_time</code>, <code>_job_duration</code>, <code>_job_version</code>, <code>_prov</code> and <code>_singleton</code> are declared in DataJoint notation and compiled by the same path as a user attribute, so each backend's mapping comes from one place. This fixes two PostgreSQL defects: <code>_job_start_time</code> was declared as a bare <code>timestamp</code> and so took microsecond precision where MySQL got <code>datetime(3)</code> (<a href="https://github.com/datajoint/datajoint-python/issues/1566">#1566</a>), and <code>migrate.add_job_metadata_columns</code> built its <code>ALTER</code> with backtick-quoted identifiers, which is a syntax error there — the retrofit had never run on PostgreSQL. Existing tables are untouched; only new declarations and retrofits change. See <a href="https://github.com/datajoint/datajoint-python/issues/1567">#1567</a>.</li>

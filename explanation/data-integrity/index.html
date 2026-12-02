@@ -989,14 +989,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../fan-out-ingestion/" class="md-nav__link">
+      <a href="../writing-to-entry-tables/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Fan-Out Ingestion
+    Writing to Entry Tables from make()
   
 
     
@@ -3073,6 +3073,8 @@
       
         
       
+        
+      
     
     
     
@@ -3158,6 +3160,34 @@
     
   
     Record Data Origin
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how-to/write-entry-rows-from-make/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write Entry Rows from make()
   
 
     
@@ -6551,12 +6581,12 @@ database — a mouse has exactly one identifier, a recording belongs to a
 session that actually happened, a measurement is a number in a known range.
 Data integrity is the discipline of turning those real-world rules into
 <strong>database constraints</strong> that the engine enforces automatically.</p>
-<p>The distinguishing property of a constraint is that it <em>cannot be bypassed</em>.
-Validation written in application code protects only the one program that
-runs it; a second script or a collaborator's notebook can write straight
-past it. A constraint declared in the schema is enforced for every client,
-on every write, with no cooperation required — the rule lives with the data,
-not with any one program that touches it.</p>
+<p>The distinguishing property of a constraint is that <em>the database engine
+enforces it on every write</em>. Validation written in application code protects
+only the one program that runs it; a second script or a collaborator's
+notebook can write straight past it. A constraint declared in the schema is
+enforced for every client, on every write, with no cooperation required — the
+rule lives with the data, not with any one program that touches it.</p>
 <p>DataJoint organizes these guarantees into seven types of integrity. The
 first four are classical relational guarantees; the last three extend them
 to compositions, concurrency, and computation. Each maps to a specific
@@ -6672,9 +6702,12 @@ duplicates, no two entities sharing a row.</p>
 enforces the database half of this guarantee by rejecting duplicate keys.
 DataJoint requires every table to have a primary key and requires key values
 to be supplied explicitly (there is no auto-increment), so a client must
-commit to <em>which</em> entity it is inserting. The other half — reliably binding a
-physical entity to its identifier — is a real-world process such as an ear
-tag or barcode, which the database mirrors but cannot create. See
+commit to <em>which</em> entity it is inserting. The other half is the
+identification process that assigns each entity its key, such as an ear tag or
+a barcode. It must be stable (the same entity always receives the same key)
+and injective (two entities never receive the same key), and the database
+mirrors it but cannot create it. A table whose key is inherited whole from a
+parent takes its identity from that parent. See
 <a href="../entity-integrity/">Entity Integrity</a> for the full treatment.</p>
 <h3 id="4-referential-integrity">4. Referential integrity<a class="headerlink" href="#4-referential-integrity" title="Permanent link">&para;</a></h3>
 <p><strong>A reference always points to something that exists.</strong> If one entity refers
@@ -6683,8 +6716,12 @@ pointers to records that were never created or have since been removed.</p>
 <p>DataJoint declares references with the foreign-key arrow <code>-&gt;</code>, which inherits
 the referenced table's primary key into the dependent table and enforces that
 the referenced row exists before a dependent row can be inserted. Removal is
-symmetric: deleting an entity <strong>cascades</strong> to everything that depends on it,
-so the database never enters a state with orphaned references. This is a
+symmetric: deleting a row <strong>cascades</strong> to everything downstream of it, which
+is every row that references it, directly or through other rows, together with
+the master and all parts of any master-part entity so reached, subject to the
+<code>part_integrity</code> mode described under
+<a href="#5-compositional-integrity">compositional integrity</a>. The database therefore
+never enters a state with orphaned references. This is a
 row-level guarantee: objects held in integrated object storage are <em>not</em> removed
 synchronously with their rows (hash-addressed storage is deduplicated, and
 immediate deletion is unsafe under concurrency) — they are reclaimed
@@ -6700,9 +6737,21 @@ represents the composite entity; its part tables hold the components produced
 with it. When a master and its parts are populated together by <code>make()</code>
 (Computed and Imported tables), their insertion is one transaction, so a partial
 composite is never committed; for Manual master-part sets this atomicity is
-maintained by convention (a single transaction). Deletion cascades from master
-to parts in either case. See
-<a href="../../reference/specs/master-part/">Master-Part</a>.</p>
+maintained by convention (a single transaction). Deletion is designed to keep
+the composite whole in either case. Deleting a master row removes all of its
+parts. A delete that would remove part rows and leave their master, whether
+issued on the part table or reaching the part through another of its parents,
+is refused by default, before anything is deleted. With
+<code>part_integrity="cascade"</code> the delete extends to the master and all of its
+parts.</p>
+<div class="admonition version-changed">
+<p class="admonition-title">Changed in 2.3.7</p>
+<p>Through 2.3.6, the default check compared tables rather than rows, and ran
+after the deletes: a cascade that also deleted other rows of the master
+table could remove part rows and leave their master.</p>
+</div>
+<p>See <a href="../../reference/specs/master-part/">Master-Part</a> and the
+<a href="../../reference/specs/cascade/#part_integrity-modes"><code>part_integrity</code> modes</a>.</p>
 <h3 id="6-consistency">6. Consistency<a class="headerlink" href="#6-consistency" title="Permanent link">&para;</a></h3>
 <p><strong>Concurrent operations never leave the database in an invalid intermediate
 state.</strong> With many users and long-running computations writing at once, a
@@ -6722,17 +6771,21 @@ inputs it was derived from.</p>
 <p>The same foreign-key graph that enforces referential integrity is a
 <strong>directed acyclic graph</strong> (DAG) that prescribes execution order. Because it
 is acyclic, there is always a valid sequence in which entities can be
-created. <code>populate()</code> walks this graph, computing each entity only after its
-upstream dependencies exist, and cascade deletes remove downstream results
-when their inputs become invalid. The dependency graph and the pipeline are
-the same object, which is why results stay traceable to their declared inputs
-and remain reproducible. See
+created. Each table's <code>populate()</code> computes only the keys whose upstream rows
+exist, so populating the tables in dependency order completes the workflow,
+apart from keys whose <code>make()</code> fails. With job reservation, a failed key is
+held in an error state until it is cleared. Cascade deletes remove downstream
+results when their inputs are deleted.
+The dependency graph and the pipeline are the same object, which is why
+results stay traceable to their declared inputs and remain reproducible. See
 <a href="../relational-workflow-model/">The Relational Workflow Model</a>.</p>
 <h2 id="why-declared-constraints-matter">Why declared constraints matter<a class="headerlink" href="#why-declared-constraints-matter" title="Permanent link">&para;</a></h2>
-<p>The seven types share one property that application-level checks cannot
-match: they are enforced by the database for every client, always.</p>
+<p>Declared constraints (attribute types, required attributes, primary keys, and
+foreign keys) share one property that application-level checks cannot match:
+the database engine enforces them for every client, on every write.</p>
 <ul>
-<li><strong>Unbypassable</strong> — no program can write invalid data, however it connects.</li>
+<li><strong>Enforced by the engine</strong> — a write that violates a declared constraint is
+  rejected, whichever program issues it.</li>
 <li><strong>Automatic</strong> — the engine checks every write; no developer has to remember
   to call a validator.</li>
 <li><strong>Concurrent-safe</strong> — the guarantees hold under simultaneous access by many
@@ -6740,6 +6793,14 @@ match: they are enforced by the database for every client, always.</p>
 <li><strong>Self-describing</strong> — the schema states the rules explicitly, so the
   constraints double as documentation that both people and agents can read.</li>
 </ul>
+<p>The seven types of integrity are built on these constraints, and some need
+more than the engine provides. Entity integrity needs an identification
+process outside the database. Compositional integrity needs a master and its
+parts to be inserted in one transaction, which <code>populate()</code> does for Computed
+and Imported tables and which is a convention for Manual tables. Codec
+validation and cascading deletes run in the DataJoint library, so they cover
+the writes made through it. Reproducible results need every <code>make()</code> to follow
+the <code>make()</code> contract of the <a href="../computation-model/">computation model</a>.</p>
 <p>A schema that declares its integrity rules is an executable specification of
 what valid data looks like: invalid states are refused at the point of entry
 rather than discovered later in analysis.</p>

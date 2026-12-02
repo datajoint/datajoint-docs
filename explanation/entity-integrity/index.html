@@ -951,10 +951,21 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#partial-entity-integrity" class="md-nav__link">
+  <a href="#inherited-identity" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Partial entity integrity
+        Inherited identity
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#entity-integrity-holds-for-the-entity-type-a-table-represents" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Entity integrity holds for the entity type a table represents
       
     </span>
   </a>
@@ -1194,14 +1205,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../fan-out-ingestion/" class="md-nav__link">
+      <a href="../writing-to-entry-tables/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Fan-Out Ingestion
+    Writing to Entry Tables from make()
   
 
     
@@ -3278,6 +3289,8 @@
       
         
       
+        
+      
     
     
     
@@ -3363,6 +3376,34 @@
     
   
     Record Data Origin
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how-to/write-entry-rows-from-make/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write Entry Rows from make()
   
 
     
@@ -6818,10 +6859,21 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#partial-entity-integrity" class="md-nav__link">
+  <a href="#inherited-identity" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Partial entity integrity
+        Inherited identity
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#entity-integrity-holds-for-the-entity-type-a-table-represents" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Entity integrity holds for the entity type a table represents
       
     </span>
   </a>
@@ -6961,8 +7013,14 @@ between real-world entities and their representations in the database:</p>
 <li>Each real-world entity corresponds to <strong>exactly one</strong> database record.</li>
 <li>Each database record corresponds to <strong>exactly one</strong> real-world entity.</li>
 </ul>
-<p>The correspondence is <em>bidirectional</em>. A primary-key constraint alone is not
-sufficient; uniqueness inside the database is only half the requirement.</p>
+<p>The correspondence is <em>bidirectional</em>, and it relates the database to the
+world, so no database can enforce it alone. The primary key gives uniqueness
+inside the database: no two records share a key, and no key value is null. The
+correspondence also needs an <strong>identification process</strong>, the procedure by
+which each entity receives its key. An autopopulated master, and any table
+whose key is inherited whole from one parent, takes that process from the
+tables upstream; the members held in the part tables of an autopopulated
+master are identified by the keys <code>make()</code> assigns (see <a href="#inherited-identity">Inherited identity</a>).</p>
 <h2 id="two-required-components">Two required components<a class="headerlink" href="#two-required-components" title="Permanent link">&para;</a></h2>
 <p>Entity integrity requires both an external mechanism and an internal one.
 Neither suffices on its own.</p>
@@ -6978,7 +7036,7 @@ Neither suffices on its own.</p>
 <tr>
 <td><strong>Real-world identification process</strong></td>
 <td>Outside the database</td>
-<td>Establishes and maintains a reliable, unique association between each real-world entity and its identifier (ear tag, student ID, VIN, ISBN, SSN).</td>
+<td>Assigns each real-world entity its identifier (ear tag, student ID, VIN, ISBN, SSN), stably and injectively.</td>
 </tr>
 <tr>
 <td><strong>Database uniqueness constraint</strong></td>
@@ -6987,6 +7045,16 @@ Neither suffices on its own.</p>
 </tr>
 </tbody>
 </table>
+<p>The identification process must be stable and injective:</p>
+<ul>
+<li><strong>Stable</strong> — the same entity receives the same key every time it is
+  presented. A process that is not stable gives one entity two records, and the
+  primary key cannot detect the duplicate, because the two keys differ.</li>
+<li><strong>Injective</strong> — two different entities never receive the same key. A process
+  that is not injective presents a second entity under a key already in the
+  table, and the insert is rejected, so that entity goes unrecorded or is taken
+  for the first.</li>
+</ul>
 <p>The database can enforce uniqueness but cannot create it. The real-world
 identification process is what links a physical entity to its identifier in
 the first place; the database mirrors and protects that association.</p>
@@ -6994,11 +7062,11 @@ the first place; the database mirrors and protects that association.</p>
 <p>When designing the primary key for a table, answer all three:</p>
 <ol>
 <li><strong>How do I prevent duplicate records?</strong> — The same entity must not appear
-   twice. The primary-key constraint handles this once the entity has been
-   identified.</li>
+   twice. A stable identification process gives the entity the same key each
+   time, and the primary-key constraint then rejects the second insert.</li>
 <li><strong>How do I prevent record sharing?</strong> — Two different entities must not
-   share the same record. This is what the real-world identification process
-   prevents; the database alone cannot.</li>
+   share the same record. An injective identification process prevents this;
+   the database alone cannot.</li>
 <li><strong>How do I match an entity to its record?</strong> — When an entity arrives, how
    do I find the record that represents it? This depends on the
    identification mechanism — ear tag, barcode, government ID, token issued
@@ -7037,11 +7105,12 @@ the first place; the database mirrors and protects that association.</p>
 <span class="s2">    strain : varchar(50)</span>
 <span class="s2">    """</span>
 </code></pre></div>
-<p>The database enforces the first question through the primary-key constraint.
-The second and third questions require a <strong>physical identification system</strong>
-— ear tags, microchips, barcodes, RFID — that links physical entities to
-their identifiers. Without that, the database is enforcing uniqueness of an
-identifier with no reliable connection to anything real.</p>
+<p>The primary key rejects a second record under the same ear tag. Preventing
+duplicates (one mouse under two tags) and sharing (two mice under one tag) both
+rest on a <strong>physical identification system</strong> — ear tags, microchips, barcodes,
+RFID — that links physical entities to their identifiers. Without that, the
+database is enforcing uniqueness of an identifier with no reliable connection
+to anything real.</p>
 <h2 id="primary-key-requirements">Primary-key requirements<a class="headerlink" href="#primary-key-requirements" title="Permanent link">&para;</a></h2>
 <p>Every DataJoint table must have a primary key. Primary-key attributes:</p>
 <ul>
@@ -7054,8 +7123,8 @@ identifier with no reliable connection to anything real.</p>
 choosing a key that truly identifies each entity, and shaping entity types so
 each has a good natural key. The mechanics of choosing and declaring those keys
 are covered in the <a href="../../how-to/design-primary-keys/">Design Primary Keys</a>
-how-to; this page explains <em>why</em> the primary key is what carries entity
-integrity.</p>
+how-to; this page explains what the primary key contributes to entity
+integrity and what the identification process must supply.</p>
 <h3 id="explicit-keys-no-auto-increment">Explicit keys, no auto-increment<a class="headerlink" href="#explicit-keys-no-auto-increment" title="Permanent link">&para;</a></h3>
 <p>DataJoint requires every primary-key value to be provided explicitly at
 insertion. There is no <code>AUTO_INCREMENT</code>. This is a deliberate choice that
@@ -7109,10 +7178,12 @@ do not see or reference it. Surrogate keys are appropriate for:</p>
 <li>Privacy-sensitive contexts where natural identifiers should not be stored.</li>
 <li>Internal references that never leave the system.</li>
 </ul>
-<p>Surrogate keys do not require an external identification system precisely
-because they are never used to match physical entities to records. The
-database still enforces their uniqueness, but the "real-world process" half
-of entity integrity does not apply.</p>
+<p>No label carries a surrogate key outside the database, so the identification
+process is whatever generates the key. A key generated afresh at each insertion
+is injective but not stable: repeating the insertion creates a second record
+for the same entity, and no key collision reports it. Entity integrity holds
+only when the key is generated once for each entity and reused wherever that
+entity is referenced.</p>
 <div class="highlight"><pre><span></span><code><span class="nd">@schema</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">InternalRecord</span><span class="p">(</span><span class="n">dj</span><span class="o">.</span><span class="n">Manual</span><span class="p">):</span>
     <span class="n">definition</span> <span class="o">=</span> <span class="s2">"""</span>
@@ -7241,9 +7312,9 @@ existing dimension rather than introducing a new one:</p>
 <span class="s2">    weight : float32</span>
 <span class="s2">    """</span>
 </code></pre></div>
-<p><code>SubjectProfile</code> represents a one-to-one extension of <code>Subject</code> — exactly
-one profile per subject. In schema diagrams, such tables have
-<strong>non-underlined names</strong>.</p>
+<p><code>SubjectProfile</code> represents a one-to-one extension of <code>Subject</code> — at most
+one profile per subject. A subject without a profile has not reached that
+step. In schema diagrams, such tables have <strong>non-underlined names</strong>.</p>
 <h3 id="autopopulated-tables-introduce-dimensions-only-through-part-tables">Autopopulated tables introduce dimensions only through part tables<a class="headerlink" href="#autopopulated-tables-introduce-dimensions-only-through-part-tables" title="Permanent link">&para;</a></h3>
 <p>An autopopulated table — <code>Computed</code> or <code>Imported</code> — runs its <code>make()</code> once per
 key in its <a href="../../reference/specs/autopopulate/"><code>key_source</code></a>, so the master's
@@ -7327,19 +7398,31 @@ different dimensions cannot be accidentally joined.</p>
 </tr>
 </tbody>
 </table>
-<h2 id="partial-entity-integrity">Partial entity integrity<a class="headerlink" href="#partial-entity-integrity" title="Permanent link">&para;</a></h2>
-<p>Some applications need only one direction of the 1:1 mapping:</p>
-<ul>
-<li><strong>Record → entity (uniqueness only).</strong> Each record corresponds to at most
-  one entity, but an entity may have multiple records.</li>
-<li><strong>Entity → record (completeness only).</strong> Each entity has a record, but
-  records may be shared.</li>
-</ul>
-<p>A social platform might ensure each account ties to at most one person
-(record→entity) without preventing one person from creating multiple
-accounts (entity→record not enforced). Design the primary key to match the
-actual requirement — full bidirectional integrity is sometimes more than
-the application needs.</p>
+<h2 id="inherited-identity">Inherited identity<a class="headerlink" href="#inherited-identity" title="Permanent link">&para;</a></h2>
+<p>A table whose primary key is inherited whole from one parent identifies no new
+entities: it records further facts about entities identified upstream. Its
+rows are entered under the parent's keys, so its identification process is the
+parent's. If entity integrity holds for the parent, it holds for the table,
+with no identification process of its own. <code>SubjectProfile</code> above has entity
+integrity whenever <code>Subject</code> does.</p>
+<p>An autopopulated master inherits its identity from its primary parents. The
+primary key of a <code>Computed</code> or <code>Imported</code> master combines their keys, so
+each row corresponds to one combination of parent entities. Its part tables
+add the key attributes that <code>make()</code> assigns to the members of the set it
+produces, and <code>make()</code> inserts each member once, in the transaction that
+inserts its master. Entity integrity therefore carries over from the <code>Manual</code>
+and <code>Lookup</code> tables, where entities enter the pipeline, to every autopopulated
+table downstream, provided each <code>make()</code> assigns distinct keys to the distinct
+members it produces.</p>
+<h2 id="entity-integrity-holds-for-the-entity-type-a-table-represents">Entity integrity holds for the entity type a table represents<a class="headerlink" href="#entity-integrity-holds-for-the-entity-type-a-table-represents" title="Permanent link">&para;</a></h2>
+<p>The design starts by deciding which entity type each table represents. A
+social platform's <code>Account</code> table represents accounts: each account has
+exactly one record, and each record is exactly one account. One person may
+open several accounts, and the table still has entity integrity, because it
+identifies accounts. A person is a different entity type, which this table
+does not identify. If the platform must also hold each person to one account,
+that is a second requirement with its own identification process for people,
+such as a verified government ID.</p>
 <h2 id="when-no-natural-key-exists">When no natural key exists<a class="headerlink" href="#when-no-natural-key-exists" title="Permanent link">&para;</a></h2>
 <p>When no external identifier exists and no real-world mechanism maintains
 the entity-to-record association, full entity integrity is still possible
@@ -7379,7 +7462,9 @@ enforces the entity-to-token binding.</p>
 <p>Entity integrity for real-world entities <strong>always requires some external
 identification process</strong> alongside the database constraints — whether it is
 ear tags on mice, ID cards for students, barcodes on samples, or a
-token-issuance protocol for anonymous respondents.</p>
+token-issuance protocol for anonymous respondents. Tables with
+<a href="#inherited-identity">inherited identity</a> take that process from the tables
+upstream.</p>
 <h2 id="best-practices">Best practices<a class="headerlink" href="#best-practices" title="Permanent link">&para;</a></h2>
 <ol>
 <li><strong>Answer the three questions</strong> before designing any table.</li>
@@ -7387,8 +7472,8 @@ token-issuance protocol for anonymous respondents.</p>
 <li><strong>Keep keys minimal</strong> — include only what is necessary for uniqueness.</li>
 <li><strong>Document key semantics</strong> — explain what the key represents in the
    real world.</li>
-<li><strong>Match the application's actual integrity requirement</strong> — full,
-   partial, or token-based.</li>
+<li><strong>Decide which entity type each table represents</strong>, and design the
+   identification process for that type.</li>
 </ol>
 <h2 id="common-mistakes">Common mistakes<a class="headerlink" href="#common-mistakes" title="Permanent link">&para;</a></h2>
 <h3 id="too-few-key-attributes">Too few key attributes<a class="headerlink" href="#too-few-key-attributes" title="Permanent link">&para;</a></h3>
@@ -7431,14 +7516,16 @@ descriptive below the <code>---</code>.</p>
 <h2 id="summary">Summary<a class="headerlink" href="#summary" title="Permanent link">&para;</a></h2>
 <p>Entity integrity is the bidirectional one-to-one correspondence between
 real-world entities and their database records. It rests on <strong>two required
-components</strong>: a real-world identification process that creates the
-association, and a database uniqueness constraint that enforces it. Neither
-component alone is enough.</p>
+components</strong>: a real-world identification process that assigns each entity its
+key, stably and injectively, and a database uniqueness constraint that keeps
+key values unique. Neither component alone is enough.</p>
 <p>The three questions — <em>how do I prevent duplicates, prevent record sharing,
 and match entities to records?</em> — operationalize this definition. The
 primary key, declared above the <code>---</code> separator and supplied explicitly at
 insertion, is the database's half of the answer. The real-world process is
-yours to design.</p>
+yours to design. A table whose key is inherited whole from one parent, and
+every autopopulated master, inherits its identity from the tables upstream;
+the part tables of an autopopulated master add the keys <code>make()</code> assigns to the members it produces.</p>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../../how-to/design-primary-keys/">Design Primary Keys</a> — how to choose and

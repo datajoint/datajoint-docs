@@ -811,14 +811,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../../explanation/fan-out-ingestion/" class="md-nav__link">
+      <a href="../../../explanation/writing-to-entry-tables/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Fan-Out Ingestion
+    Writing to Entry Tables from make()
   
 
     
@@ -2895,6 +2895,8 @@
       
         
       
+        
+      
     
     
     
@@ -2980,6 +2982,34 @@
     
   
     Record Data Origin
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../how-to/write-entry-rows-from-make/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write Entry Rows from make()
   
 
     
@@ -6827,7 +6857,7 @@
 <p>DataJoint's <code>make(self, key)</code> convention has always been:</p>
 <div class="highlight"><pre><span></span><code>Read from self's declared upstream dependencies; write to self (and its Parts).
 </code></pre></div>
-<p>This is the <strong>read/write boundary</strong>: data flows in from declared ancestors and out to the target table and its Parts. Anything that crosses this boundary in another direction undermines reproducibility — a <code>fetch</code> from an undeclared table makes that dependency invisible to the FK graph; an <code>insert</code> into another table sneaks rows past it. (The full rule set is the <a href="../autopopulate/#43-the-make-reproducibility-contract">make() reproducibility contract</a>.)</p>
+<p>This is the <strong>read/write boundary</strong>: data flows in from declared ancestors and out to the target table and its Parts. Anything that crosses this boundary in another direction undermines reproducibility — a <code>fetch</code> from an undeclared table makes that dependency invisible to the FK graph; an <code>insert</code> into another table sneaks rows past it, unless it adds new rows to an entry table and records their origin (see <a href="../../../explanation/writing-to-entry-tables/">Writing to Entry Tables from make()</a>). (The full rule set is the <a href="../autopopulate/#43-the-make-reproducibility-contract">make() reproducibility contract</a>.)</p>
 <p><code>self.upstream</code> makes the read side of this boundary the path of least resistance:</p>
 <ul>
 <li><strong><code>self.upstream</code></strong> is the recommended read channel. Reading through it keeps every dependency visible to the FK graph and pre-restricted to the current <code>key</code>.</li>

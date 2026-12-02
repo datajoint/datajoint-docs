@@ -819,10 +819,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#4-update-restriction-on-key-values" class="md-nav__link">
+  <a href="#4-rows-change-by-deletion-and-reinsertion" class="md-nav__link">
     <span class="md-ellipsis">
       
-        4. Update restriction on key values
+        4. Rows change by deletion and reinsertion
       
     </span>
   </a>
@@ -978,14 +978,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../fan-out-ingestion/" class="md-nav__link">
+      <a href="../writing-to-entry-tables/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Fan-Out Ingestion
+    Writing to Entry Tables from make()
   
 
     
@@ -3062,6 +3062,8 @@
       
         
       
+        
+      
     
     
     
@@ -3147,6 +3149,34 @@
     
   
     Record Data Origin
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how-to/write-entry-rows-from-make/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write Entry Rows from make()
   
 
     
@@ -6442,10 +6472,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#4-update-restriction-on-key-values" class="md-nav__link">
+  <a href="#4-rows-change-by-deletion-and-reinsertion" class="md-nav__link">
     <span class="md-ellipsis">
       
-        4. Update restriction on key values
+        4. Rows change by deletion and reinsertion
       
     </span>
   </a>
@@ -6591,18 +6621,45 @@ references a parent that does not exist.</p>
 <h3 id="3-delete-restriction-on-the-parent">3. Delete restriction on the parent<a class="headerlink" href="#3-delete-restriction-on-the-parent" title="Permanent link">&para;</a></h3>
 <p>The mirror of the insert rule: a parent cannot leave dependent children
 stranded. Standard SQL rejects a delete that would orphan children. DataJoint
-instead <strong>cascades</strong> the delete — removing a parent removes every child that
-depends on it, and every child of those children, down the whole hierarchy. It
-warns you first, because the reach can be large. The restriction falls on the
-<strong>parent</strong>: you may always delete a child, but deleting a parent takes its
-descendants with it.</p>
-<h3 id="4-update-restriction-on-key-values">4. Update restriction on key values<a class="headerlink" href="#4-update-restriction-on-key-values" title="Permanent link">&para;</a></h3>
-<p>Key values are not edited in place. DataJoint does not support updating a
-primary-key or foreign-key value, because doing so would silently invalidate
-every relationship built on it. The intended pattern is to delete the affected
-records and reinsert them. In a pipeline this preserves a clean rule: if an
-input changes, the results derived from it are removed and recomputed, never
+instead <strong>cascades</strong> the delete. Deleting a row removes everything downstream
+of it: every row that references it, and every row that references those,
+through secondary foreign keys as through primary ones, together with the
+master and all parts of any master-part entity so reached, subject to the
+<code>part_integrity</code> mode in the next paragraph. By default, <code>delete()</code>
+shows what the cascade will remove and asks for confirmation, because the
+reach can be large.</p>
+<p>Deletion is designed to remove a master and its parts as one entity. Deleting
+a master row removes all of its part rows. A delete that would remove part
+rows and leave their master, whether issued on the part table or reaching the part through
+another of its parents, is refused under the default
+<code>part_integrity="enforce"</code>. With <code>part_integrity="cascade"</code>, the delete
+extends to the master, to all of its parts, and to everything downstream of
+them. The check compares rows and refuses before anything is deleted; the
+<a href="../../reference/specs/cascade/#part_integrity-modes">cascade specification</a>
+describes the three modes.</p>
+<div class="admonition version-changed">
+<p class="admonition-title">Changed in 2.3.7</p>
+<p>Through 2.3.6, the default check compared tables rather than rows, and ran
+after the deletes: a cascade that also deleted other rows of the master
+table could remove part rows and leave their master.</p>
+</div>
+<p>The restriction falls on the <strong>parent</strong>: deleting a parent takes everything
+downstream with it. A child can be deleted without its parent, subject to
+<code>part_integrity</code> when the child is a part or the cascade from it reaches one.</p>
+<h3 id="4-rows-change-by-deletion-and-reinsertion">4. Rows change by deletion and reinsertion<a class="headerlink" href="#4-rows-change-by-deletion-and-reinsertion" title="Permanent link">&para;</a></h3>
+<p>A child row is created in view of its parent row as a whole: a computation
+reads the parent's attributes, not only its key. Editing a parent row in place
+leaves every foreign key satisfied while the rows that depend on it reflect
+values that no longer exist. DataJoint therefore manipulates whole rows. To
+change an input, delete the affected rows, let the cascade remove what depends
+on them, and reinsert. In a pipeline this preserves a clean rule: if an input
+changes, the results computed from it are removed and recomputed, never
 quietly rewritten.</p>
+<p><code>update1()</code> is a repair for entry errors. It never changes a primary-key
+value. It can change any secondary attribute, a secondary foreign key
+included, and it does not look for rows that depend on the one it changes.
+Reserve it for a row that nothing depends on, directly or as a part of a master
+that something depends on.</p>
 <h3 id="5-indexing-the-foreign-key-columns">5. Indexing the foreign-key columns<a class="headerlink" href="#5-indexing-the-foreign-key-columns" title="Permanent link">&para;</a></h3>
 <p>The child's foreign-key columns are always indexed, on both backends — you never
 declare it. Such an index accelerates the delete check (finding a parent's
@@ -6624,11 +6681,12 @@ exists.</p>
 before the child can reference it" is not only an integrity rule; it is an
 execution order. The set of foreign keys across a schema therefore defines a
 <a href="../relational-workflow-model/">directed acyclic graph</a> — the pipeline DAG,
-which is also the schema diagram. Nothing external schedules the work; the
-foreign-key graph itself dictates what may run, what must run first, and what
-already exists. Cascade delete acquires the same double meaning: removing an
-invalidated input automatically removes every downstream result computed from
-it, keeping the pipeline consistent without any audit step. This unification of
+which is also the schema diagram. The foreign-key graph determines what may
+run, what must run first, and what is pending; a person or a scheduler still
+calls <code>populate()</code> on each table. Cascade delete acquires the same double
+meaning: removing an invalidated input automatically removes every downstream
+result computed from it, so the pipeline stays consistent without an audit
+step. This unification of
 constraint and execution order is what makes lineage and reproducibility
 <a href="../relational-workflow-model/">structural properties of the schema</a> rather than
 something reconstructed after the fact.</p>

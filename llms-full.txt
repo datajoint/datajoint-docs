@@ -1,6 +1,6 @@
 # DataJoint Documentation (Full)
 
-Generated: 2026-12-02 19:54:33 UTC
+Generated: 2026-12-02 20:51:36 UTC
 Commit: unknown
 Branch: unknown
 
@@ -79,10 +79,12 @@ hidden `_prov` attribute on every Manual table, written by the framework from
 deployment configuration and from the executing context rather than by the
 author — see
 [Extrinsic Provenance at Entry Tables](../reference/specs/boundary-provenance.md).
-A single ingestion step may populate several such tables that carry no
-foreign-key dependency on the loader (the
-[fan-out ingestion pattern](fan-out-ingestion.md)); rows written from inside that
-loader record it, which is the link the absent foreign key would have carried.
+A `make()` may also add rows to such tables that carry no foreign-key dependency
+on it: one ingestion step populating several tables, or an iterative computation
+registering its next step (see
+[Writing to Entry Tables from make()](writing-to-entry-tables.md)). Rows written
+from inside a `make()` record the job that wrote them, which is the link the
+absent foreign key would have carried.
 
 At the boundary, the two integrate **in both directions** — when explicitly
 configured:
@@ -107,7 +109,7 @@ industry provenance standards is ensured by the DataJoint Platform.
 - [Relational Workflow Model](relational-workflow-model.md) — the conceptual basis for treating the schema as the pipeline specification
 - [Entity Integrity](entity-integrity.md) — the referential-integrity guarantees that make lineage structural
 - [Computation Model](computation-model.md) — the `make()` contract and `populate()`
-- [Fan-Out Ingestion](fan-out-ingestion.md) — how one source populates several entry-point tables, and where origin is recorded
+- [Writing to Entry Tables from make()](writing-to-entry-tables.md) — when a `make()` adds rows to entry tables, and where their origin is recorded
 - [Comparison to Workflow Languages](comparison-to-workflow-languages.md) — the companion comparison for pipeline and orchestration tools
 
 
@@ -298,7 +300,7 @@ result reproducible and `populate()` safely parallel:
 1. **Populate-only** — rows are produced only by `make()` through `populate()`, never inserted directly.
 2. **One entity per call, in isolation** — a `make(key)` computes exactly the entity named by `key` (plus its Part rows) and shares no state across calls.
 3. **Read only the upstream cone** — fetch only declared ancestors, restricted to the current `key` (exposed as `self.upstream`).
-4. **Write only to `self` and its Parts** — atomically, as one unit; any fan-out write elsewhere must record the source identity.
+4. **Write the result to `self` and its Parts** — atomically, as one unit; a `make()` may also add new rows to entry tables when a foreign key would be wrong or impossible, with their origin recorded (see [Writing to Entry Tables from make()](writing-to-entry-tables.md)).
 5. **No other result-affecting input** — anything that changes *what* is computed must enter through a declared upstream table.
 
 The full contract — with rationale and the enforcement model — is specified in the
@@ -316,7 +318,9 @@ These guarantees hold because a well-behaved `make()` observes a small set of
 rules — the **make() reproducibility contract** listed above.
 The organizing idea is a single **read/write boundary**: a `make(key)` reads only
 from its declared upstream dependencies, restricted to the current `key`, and
-writes only to `self` and its Part tables. Because each call sees a fixed,
+writes its result to `self` and its Part tables (it may also add new rows to entry
+tables whose origin is recorded; see
+[Writing to Entry Tables from make()](writing-to-entry-tables.md)). Because each call sees a fixed,
 key-restricted slice of the pipeline and shares no state with other calls, every
 computed row is *self-contained* — produced by one `make()` over a specific set
 of declared inputs — which is exactly what makes results reproducible and
@@ -572,7 +576,7 @@ matters when a computation doesn't fit the clean split:
   and never re-verified, it *may* use stochastic functions (random initialization,
   sampling) — unlike `make_fetch`, it need not be bitwise reproducible.
 - **`make_insert(key, *computed)` inserts the result** into `self` and its
-  Part tables. It *always* runs inside the transaction, so it may additionally
+  Part tables, and any new rows the `make()` adds to entry tables. It *always* runs inside the transaction, so it may additionally
   fetch data or compute there — those reads and the write are covered by the same
   transaction, so this does not break the model.
 
@@ -580,8 +584,8 @@ So the two requirements the contract places on the split are **(a) `make_fetch`
 must not insert** and **(b) `make_compute` must neither fetch nor insert**
 (because it runs outside the transaction) — again, observed by the author and
 checked by validation, not by the runtime. The make() reproducibility contract
-still holds overall — reads come from the upstream cone and writes go only to
-`self` and its Parts. And
+still holds overall — reads come from the upstream cone and writes go to `self`
+and its Parts, plus any new entry rows whose origin is recorded. And
 because `make_fetch` performs no writes and `make_compute` touches no database,
 both can be called and tested **directly and safely** (see
 [Best Practices](#best-practices)).
@@ -718,7 +722,7 @@ MyTable.populate(key, max_calls=1)
 
 - [Relational workflow model](relational-workflow-model.md) — how computation fits DataJoint's data model.
 - [Data pipelines](data-pipelines.md) — the pipeline abstraction that auto-populated tables extend.
-- [Fan-out ingestion](fan-out-ingestion.md) — one ingestion step populating several entry-point tables, and where origin is recorded.
+- [Writing to Entry Tables from make()](writing-to-entry-tables.md) — when a `make()` adds rows to entry tables (fan-out ingestion, iterative computations), and where their origin is recorded.
 - [Comparison to provenance systems](comparison-to-provenance-systems.md) — how DataJoint's structural lineage relates to dedicated provenance tooling.
 
 
@@ -1085,12 +1089,12 @@ session that actually happened, a measurement is a number in a known range.
 Data integrity is the discipline of turning those real-world rules into
 **database constraints** that the engine enforces automatically.
 
-The distinguishing property of a constraint is that it *cannot be bypassed*.
-Validation written in application code protects only the one program that
-runs it; a second script or a collaborator's notebook can write straight
-past it. A constraint declared in the schema is enforced for every client,
-on every write, with no cooperation required — the rule lives with the data,
-not with any one program that touches it.
+The distinguishing property of a constraint is that *the database engine
+enforces it on every write*. Validation written in application code protects
+only the one program that runs it; a second script or a collaborator's
+notebook can write straight past it. A constraint declared in the schema is
+enforced for every client, on every write, with no cooperation required — the
+rule lives with the data, not with any one program that touches it.
 
 DataJoint organizes these guarantees into seven types of integrity. The
 first four are classical relational guarantees; the last three extend them
@@ -1199,9 +1203,12 @@ The **primary key** — the attributes declared above the `---` separator —
 enforces the database half of this guarantee by rejecting duplicate keys.
 DataJoint requires every table to have a primary key and requires key values
 to be supplied explicitly (there is no auto-increment), so a client must
-commit to *which* entity it is inserting. The other half — reliably binding a
-physical entity to its identifier — is a real-world process such as an ear
-tag or barcode, which the database mirrors but cannot create. See
+commit to *which* entity it is inserting. The other half is the
+identification process that assigns each entity its key, such as an ear tag or
+a barcode. It must be stable (the same entity always receives the same key)
+and injective (two entities never receive the same key), and the database
+mirrors it but cannot create it. A table whose key is inherited whole from a
+parent takes its identity from that parent. See
 [Entity Integrity](entity-integrity.md) for the full treatment.
 
 ### 4. Referential integrity
@@ -1213,8 +1220,12 @@ pointers to records that were never created or have since been removed.
 DataJoint declares references with the foreign-key arrow `->`, which inherits
 the referenced table's primary key into the dependent table and enforces that
 the referenced row exists before a dependent row can be inserted. Removal is
-symmetric: deleting an entity **cascades** to everything that depends on it,
-so the database never enters a state with orphaned references. This is a
+symmetric: deleting a row **cascades** to everything downstream of it, which
+is every row that references it, directly or through other rows, together with
+the master and all parts of any master-part entity so reached, subject to the
+`part_integrity` mode described under
+[compositional integrity](#5-compositional-integrity). The database therefore
+never enters a state with orphaned references. This is a
 row-level guarantee: objects held in integrated object storage are *not* removed
 synchronously with their rows (hash-addressed storage is deduplicated, and
 immediate deletion is unsafe under concurrency) — they are reclaimed
@@ -1233,9 +1244,21 @@ represents the composite entity; its part tables hold the components produced
 with it. When a master and its parts are populated together by `make()`
 (Computed and Imported tables), their insertion is one transaction, so a partial
 composite is never committed; for Manual master-part sets this atomicity is
-maintained by convention (a single transaction). Deletion cascades from master
-to parts in either case. See
-[Master-Part](../reference/specs/master-part.md).
+maintained by convention (a single transaction). Deletion is designed to keep
+the composite whole in either case. Deleting a master row removes all of its
+parts. A delete that would remove part rows and leave their master, whether
+issued on the part table or reaching the part through another of its parents,
+is refused by default, before anything is deleted. With
+`part_integrity="cascade"` the delete extends to the master and all of its
+parts.
+
+!!! version-changed "Changed in 2.3.7"
+    Through 2.3.6, the default check compared tables rather than rows, and ran
+    after the deletes: a cascade that also deleted other rows of the master
+    table could remove part rows and leave their master.
+
+See [Master-Part](../reference/specs/master-part.md) and the
+[`part_integrity` modes](../reference/specs/cascade.md#part_integrity-modes).
 
 ### 6. Consistency
 
@@ -1261,25 +1284,38 @@ inputs it was derived from.
 The same foreign-key graph that enforces referential integrity is a
 **directed acyclic graph** (DAG) that prescribes execution order. Because it
 is acyclic, there is always a valid sequence in which entities can be
-created. `populate()` walks this graph, computing each entity only after its
-upstream dependencies exist, and cascade deletes remove downstream results
-when their inputs become invalid. The dependency graph and the pipeline are
-the same object, which is why results stay traceable to their declared inputs
-and remain reproducible. See
+created. Each table's `populate()` computes only the keys whose upstream rows
+exist, so populating the tables in dependency order completes the workflow,
+apart from keys whose `make()` fails. With job reservation, a failed key is
+held in an error state until it is cleared. Cascade deletes remove downstream
+results when their inputs are deleted.
+The dependency graph and the pipeline are the same object, which is why
+results stay traceable to their declared inputs and remain reproducible. See
 [The Relational Workflow Model](relational-workflow-model.md).
 
 ## Why declared constraints matter
 
-The seven types share one property that application-level checks cannot
-match: they are enforced by the database for every client, always.
+Declared constraints (attribute types, required attributes, primary keys, and
+foreign keys) share one property that application-level checks cannot match:
+the database engine enforces them for every client, on every write.
 
-- **Unbypassable** — no program can write invalid data, however it connects.
+- **Enforced by the engine** — a write that violates a declared constraint is
+  rejected, whichever program issues it.
 - **Automatic** — the engine checks every write; no developer has to remember
   to call a validator.
 - **Concurrent-safe** — the guarantees hold under simultaneous access by many
   users and processes.
 - **Self-describing** — the schema states the rules explicitly, so the
   constraints double as documentation that both people and agents can read.
+
+The seven types of integrity are built on these constraints, and some need
+more than the engine provides. Entity integrity needs an identification
+process outside the database. Compositional integrity needs a master and its
+parts to be inserted in one transaction, which `populate()` does for Computed
+and Imported tables and which is a convention for Manual tables. Codec
+validation and cascading deletes run in the DataJoint library, so they cover
+the writes made through it. Reproducible results need every `make()` to follow
+the `make()` contract of the [computation model](computation-model.md).
 
 A schema that declares its integrity rules is an executable specification of
 what valid data looks like: invalid states are refused at the point of entry
@@ -1504,8 +1540,14 @@ between real-world entities and their representations in the database:
 - Each real-world entity corresponds to **exactly one** database record.
 - Each database record corresponds to **exactly one** real-world entity.
 
-The correspondence is *bidirectional*. A primary-key constraint alone is not
-sufficient; uniqueness inside the database is only half the requirement.
+The correspondence is *bidirectional*, and it relates the database to the
+world, so no database can enforce it alone. The primary key gives uniqueness
+inside the database: no two records share a key, and no key value is null. The
+correspondence also needs an **identification process**, the procedure by
+which each entity receives its key. An autopopulated master, and any table
+whose key is inherited whole from one parent, takes that process from the
+tables upstream; the members held in the part tables of an autopopulated
+master are identified by the keys `make()` assigns (see [Inherited identity](#inherited-identity)).
 
 ## Two required components
 
@@ -1514,8 +1556,18 @@ Neither suffices on its own.
 
 | Component | Where it lives | What it does |
 |---|---|---|
-| **Real-world identification process** | Outside the database | Establishes and maintains a reliable, unique association between each real-world entity and its identifier (ear tag, student ID, VIN, ISBN, SSN). |
+| **Real-world identification process** | Outside the database | Assigns each real-world entity its identifier (ear tag, student ID, VIN, ISBN, SSN), stably and injectively. |
 | **Database uniqueness constraint** | Inside the database | Enforces — via the primary key — that no two records share the same identifier. |
+
+The identification process must be stable and injective:
+
+- **Stable** — the same entity receives the same key every time it is
+  presented. A process that is not stable gives one entity two records, and the
+  primary key cannot detect the duplicate, because the two keys differ.
+- **Injective** — two different entities never receive the same key. A process
+  that is not injective presents a second entity under a key already in the
+  table, and the insert is rejected, so that entity goes unrecorded or is taken
+  for the first.
 
 The database can enforce uniqueness but cannot create it. The real-world
 identification process is what links a physical entity to its identifier in
@@ -1526,11 +1578,11 @@ the first place; the database mirrors and protects that association.
 When designing the primary key for a table, answer all three:
 
 1. **How do I prevent duplicate records?** — The same entity must not appear
-   twice. The primary-key constraint handles this once the entity has been
-   identified.
+   twice. A stable identification process gives the entity the same key each
+   time, and the primary-key constraint then rejects the second insert.
 2. **How do I prevent record sharing?** — Two different entities must not
-   share the same record. This is what the real-world identification process
-   prevents; the database alone cannot.
+   share the same record. An injective identification process prevents this;
+   the database alone cannot.
 3. **How do I match an entity to its record?** — When an entity arrives, how
    do I find the record that represents it? This depends on the
    identification mechanism — ear tag, barcode, government ID, token issued
@@ -1556,11 +1608,12 @@ class Mouse(dj.Manual):
     """
 ```
 
-The database enforces the first question through the primary-key constraint.
-The second and third questions require a **physical identification system**
-— ear tags, microchips, barcodes, RFID — that links physical entities to
-their identifiers. Without that, the database is enforcing uniqueness of an
-identifier with no reliable connection to anything real.
+The primary key rejects a second record under the same ear tag. Preventing
+duplicates (one mouse under two tags) and sharing (two mice under one tag) both
+rest on a **physical identification system** — ear tags, microchips, barcodes,
+RFID — that links physical entities to their identifiers. Without that, the
+database is enforcing uniqueness of an identifier with no reliable connection
+to anything real.
 
 ## Primary-key requirements
 
@@ -1575,8 +1628,8 @@ In practice, entity integrity is largely a matter of **primary-key design** —
 choosing a key that truly identifies each entity, and shaping entity types so
 each has a good natural key. The mechanics of choosing and declaring those keys
 are covered in the [Design Primary Keys](../how-to/design-primary-keys.md)
-how-to; this page explains *why* the primary key is what carries entity
-integrity.
+how-to; this page explains what the primary key contributes to entity
+integrity and what the identification process must supply.
 
 ### Explicit keys, no auto-increment
 
@@ -1640,10 +1693,12 @@ do not see or reference it. Surrogate keys are appropriate for:
 - Privacy-sensitive contexts where natural identifiers should not be stored.
 - Internal references that never leave the system.
 
-Surrogate keys do not require an external identification system precisely
-because they are never used to match physical entities to records. The
-database still enforces their uniqueness, but the "real-world process" half
-of entity integrity does not apply.
+No label carries a surrogate key outside the database, so the identification
+process is whatever generates the key. A key generated afresh at each insertion
+is injective but not stable: repeating the insertion creates a second record
+for the same entity, and no key collision reports it. Entity integrity holds
+only when the key is generated once for each entity and reused wherever that
+entity is referenced.
 
 ```python
 @schema
@@ -1797,9 +1852,9 @@ class SubjectProfile(dj.Manual):
     """
 ```
 
-`SubjectProfile` represents a one-to-one extension of `Subject` — exactly
-one profile per subject. In schema diagrams, such tables have
-**non-underlined names**.
+`SubjectProfile` represents a one-to-one extension of `Subject` — at most
+one profile per subject. A subject without a profile has not reached that
+step. In schema diagrams, such tables have **non-underlined names**.
 
 ### Autopopulated tables introduce dimensions only through part tables
 
@@ -1880,20 +1935,35 @@ See [Semantic Matching](semantic-matching.md) for the full mechanism.
 | **Thick solid line** | One-to-one extension (no new dimension) |
 | Thin solid line | Containment (may introduce a dimension) |
 
-## Partial entity integrity
+## Inherited identity
 
-Some applications need only one direction of the 1:1 mapping:
+A table whose primary key is inherited whole from one parent identifies no new
+entities: it records further facts about entities identified upstream. Its
+rows are entered under the parent's keys, so its identification process is the
+parent's. If entity integrity holds for the parent, it holds for the table,
+with no identification process of its own. `SubjectProfile` above has entity
+integrity whenever `Subject` does.
 
-- **Record → entity (uniqueness only).** Each record corresponds to at most
-  one entity, but an entity may have multiple records.
-- **Entity → record (completeness only).** Each entity has a record, but
-  records may be shared.
+An autopopulated master inherits its identity from its primary parents. The
+primary key of a `Computed` or `Imported` master combines their keys, so
+each row corresponds to one combination of parent entities. Its part tables
+add the key attributes that `make()` assigns to the members of the set it
+produces, and `make()` inserts each member once, in the transaction that
+inserts its master. Entity integrity therefore carries over from the `Manual`
+and `Lookup` tables, where entities enter the pipeline, to every autopopulated
+table downstream, provided each `make()` assigns distinct keys to the distinct
+members it produces.
 
-A social platform might ensure each account ties to at most one person
-(record→entity) without preventing one person from creating multiple
-accounts (entity→record not enforced). Design the primary key to match the
-actual requirement — full bidirectional integrity is sometimes more than
-the application needs.
+## Entity integrity holds for the entity type a table represents
+
+The design starts by deciding which entity type each table represents. A
+social platform's `Account` table represents accounts: each account has
+exactly one record, and each record is exactly one account. One person may
+open several accounts, and the table still has entity integrity, because it
+identifies accounts. A person is a different entity type, which this table
+does not identify. If the platform must also hold each person to one account,
+that is a second requirement with its own identification process for people,
+such as a verified government ID.
 
 ## When no natural key exists
 
@@ -1921,7 +1991,9 @@ enforces the entity-to-token binding.
 Entity integrity for real-world entities **always requires some external
 identification process** alongside the database constraints — whether it is
 ear tags on mice, ID cards for students, barcodes on samples, or a
-token-issuance protocol for anonymous respondents.
+token-issuance protocol for anonymous respondents. Tables with
+[inherited identity](#inherited-identity) take that process from the tables
+upstream.
 
 ## Best practices
 
@@ -1930,8 +2002,8 @@ token-issuance protocol for anonymous respondents.
 3. **Keep keys minimal** — include only what is necessary for uniqueness.
 4. **Document key semantics** — explain what the key represents in the
    real world.
-5. **Match the application's actual integrity requirement** — full,
-   partial, or token-based.
+5. **Decide which entity type each table represents**, and design the
+   identification process for that type.
 
 ## Common mistakes
 
@@ -1987,15 +2059,17 @@ class Patient(dj.Manual):
 
 Entity integrity is the bidirectional one-to-one correspondence between
 real-world entities and their database records. It rests on **two required
-components**: a real-world identification process that creates the
-association, and a database uniqueness constraint that enforces it. Neither
-component alone is enough.
+components**: a real-world identification process that assigns each entity its
+key, stably and injectively, and a database uniqueness constraint that keeps
+key values unique. Neither component alone is enough.
 
 The three questions — *how do I prevent duplicates, prevent record sharing,
 and match entities to records?* — operationalize this definition. The
 primary key, declared above the `---` separator and supplied explicitly at
 insertion, is the database's half of the answer. The real-world process is
-yours to design.
+yours to design. A table whose key is inherited whole from one parent, and
+every autopopulated master, inherits its identity from the tables upstream;
+the part tables of an autopopulated master add the keys `make()` assigns to the members it produces.
 
 ## See also
 
@@ -2012,118 +2086,6 @@ yours to design.
 - [Relational Workflow Model](relational-workflow-model.md) — the
   conceptual frame in which entity integrity is one of several integrity
   guarantees
-
-
----
-## File: explanation/fan-out-ingestion.md
-
-# The Fan-Out Ingestion Pattern
-
-Sometimes a single ingestion step reads one external source and produces rows in
-several tables at once — for example, parsing one acquisition file into
-`Subject`, `Session`, and `Recording` records. This is the **fan-out ingestion**
-pattern. It is a deliberate, sanctioned exception to DataJoint's usual dependency
-structure. This page explains what it steps outside of, and the responsibility it
-carries in return.
-
-## The shape
-
-An ingestion routine — typically an `Imported` table's `make()`, or a manual
-loader — reads one source and inserts into several **entry-point tables**
-(`Manual` or `Imported`) that are *not* foreign-key children of the ingesting
-table:
-
-![The fan-out ingestion pattern. On the left, RecordingFile, a green rounded box for the Manual tier with its name underlined, joined by a thick navy line without an arrowhead to Ingest, a blue ellipse for the Imported tier whose name is not underlined — the edge is thick because Ingest declares only a foreign key to RecordingFile, so that key covers its whole primary key, and the name is plain because it introduces no key attribute of its own. From Ingest, three dashed navy arrows fan out to the right under the label "insert + source_file", each ending at a green rounded Manual box with an underlined name: Subject, Session and Recording. The arrowheads mark these as writes rather than dependencies, since a dependency edge carries none, and a note reads "no foreign key back to Ingest". A legend keys the Imported and Manual tiers, distinguishes a dependency (no arrowhead) from a write that is not a dependency, and notes that an underlined name introduces a primary-key attribute of its own.](../images/fan-out-ingestion.svg)
-
-The figure shows what the dependency graph does not: `dj.Diagram` pointed at this
-schema renders `Subject`, `Session`, and `Recording` as three unconnected nodes,
-because there is no foreign key for it to follow. The dashed arrows are the writes
-that the graph cannot record.
-
-```python
-@schema
-class RecordingFile(dj.Manual):        # the source record
-    definition = """
-    file_id : uuid
-    ---
-    path    : varchar(255)
-    """
-
-@schema
-class Ingest(dj.Imported):
-    definition = """
-    -> RecordingFile
-    """
-    def make(self, key):
-        meta = parse(RecordingFile & key)
-        # fan out into several entry-point tables that have no FK back to Ingest
-        Subject.insert1({**meta.subject, "source_file": key["file_id"]})
-        Session.insert1({**meta.session, "source_file": key["file_id"]})
-        Recording.insert1({**meta.recording, "source_file": key["file_id"]})
-        self.insert1(key)
-```
-
-## It steps outside direct referential integrity — explicitly
-
-Normally every derived row is a foreign-key child of the rows it came from, so
-the [dependency graph itself is the record](comparison-to-provenance-systems.md)
-of what produced what. In fan-out ingestion, the tables the routine populates
-carry **no foreign key back to the ingesting table**. The link from a `Subject`
-row to the file it was parsed from is therefore *not* established in the schema
-graph — direct referential integrity to the source is deliberately not created.
-
-This is done on purpose, and being explicit is what makes it acceptable. Binding
-these entry-point tables by foreign key to a fast-moving ingestion step would
-marry the stable domain model to changeable infrastructure — every change to how
-data is loaded would become a schema migration, and every row would permanently
-carry whichever loader existed when it was created. The pattern avoids that by
-*declining* the FK on purpose, rather than letting an undeclared dependency slip
-in unnoticed.
-
-## The origin is recorded for you, and modelled by you
-
-Because the foreign-key link to the source is absent, the traceability it would
-have provided has to come from somewhere else. Two things supply it, and they do
-different jobs.
-
-**DataJoint records the origin automatically.** Every row written into a `Manual`
-table carries a hidden `_prov` attribute, and a row written from inside an
-ingesting `make()` records the ingesting table and its key — exactly the link the
-missing foreign key would have carried. Nothing in the `make()` body asks for
-this, and nothing can forge it: the attribute is framework-owned and no insert
-can set it. What it records beyond that comes from deployment configuration —
-the external system, the connecting user, the time, the code version. See
-[Extrinsic Provenance at Entry Tables](../reference/specs/boundary-provenance.md).
-
-**You model the link the pipeline itself needs to query.** Hidden attributes are
-deliberately excluded from query composition, so `_prov` cannot be joined or
-restricted on the way an ordinary attribute can. Where downstream code has to
-follow the row back to its source — and in the example above it does — keep the
-`source_file` column. `_prov` is the audit record; the modelled column is the
-domain link.
-
-Beyond recording the origin at the point of entry, the rest — retention, audit
-trails, cross-system exchange — is left to the provenance and governance systems
-a pipeline interoperates with; see
-[Comparison to Provenance Systems](comparison-to-provenance-systems.md).
-
-## When to use it
-
-- **Use fan-out** when one source legitimately populates several independent
-  entity tables, and making those tables foreign-key children of the loader would
-  distort the domain model or turn every ingestion change into a schema migration.
-- **Prefer ordinary foreign-key dependencies** when the produced rows are genuine
-  derived results *within* the pipeline — there the structural link is exactly
-  what you want, and fan-out would throw away traceability you could have kept.
-
-Reserve fan-out for the ingestion boundary, where the pipeline meets the outside
-world; keep everything downstream of that boundary bound by foreign keys.
-
-## See also
-
-- [Computation Model](computation-model.md) — the `make()` contract and `populate()`
-- [Comparison to Provenance Systems](comparison-to-provenance-systems.md) — the external-origin concern DataJoint leaves to provenance systems
-- [Entity Integrity](entity-integrity.md) — the referential-integrity guarantees fan-out deliberately steps outside
 
 
 ---
@@ -2444,15 +2406,19 @@ the same design.
 |------|---------------|
 | **Codd** (mathematical) | Every non-key attribute depends on *the key, the whole key, and nothing but the key.* |
 | **Chen** (entity) | Each table represents *one entity type*, and every attribute describes that entity. |
-| **DataJoint** (workflow) | Each table represents *one workflow step*, and foreign keys prescribe the order of operations. |
+| **DataJoint** (workflow) | Each table holds the facts about one entity type that arise at *one workflow step*, and foreign keys prescribe the order of operations. |
 
-The remarkable fact is that these three lenses **converge on the same schema**.
-Codd reasons abstractly about functional dependencies; Chen reasons concretely
-about the entities in a domain; DataJoint reasons operationally about when each
-entity comes into being. Faced with the same tangled table, all three prescribe
-the same decomposition. They differ only in the reasoning that gets you there —
-and in strictness: the workflow lens is the tightest of the three, as the
-[e-commerce example below](#workflow-normalization-is-stricter-than-3nf) shows.
+The three lenses ask different questions of the same design. Codd asks which
+values determine which; Chen asks what entities the domain contains; DataJoint
+asks when each fact comes into being. Each lens catches what the others cannot
+see, so they are not ranks on one scale. Functional dependencies cannot record
+what an entity is or when a fact arises: a table can satisfy every normal form
+and still merge workflow steps, as the
+[order lifecycle below](#a-table-in-third-normal-form-can-still-merge-workflow-steps)
+shows. A design built entity by entity tends to satisfy the classical normal
+forms as a consequence, because an attribute determined by something other than
+its entity describes that something instead. The analysis of functional
+dependencies then serves as a check on the design.
 
 ### The mathematical lens: classical normal forms
 
@@ -2501,9 +2467,10 @@ Peter Chen's Entity-Relationship Model (1976) reframes normalization around the
   mouse). This is the entity-level reading of 3NF.
 - **Completely** — the attribute depends on the entire key, not a part of it.
   This is the entity-level reading of 2NF.
-- **Non-optionally** — the attribute is present for every instance. Attributes
-  that are `NULL` for many rows are a hint that two entity types have been folded
-  together.
+- **Non-optionally** — the attribute applies to every instance of the entity
+  type. A nullable attribute is for a value that may be unknown, or may not
+  apply, when a particular instance is entered. Attributes that are `NULL` for
+  many rows are a hint that two entity types have been folded together.
 
 A relationship with its own attributes is itself an entity type. An enrollment
 that carries a `grade` is not merely an edge between `Student` and `Course`; it
@@ -2523,18 +2490,24 @@ promote it to its own table.
 
 DataJoint adds a dimension the first two leave implicit: *time*. Entity
 normalization asks *what* entities exist; workflow normalization asks *when and
-how* each one is created. A table represents not just an entity type but an
-entity type produced at a specific step of a workflow, and its foreign keys do
+how* each fact about them comes into being. A table holds the facts about one
+entity type that arise at one step of a workflow, and its foreign keys do
 double duty — enforcing referential integrity *and* prescribing the order in
 which steps may run. The rest of this page develops that lens.
 
 ## The Workflow Normalization Principle
 
-> **"Every table represents an entity type that is created at a specific step
-> in a workflow, and all attributes describe that entity as it exists at that
-> workflow step."**
+> **"Every table represents the facts about one entity type that come into
+> being at one step of a workflow, and all of its attributes describe that
+> entity as it exists at that step."**
 
-This principle naturally leads to well-normalized schemas.
+Most steps produce entities of their own: a session, a recording, a
+segmentation. Some entity types have facts that arise at several steps.
+Workflow normalization then splits the type across several tables, one per
+step, and the tables share the entity's identity. The first step's table
+identifies the entities. Each later table takes its entire primary key from a
+foreign key to an earlier one, so it extends that table one to one and
+[inherits its identity](entity-integrity.md#inherited-identity).
 
 ## The Intrinsic Attributes Principle
 
@@ -2629,7 +2602,6 @@ class CageAssignment(dj.Manual):
     assignment_date : date
     ---
     -> Cage
-    removal_date=null : date
     """
 
 @schema
@@ -2652,12 +2624,17 @@ This fully normalized design:
 - **Later events separate** — Cage assignments, weight measurements happen after initial tracking
 - **History preserved** — Can track cage moves over time without data loss
 
-## Workflow normalization is stricter than 3NF
+`CageAssignment` carries no end date. A move is a new `CageAssignment` row, and
+the earlier assignment ends where the next one begins. An end that is recorded
+on its own, such as a mouse leaving the colony, is a later event and belongs in
+a later table (see [Temporal Associations](#temporal-associations)).
 
-The three lenses converge, but they are not equally demanding. A table can
-satisfy Codd's normal forms *and* entity normalization and still violate workflow
-normalization. Consider an e-commerce `Order` that records the whole lifecycle of
-an order in a single row:
+## A table in third normal form can still merge workflow steps
+
+A table can satisfy Codd's normal forms *and* entity normalization and still
+violate workflow normalization, because neither functional dependencies nor
+entity types record when a fact comes into being. Consider an e-commerce `Order`
+that records the whole lifecycle of an order in a single row:
 
 ```
 Order
@@ -2692,8 +2669,8 @@ Splitting by workflow step fixes all of this:
 class Order(dj.Manual):
     definition = """
     order_id : int32
-    order_date : datetime
     ---
+    order_date : datetime
     -> Product
     -> Customer
     """
@@ -2732,17 +2709,26 @@ class Delivery(dj.Manual):
 
 The foreign keys now form a chain — `Order → Payment → Shipment → Delivery` —
 that is simultaneously the referential-integrity structure and the workflow
-diagram. Every attribute is non-nullable, because a row exists only once its step
-has actually happened. There are no `NULL`s standing in for "not yet," no updates
-as the order advances, and the order of operations is enforced by construction.
-As a bonus, workflow state becomes a query: paid-but-not-yet-shipped orders are
-simply `Payment - Shipment`.
+diagram. The four tables represent one entity type, the order, split by the
+step at which each fact arises. `Order` identifies each order, and `Payment`,
+`Shipment`, and `Delivery` are keyed by `order_id` alone, each extending the
+step before it one to one. Every attribute is non-nullable, because a row exists
+only once its step has actually happened. There are no `NULL`s standing in for
+"not yet," no updates as the order advances, and the order of operations is
+enforced by construction. Workflow state becomes a query:
+paid-but-not-yet-shipped orders are simply `Payment - Shipment`.
+
+Null keeps one meaning: the value was not provided when the row was created,
+because it was unknown or does not apply. A value that becomes known later is a
+row of a later table, and until then it is an absent row.
 
 !!! note
-    This is what "stricter than 3NF" means in practice. Codd and Chen separate
-    data by *dependency* and by *entity type*; the workflow lens additionally
-    separates it by *when it comes into being*. Every workflow-normalized schema
-    is in 3NF, but not every 3NF schema is workflow-normalized.
+    Codd and Chen separate data by *dependency* and by *entity type*; the
+    workflow lens separates it by *when it comes into being*. `payment_date`,
+    `shipment_date`, and `delivery_date` are each determined by `order_id`
+    alone, so no functional dependency tells them apart, and all three describe
+    the order, so the entity lens keeps them together. Only the step at which
+    each fact arises separates them.
 
 ## Updates as a design smell
 
@@ -2761,17 +2747,19 @@ that *does* change over time lives in its own table — usually with a date or
 timestamp in the primary key, so a change is recorded as a new row rather than an
 overwrite. "Updating" a mouse's weight is an `INSERT` into `MouseWeight`;
 correcting a step means `DELETE` the affected row and let the cascade remove
-everything derived from it, then recompute. Both preserve history and keep
-derived results consistent with their inputs.
+everything downstream of it, then reinsert and recompute. Both preserve history
+and keep derived results consistent with their inputs.
 
 Reaching for `UPDATE` in ordinary operation is a signal that something is
 mismodeled — a time-varying attribute was left inside an entity table, or two
 workflow steps were merged. DataJoint does provide `update1()`, but it is a
-surgical tool for correcting data-entry errors, and only when nothing downstream
-depends on the attribute being changed. The reason is that an in-place edit to an
-upstream row silently invalidates every downstream result derived from it: the
-foreign keys still match, so the database raises no error, yet the derived rows
-now reflect inputs that no longer exist. Deleting instead of updating makes that
+surgical tool for correcting data-entry errors, and only in a row that nothing
+depends on, directly or as a part of a master that something depends on.
+`update1()` does not look for dependent rows, so that judgment is the caller's.
+The reason is that an in-place edit to an upstream row silently invalidates
+every downstream result derived from it: the foreign keys still match, so the
+database raises no error, yet the derived rows now reflect inputs that no
+longer exist. Deleting instead of updating makes that
 dependency explicit — the cascade forces you to recompute what depended on the
 corrected value, keeping the pipeline reproducible.
 
@@ -2803,7 +2791,8 @@ If not intrinsic → separate table for the relationship or event
 
 ### Lookup Tables
 
-Store reference data that doesn't change:
+Declare reference data with the table. The rows in `contents` are part of the
+schema definition and are versioned with the code:
 
 ```python
 @schema
@@ -2821,7 +2810,7 @@ class Species(dj.Lookup):
 
 ### Parameter Sets
 
-Store versioned configurations:
+Store versioned configurations. A new parameter set is a new row in `contents`:
 
 ```python
 @schema
@@ -2832,6 +2821,10 @@ class AnalysisParams(dj.Lookup):
     threshold : float32
     window_size : int32
     """
+    contents = [
+        (1, 0.5, 100),
+        (2, 0.8, 200),
+    ]
 ```
 
 ### Temporal Tracking
@@ -2858,10 +2851,16 @@ Track relationships or assignments that change over time:
 class GroupAssignment(dj.Manual):
     definition = """
     -> Subject
-    assignment_date : date
-    ---
     -> ExperimentalGroup
-    removal_date=null : date
+    assignment_date : date
+    """
+
+@schema
+class GroupRemoval(dj.Manual):
+    definition = """
+    -> GroupAssignment         # an assignment ends at most once
+    ---
+    removal_date : date
     """
 
 @schema
@@ -2876,6 +2875,15 @@ class HousingAssignment(dj.Manual):
 ```
 
 **Key pattern:** The relationship itself (subject-to-group, animal-to-cage) is **not intrinsic** to either entity. It's a temporal event that happens during the workflow.
+
+The end of an assignment is a later event, so it is a row of a later table.
+`GroupRemoval` takes its entire primary key from `GroupAssignment`. A subject
+may belong to several groups at once, so a new group assignment does not end an
+earlier one, as a new cage assignment does; each group assignment ends with its
+own `GroupRemoval` row, and the assignments still in force are
+`GroupAssignment - GroupRemoval`. A nullable
+`removal_date` on `GroupAssignment` would make null stand for "not yet" and
+would need an update to fill.
 
 ## Benefits in DataJoint
 
@@ -2898,11 +2906,13 @@ class HousingAssignment(dj.Manual):
       the key.
     - **Chen (entity):** each table is one entity type; every attribute describes
       it directly, completely, and non-optionally.
-    - **DataJoint (workflow):** each table is one workflow step; foreign keys
-      define the order of operations.
+    - **DataJoint (workflow):** each table holds the facts about one entity
+      type that arise at one workflow step; foreign keys define the order of
+      operations.
 
-    All three converge on the same schema. The workflow lens is the strictest,
-    because it also separates data by *when* it is created.
+    Each lens catches what the others cannot see. Functional dependencies and
+    entity types do not record *when* a fact comes into being; the workflow
+    lens does.
 
 **Core principles:**
 
@@ -2918,12 +2928,12 @@ class HousingAssignment(dj.Manual):
 - Does this attribute change over time? (Yes → temporal table)
 - Is this a relationship or event? (Yes → association/event table)
 
-Following these principles achieves **full workflow entity normalization** where each table represents a single, well-defined entity type entered at a specific workflow step.
+Following these principles achieves **full workflow entity normalization** where each table holds the facts about a single, well-defined entity type that arise at one workflow step.
 
 ## See also
 
-- [Entity Integrity](entity-integrity.md) — the uniqueness guarantee that a
-  normalized table's primary key enforces
+- [Entity Integrity](entity-integrity.md) — the one-to-one correspondence
+  between entities and rows, and the primary key's part in it
 - [Design Primary Keys](../how-to/design-primary-keys.md) — choosing the keys
   that identify each normalized entity
 - [Model Relationships](../how-to/model-relationships.ipynb) — connecting
@@ -3417,20 +3427,49 @@ Session.insert1(('M09999', 1, '2026-03-01'))  # IntegrityError: no such subject
 
 The mirror of the insert rule: a parent cannot leave dependent children
 stranded. Standard SQL rejects a delete that would orphan children. DataJoint
-instead **cascades** the delete — removing a parent removes every child that
-depends on it, and every child of those children, down the whole hierarchy. It
-warns you first, because the reach can be large. The restriction falls on the
-**parent**: you may always delete a child, but deleting a parent takes its
-descendants with it.
+instead **cascades** the delete. Deleting a row removes everything downstream
+of it: every row that references it, and every row that references those,
+through secondary foreign keys as through primary ones, together with the
+master and all parts of any master-part entity so reached, subject to the
+`part_integrity` mode in the next paragraph. By default, `delete()`
+shows what the cascade will remove and asks for confirmation, because the
+reach can be large.
 
-### 4. Update restriction on key values
+Deletion is designed to remove a master and its parts as one entity. Deleting
+a master row removes all of its part rows. A delete that would remove part
+rows and leave their master, whether issued on the part table or reaching the part through
+another of its parents, is refused under the default
+`part_integrity="enforce"`. With `part_integrity="cascade"`, the delete
+extends to the master, to all of its parts, and to everything downstream of
+them. The check compares rows and refuses before anything is deleted; the
+[cascade specification](../reference/specs/cascade.md#part_integrity-modes)
+describes the three modes.
 
-Key values are not edited in place. DataJoint does not support updating a
-primary-key or foreign-key value, because doing so would silently invalidate
-every relationship built on it. The intended pattern is to delete the affected
-records and reinsert them. In a pipeline this preserves a clean rule: if an
-input changes, the results derived from it are removed and recomputed, never
+!!! version-changed "Changed in 2.3.7"
+    Through 2.3.6, the default check compared tables rather than rows, and ran
+    after the deletes: a cascade that also deleted other rows of the master
+    table could remove part rows and leave their master.
+
+The restriction falls on the **parent**: deleting a parent takes everything
+downstream with it. A child can be deleted without its parent, subject to
+`part_integrity` when the child is a part or the cascade from it reaches one.
+
+### 4. Rows change by deletion and reinsertion
+
+A child row is created in view of its parent row as a whole: a computation
+reads the parent's attributes, not only its key. Editing a parent row in place
+leaves every foreign key satisfied while the rows that depend on it reflect
+values that no longer exist. DataJoint therefore manipulates whole rows. To
+change an input, delete the affected rows, let the cascade remove what depends
+on them, and reinsert. In a pipeline this preserves a clean rule: if an input
+changes, the results computed from it are removed and recomputed, never
 quietly rewritten.
+
+`update1()` is a repair for entry errors. It never changes a primary-key
+value. It can change any secondary attribute, a secondary foreign key
+included, and it does not look for rows that depend on the one it changes.
+Reserve it for a row that nothing depends on, directly or as a part of a master
+that something depends on.
 
 ### 5. Indexing the foreign-key columns
 
@@ -3457,11 +3496,12 @@ Read the insert restriction again through this lens. "The parent must exist
 before the child can reference it" is not only an integrity rule; it is an
 execution order. The set of foreign keys across a schema therefore defines a
 [directed acyclic graph](relational-workflow-model.md) — the pipeline DAG,
-which is also the schema diagram. Nothing external schedules the work; the
-foreign-key graph itself dictates what may run, what must run first, and what
-already exists. Cascade delete acquires the same double meaning: removing an
-invalidated input automatically removes every downstream result computed from
-it, keeping the pipeline consistent without any audit step. This unification of
+which is also the schema diagram. The foreign-key graph determines what may
+run, what must run first, and what is pending; a person or a scheduler still
+calls `populate()` on each table. Cascade delete acquires the same double
+meaning: removing an invalidated input automatically removes every downstream
+result computed from it, so the pipeline stays consistent without an audit
+step. This unification of
 constraint and execution order is what makes lineage and reproducibility
 [structural properties of the schema](relational-workflow-model.md) rather than
 something reconstructed after the fact.
@@ -3715,9 +3755,9 @@ enforcing transactional semantics without application code.
 
 ## Workflow normalization
 
-> "Every table represents an entity type created at a specific workflow
-> step, and all attributes describe that entity as it exists at that
-> step."
+> "Every table represents the facts about one entity type that come into
+> being at one step of a workflow, and all of its attributes describe that
+> entity as it exists at that step."
 
 Classical normalization theory decomposes tables to eliminate redundancy
 through normal forms based on functional dependencies. Entity normalization
@@ -5051,6 +5091,144 @@ class Network(dj.Computed):
 - [Codec API](../reference/specs/codec-api.md/) — Codec class interface
 - [npy Codec Specification](../reference/specs/npy-codec.md/) — NpyRef and NpyCodec details
 - [Object Store Configuration](../reference/specs/object-store-configuration.md/) — Store settings reference
+
+
+---
+## File: explanation/writing-to-entry-tables.md
+
+# Writing to Entry Tables from make()
+
+A `make()` normally writes one thing: its own row, and the rows of its Part tables. The
+dependency graph then records everything about where that row came from. The row is a
+foreign-key child of the rows it was computed from, so it cannot exist without them, and
+deleting them deletes it.
+
+Some computations also have to create rows that are not their own result. They create
+rows that the pipeline will treat as new inputs. A `make()` may add such rows to
+**entry tables** (`dj.Manual`), the tables where data enters the pipeline, provided that
+the origin of each row it writes is recorded. This page explains why that is sometimes
+the right design, what it gives up, and what it requires in return. The recipes are in
+[Write Entry Rows from make()](../how-to/write-entry-rows-from-make.md).
+
+## What the dependency graph cannot record
+
+A row written into an entry table is not a foreign-key child of the job that wrote it.
+`dj.Diagram` shows no edge from the job to the table, deleting the job's row does not
+delete the rows it wrote, and no query can follow the link. The graph has nothing to
+say about where these rows came from. That is what entry tables are for: they are the
+pipeline's boundary, where rows arrive from outside its dependency structure.
+
+So the origin has to be recorded in two other ways, which do different jobs:
+
+- **DataJoint records it automatically.** With origin capture on, every row inserted
+  into an entry table carries a hidden `_prov` attribute, and a row inserted from inside
+  a `make()` records the table and key of the job that wrote it. This holds for rows
+  inserted as values (dicts, tuples, or a DataFrame). Rows copied by inserting a query
+  keep the `_prov` of their source rows, or none, and do not record the job. No code in the `make()`
+  asks for this, and no insert can set or forge it. See
+  [Extrinsic Provenance at Entry Tables](../reference/specs/boundary-provenance.md).
+- **You model the link that the pipeline itself needs.** Hidden attributes cannot be
+  joined or restricted the way ordinary attributes can. When downstream code has to
+  follow a row back to what produced it, keep that link in an ordinary attribute: the
+  `source_file` of a parsed record, or the `iteration` of an iterative computation.
+  `_prov` is the audit record; the modeled attribute is the domain link.
+
+## When a foreign key is wrong or impossible
+
+Prefer a foreign key whenever one can express the relationship. A result that is
+derived from its inputs belongs in a Computed or Imported table that depends on them.
+Write into an entry table only when a foreign key from the new rows to the job would be
+**wrong** (it would distort the domain model) or **impossible** (it would close a
+cycle). Some common cases:
+
+- **Fan-out ingestion.** One ingestion step reads one source and creates rows in several
+  independent tables: one acquisition file yields `Subject`, `Session`, and `Recording`
+  records. Making those tables children of the loader would tie the stable domain model
+  to changeable infrastructure: every change to how data is loaded would become a schema
+  migration. See [Fan-out ingestion](../how-to/write-entry-rows-from-make.md#fan-out-ingestion).
+- **Iterative computations.** A computation refines an estimate step by step, and each
+  step's output is the next step's input. The table graph must not have cycles, so the
+  next iterate cannot be a child of the step that produced it. Writing it into the
+  entry table that the step reads from closes the loop through the data instead. Each
+  `populate()` advances the computation by one step, and the `make()` stops writing when
+  the estimate has converged.
+
+  ![An iterative computation. Problem, a green rounded box for the Manual tier, is joined by a thin navy line to Estimate, another Manual box, whose name is underlined because it adds the iteration attribute to the key. Estimate is joined by a thick navy line to Refine, an orange ellipse for the Computed tier, whose key is exactly Estimate's. A dashed navy arrow runs from Refine back to Estimate, labelled "insert iteration k + 1, until converged". A note reads "no foreign key from Estimate to Refine: it would close a cycle". A legend keys the Computed and Manual tiers, distinguishes a dependency (no arrowhead) from a write that is not a dependency, and notes that an underlined name introduces a primary-key attribute of its own.](../images/iterative-entry-writes.svg)
+
+  Optimization rounds, model retraining on accumulating labels, and curation passes
+  that propose the next round of work have the same shape. See
+  [Iterative computations](../how-to/write-entry-rows-from-make.md#iterative-computations).
+- **Closed-loop and adaptive experiments.** An analysis of the last session chooses the
+  stimulus, condition, or dose for the next one and registers it as a planned row. The
+  planned row is an input to the next experiment, not a result of the analysis.
+- **A selected result becomes a parameter.** An optimization chooses the best parameter
+  set, and the pipeline then computes with it as with any other. Write it as a new row
+  of a parameter table that is an entry table. A Lookup table does not fit: its rows
+  come from its declared `contents`, and it records no origin.
+- **Work queues for people.** A quality check finds items that need a person's review
+  and adds them to a review table, where the reviewer's decisions are entered.
+
+## What a make() must do when it writes entry rows
+
+The write is part of the job, and these rules keep it so:
+
+- **Write in the same transaction as the job's own row.** A `make()` runs in one
+  transaction, so if it fails, the entry rows it wrote are removed with everything else.
+  In a [tripartite `make()`](../reference/specs/autopopulate.md#45-tripartite-make-pattern)
+  the writes belong in `make_insert`.
+- **Derive the written keys from the job's key.** Iteration `k` writes iteration `k + 1`;
+  file `7` writes the subject parsed from file `7`. A re-run of the same job then
+  targets the same rows, and two different jobs never target the same row.
+- **Add rows; never change rows that results were computed from.** Modifying an existing
+  entry row would change the inputs of results that are already stored.
+- **Insert values, not a query.** Rows copied from a query do not record the job.
+- **Write only to entry tables.** Computed and Imported tables accept inserts only from
+  their own `make()`. Lookup tables hold their declared `contents`.
+- **Turn on origin capture** for the deployment, so that `_prov` exists on the target
+  tables. Tables declared while capture was off need the column added; see
+  [Record Data Origin](../how-to/record-data-origin.md).
+
+## When the row already exists
+
+The rows a job writes outlive the job's own row. Deleting a `Refine` row does not delete
+the `Estimate` row it wrote, because no foreign key connects them. So the row a `make()`
+is about to insert may already be there:
+
+- the job's own row was deleted and the job runs again;
+- the row was entered directly, by a person or another loader;
+- two jobs target the same row, because the written keys were not derived from the job
+  keys.
+
+The `make()` has to decide what to do, and there are four choices:
+
+| Choice | What happens | Use it when |
+|---|---|---|
+| **Error** (plain `insert1`) | The insert raises a duplicate-key error, the whole `make()` is rolled back, and `populate()` raises the error (with `reserve_jobs=True`, the job is also marked as an error in the jobs table). | You expect no existing row: one would point to a modeling mistake. This is the safe default. |
+| **Verify** (in your code) | Compare the stored row with the new one; `insert` has no flag for this, so the `make()` does it explicitly. Skip the insert if they are equal, raise an error if they differ. | Jobs may run again. A re-run that reproduces the same row succeeds, and one that would produce a different row stops. |
+| **Skip** (`skip_duplicates=True`) | The existing row is kept, with its values and its `_prov`, even if the new values differ. Nothing reports the difference. | The new row is certain to equal the stored one, so comparing is not needed. |
+| **Replace** (`replace=True`) | The existing row is deleted and the new one inserted, with a new `_prov`. It is refused if any other row depends on the existing row. | The stored row is known to be wrong, and nothing has been computed from it. |
+
+Verify is usually the right choice for writes that a re-run can repeat. Skipping looks
+equivalent, but it hides the case that matters: a re-run that would have produced
+different values. Replacing discards the record of where the old row came from. When
+rows have already been computed from it, replacing is refused, and the correction is a
+deliberate `delete()` followed by a new run, not something a `make()` should decide on
+its own.
+
+!!! warning "`replace=True` on PostgreSQL"
+    On PostgreSQL, `insert(..., replace=True)` currently fails with a syntax error
+    ([datajoint-python#1780](https://github.com/datajoint/datajoint-python/issues/1780)).
+    Delete the stored row and insert the new one instead.
+
+## See also
+
+- [Write Entry Rows from make()](../how-to/write-entry-rows-from-make.md) — fan-out
+  ingestion, iterative computations, the verify helper, and clean-up
+- [Computation Model](computation-model.md) — the `make()` contract and `populate()`
+- [Extrinsic Provenance at Entry Tables](../reference/specs/boundary-provenance.md):
+  what `_prov` records
+- [Entity Integrity](entity-integrity.md) — the referential-integrity guarantees that
+  these writes step outside of
 
 
 ============================================================
@@ -17341,10 +17519,12 @@ Primary key attributes:
 - Cannot be changed after insertion
 - Are inherited by dependent tables via foreign keys
 
-The primary key is how a table enforces
+The primary key is the database's part of
 [entity integrity](../explanation/entity-integrity.md) — the one-to-one
-correspondence between rows and the real-world entities they represent. Every
-principle below follows from that responsibility.
+correspondence between rows and the real-world entities they represent. It
+keeps key values unique and non-null. The correspondence also needs an
+identification process that gives the same entity the same key every time and
+never gives two entities the same key. The principles below serve both.
 
 ## Natural Keys
 
@@ -17503,8 +17683,9 @@ class Scan(dj.Manual):
 
 ## See Also
 
-- [Entity Integrity](../explanation/entity-integrity.md) — why every table needs
-  a primary key and how it enforces the one-to-one correspondence with entities
+- [Entity Integrity](../explanation/entity-integrity.md) — what the primary key
+  contributes to the one-to-one correspondence with entities, and what the
+  identification process must supply
 - [Normalization](../explanation/normalization.md) — organizing attributes so
   each fact lives in exactly one place
 - [Define Tables](define-tables.md) — Table definition syntax
@@ -17939,13 +18120,17 @@ Every managed path embeds the schema name (`{hash_prefix}/{schema}/...` and
 `{schema_prefix}/{schema}/...`), so garbage collection is **per-schema**: each
 schema is scanned against its own subtree. You may pass any subset of the
 schemas sharing a store — a schema not passed is simply not scanned; its live
-objects are never seen and never at risk.
+objects are never seen and never at risk. The root-level layout
+(`schema_prefix: ""`) is the exception: there, a file in a subfolder of
+`{schema}/` that only rows of other schemas reference is listed as an orphan.
+See [Root-Level Layout](#root-level-layout).
 
 ```python
 # Clean several schemas at once...
 stats = dj.gc.GarbageCollector(schema_raw, schema_processed, schema_analysis).collect(dry_run=False)
 
 # ...or just one — safe even when others share the same store
+# (except in the root-level layout; see Root-Level Layout below)
 stats = dj.gc.GarbageCollector(schema_raw).collect(dry_run=False)
 ```
 
@@ -18067,6 +18252,34 @@ DataJoint uses two storage patterns:
   collected
 - GC never touches the store's declared `filepath_prefix` namespace
   (user-managed `<filepath@>` files)
+- In the root-level layout (`schema_prefix: ""`), GC keeps the files listed
+  below
+
+### Root-Level Layout
+
+Files migrated from pre-2.0 DataJoint stay where it stored them,
+`{schema}/...`, which is then inside the schema-addressed section, and
+`<filepath@>` files may lie there too. In this layout only, GC keeps these
+files:
+
+- A file that a hash reference (such as a migrated `<blob@>` or `<attach@>`
+  value) or a `<filepath@>` reference points to counts as referenced.
+- A file named as pre-2.0 DataJoint named blobs and attachments (32 hex digits,
+  optionally followed by `.` and a name) is never an orphan.
+- A file directly under `{schema}/`, with no subfolder, is never an orphan.
+  2.0 schema-addressed paths are `{schema}/{table}/...`, so such a file is a
+  pre-2.0 file stored without subfolding, or a blob that pre-2.0 DataJoint had
+  migrated from an earlier release.
+- The section of a schema that still has pre-2.0 `~external_*` tables is not
+  listed at all, and the report names the schema under `skipped_schemas`.
+
+GC reads references only from the schemas it collects, in the store it
+collects. A file in a subfolder of `{schema}/` that is not named as pre-2.0
+DataJoint named its files, and that only rows of other schemas reference (for
+example a `<filepath@>` file referenced from another schema), is still listed
+as an orphan. Pass every schema whose rows reference files in the store, such
+as a copy migrated with `legacy_database`, to the same collector, and preview
+with `dry_run=True` before deleting. See [Migrate to 2.0](migrate-to-v20.md).
 
 ## Troubleshooting
 
@@ -22431,6 +22644,14 @@ for table in tables:
     print(f"{table}: copied {result['rows_copied']} rows")
 ```
 
+**Tables with in-store columns:** `copy_table_data` converts `blob@store`, `attach@store`, and `filepath@store` columns as it copies them. Each must be declared with the same codec in your 2.0 code, for example `<blob@raw>` for a pre-2.0 `blob@raw` column. Files stay where they are:
+
+- The 2.0 store named in the declaration must point to the pre-2.0 location (step 0). If your pre-2.0 configuration set `subfolding` for the store, set the same value. Otherwise leave it out or set it to `null` (as the configuration template writes it): the pre-2.0 default, `[2, 2]`, is then used to find the files. Set `[]` only if your pre-2.0 store turned subfolding off.
+- Every file is looked up before anything is copied, through that store, which must be configured and reachable. If a file is missing, or has no entry in the pre-2.0 `~external_<store>` table, `copy_table_data` raises an error and copies nothing.
+- A pre-2.0 in-store column copied into a column with a different codec, such as `<blob>`, is refused.
+- Pre-2.0 DataJoint put blob and attachment files in a folder named after the schema (database) it wrote them from, `{schema}/...`. `copy_table_data` looks for them under `source_schema`. If the source is itself a copy, such as one made with `create_parallel_schema`, pass the original name as `legacy_database='my_pipeline'`. Without it, the files are not found and nothing is copied; the error says to pass `legacy_database`.
+- Keep the default `schema_prefix` (`_schema`) on a store that points to the pre-2.0 location. With `schema_prefix: ""` (the root-level layout), the pre-2.0 files lie inside the schema-addressed section; [Clean Up Object Storage: Root-Level Layout](garbage-collection.md#root-level-layout) lists which of them garbage collection keeps. Read it before you collect such a store, pass every schema whose rows reference files in it, including a copy migrated with `legacy_database`, to the same collector, and preview with `dry_run=True` before deleting.
+
 #### 3. Populate Computed Tables
 
 ```python
@@ -22443,22 +22664,22 @@ Analysis.populate(display_progress=True)
 
 #### 4. Migrate In-Store Metadata
 
-**Important:** Your code already handles in-store codecs (converted in Phase I). This step just updates metadata format.
+Tables copied with `copy_table_data` in step 2 are already converted, and tables populated in step 3 store their files with 2.0. For them, no further step is needed.
 
-If you have tables using `<blob@>`, `<attach@>`, or `<filepath@>` codecs, migrate the storage metadata from legacy BINARY(16) UUID format to 2.0 JSON format:
+To convert one in-store column of a table that is still in the pre-2.0 layout, use `migrate_external_pointers_v2`. For example, use it on a copy made with `create_parallel_schema(..., copy_data=True)`, or to give a store a new 2.0 name. The copy keeps the pre-2.0 layout and its `~external_*` tables, but its files stay under the original database name, so name the original with `legacy_database`:
 
 ```python
-from datajoint.migrate import migrate_external_pointers_v2
+from datajoint.migrate import create_parallel_schema, migrate_external_pointers_v2
 
-# Update metadata format (UUID → JSON)
-# This does NOT move files—just updates database pointers
+create_parallel_schema('my_pipeline', 'my_pipeline_copy', copy_data=True)
+
 result = migrate_external_pointers_v2(
-    schema='my_pipeline_v2',
+    schema='my_pipeline_copy',
     table='recording',
     attribute='signal',
-    source_store='raw',  # Legacy pre-2.0 store name
+    source_store='raw',  # Pre-2.0 store name, as in the column comment
     dest_store='raw',  # 2.0 store name (from datajoint.json)
-    copy_files=False,  # Keep files in place (recommended)
+    legacy_database='my_pipeline',  # The database pre-2.0 DataJoint wrote the files from
 )
 
 print(f"Migrated {result['rows_migrated']} pointers")
@@ -22466,12 +22687,16 @@ print(f"Migrated {result['rows_migrated']} pointers")
 
 **What this does:**
 
-- Reads legacy BINARY(16) UUID pointers from `~external_*` hidden tables
-- Creates new JSON metadata with file path, store name, hash
-- Writes JSON to the `<blob@store>` column (code written in Phase I)
-- Does NOT copy files (unless `copy_files=True`)
+- Reads the pre-2.0 pointers in the column and looks each one up in the schema's `~external_<source_store>` table
+- Finds each file where pre-2.0 DataJoint stored it, through `dest_store`, which must point to the pre-2.0 location. Blob and attachment files are under `legacy_database`, which defaults to `schema`; on a copy, pass the original name.
+- Adds a JSON column with the 2.0 metadata, then renames the original column to `<name>_v1` and gives its name to the new column, with the comment `:<blob@dest_store>:` (or `attach`, `filepath`). A required column stays required.
+- Does NOT copy files (`copy_files=True` is not implemented yet)
 
-**Result:** Files stay in place, but 2.0 code can now access them via the new codec system.
+Every file is looked up before anything changes. If a pointer has no entry in the hidden table, or its file is missing, the function raises an error and changes nothing. A column already declared by 2.0 holds no pre-2.0 pointers, so it is refused.
+
+`create_parallel_schema` copies tables with foreign key checks off for its session, because it creates them in name order and the `~external_*` tables sort last. The copy's foreign keys point to the copy's own tables. To migrate a whole copy in place instead, follow Option B on it and pass `legacy_database='my_pipeline'` to `migrate_external` (`migrate_filepath` needs no such argument, because filepath paths are stored in full).
+
+**Result:** Files stay in place, and 2.0 code reads them through the in-store codecs.
 
 #### 5. Validate Data Integrity
 
@@ -22622,24 +22847,55 @@ print(f"Rebuilt lineage: {result['lineage_entries']} entries")
 
 If you use `blob@store`, `attach@store`, or `filepath@store`:
 
+Configure each store under its pre-2.0 name, with its pre-2.0 location, and keep its default `schema_prefix` (see the note on garbage collection under Option A, step 2). If your pre-2.0 configuration set `subfolding` for the store, set the same value. Otherwise leave it out or set it to `null` (as the configuration template writes it): the pre-2.0 default, `[2, 2]`, is then used to find the files. Set `[]` only if your pre-2.0 store turned subfolding off. Files stay where they are.
+
 ```python
 from datajoint.migrate import migrate_external, migrate_filepath
 
 # Preview external blob/attach migration
 result = migrate_external(schema, dry_run=True)
 print(f"Found {result['columns_found']} external columns")
+for detail in result['details']:
+    for problem in detail.get('problems', []):
+        print(f"  Cannot migrate: {problem}")
 
 # Apply migration (adds _v2 columns with JSON metadata)
 result = migrate_external(schema, dry_run=False)
 print(f"Migrated {result['rows_migrated']} rows")
 
 # Similarly for filepath columns
+result = migrate_filepath(schema, dry_run=True)
+print(f"Found {result['columns_found']} filepath columns")
+for detail in result['details']:
+    for problem in detail.get('problems', []):
+        print(f"  Cannot migrate: {problem}")
+
 result = migrate_filepath(schema, dry_run=False)
+print(f"Migrated {result['rows_migrated']} rows")
 
 # After verification, finalize (rename columns)
-result = migrate_external(schema, finalize=True)
-result = migrate_filepath(schema, finalize=True)
+result = migrate_external(schema, dry_run=False, finalize=True)
+result = migrate_filepath(schema, dry_run=False, finalize=True)
 ```
+
+**What this does:**
+
+- Looks up every file where pre-2.0 DataJoint stored it before changing anything. If a file is missing, the migration raises an error and changes nothing. The preview lists these files.
+- Blob and attachment files are under the name of the database pre-2.0 DataJoint wrote them from. If you migrate a copy of the schema rather than the schema itself, pass the original name: `migrate_external(schema, dry_run=False, legacy_database='my_pipeline')`, and the same for the preview.
+- The preview looks up the files too, so every store must be configured and reachable before you run it. This is one existence check per file, which is one request per file on S3.
+- Adds a `<name>_v2` column for each in-store column, with the type marker (for example `:<blob@raw>:`) in its comment. Fetch the `_v2` columns with DataJoint 2.0 to verify them before you finalize. If a step fails, the `_v2` columns the run added are dropped again, and the original columns are unchanged.
+- Finalizing renames each original column to `<name>_v1` and gives its name to the migrated column. A required column stays required, except one that an earlier release already finalized (see below). It needs `dry_run=False`: with the default `dry_run=True`, it only previews. It first checks that every `_v2` column exists and reads in 2.0, and changes nothing otherwise.
+
+**If you ran this step with an earlier DataJoint 2.x release:** those releases wrote values that 2.0 cannot read. Rerun the migration with `dry_run=False` and the current release. It rewrites `_v2` columns that do not read, and skips the ones that do; the preview shows them with the action `rewrite`. If you had already finalized, it rewrites the finalized columns from the pointers kept in `<name>_v1`, with the action `repair`. The original pointers are never changed, so no data is lost.
+
+Repair cannot restore `NOT NULL`. The earlier release's finalize made every migrated column optional and did not record which ones were required, so a repaired column stays optional. The preview marks these columns with `nullable: True`, and the run logs a warning for each. If a column was required, restore it in SQL, keeping its comment:
+
+```sql
+ALTER TABLE `my_pipeline`.`recording`
+  MODIFY COLUMN `signal` JSON NOT NULL COMMENT ':<blob@raw>:raw signal';
+```
+
+`alter()` cannot make this change while the table keeps its `<name>_v1` columns, because their pre-2.0 type, `binary(16)`, is not accepted in a 2.0 definition.
 
 #### Step 5: Verify Migration
 
@@ -24765,7 +25021,7 @@ A modeled column is visible, queryable, and joinable; `_prov` is none of those, 
 
 - [Extrinsic Provenance at Entry Tables](../reference/specs/boundary-provenance.md) — the specification
 - [Insert Data](insert-data.md) — inserting into Manual tables
-- [Fan-Out Ingestion](../explanation/fan-out-ingestion.md) — one loader writing into several entry-point tables
+- [Write Entry Rows from make()](write-entry-rows-from-make.md) — rows a `make()` adds to entry tables, such as fan-out ingestion and iterative computations
 - [Configuration](../reference/configuration.md) — where settings come from
 
 
@@ -27321,6 +27577,243 @@ check_requirements()
 - [dj-photon-codecs Repository](https://github.com/datajoint/dj-photon-codecs) — Photon-limited movies with compression
 
 
+---
+## File: how-to/write-entry-rows-from-make.md
+
+# Write Entry Rows from make()
+
+A `make()` may add rows to entry tables (`dj.Manual`) as well as to its own table, when a
+foreign key from those rows to the job would be wrong or impossible. This page shows how:
+turn on origin capture, write the rows, handle rows that already exist, and clean up.
+For when to do this and why, see
+[Writing to Entry Tables from make()](../explanation/writing-to-entry-tables.md).
+
+## Turn on origin capture
+
+The rows a `make()` writes into an entry table have no foreign key back to the job, so
+the job's table and key are recorded in the hidden `_prov` attribute instead. Turn
+capture on where the deployment sets credentials and stores, before the tables are
+declared:
+
+```bash
+export DJ_PROVENANCE_CAPTURE=true
+```
+
+Tables declared while capture was off have no `_prov` column and record nothing. Add it
+with `datajoint.deploy.add_prov_column`; see
+[Record Data Origin](record-data-origin.md#add-the-column-to-existing-tables).
+
+## Fan-out ingestion
+
+One ingestion step reads one source and creates rows in several tables that carry no
+foreign key back to it, such as parsing one acquisition file into `Subject`, `Session`,
+and `Recording` records:
+
+![The fan-out ingestion pattern. On the left, RecordingFile, a green rounded box for the Manual tier with its name underlined, joined by a thick navy line without an arrowhead to Ingest, a blue ellipse for the Imported tier whose name is not underlined — the edge is thick because Ingest declares only a foreign key to RecordingFile, so that key covers its whole primary key, and the name is plain because it introduces no key attribute of its own. From Ingest, three dashed navy arrows fan out to the right under the label "insert + source_file", each ending at a green rounded Manual box with an underlined name: Subject, Session and Recording. The arrowheads mark these as writes rather than dependencies, since a dependency edge carries none, and a note reads "no foreign key back to Ingest". A legend keys the Imported and Manual tiers, distinguishes a dependency (no arrowhead) from a write that is not a dependency, and notes that an underlined name introduces a primary-key attribute of its own.](../images/fan-out-ingestion.svg)
+
+`dj.Diagram` shows `Subject`, `Session`, and `Recording` as unconnected nodes, because
+there is no foreign key for it to follow. The dashed arrows are the writes that the
+dependency graph does not record.
+
+```python
+@schema
+class RecordingFile(dj.Manual):        # the source record
+    definition = """
+    file_id : int32
+    ---
+    path    : varchar(255)
+    """
+
+@schema
+class Ingest(dj.Imported):
+    definition = """
+    -> RecordingFile
+    """
+
+    def make(self, key):
+        meta = parse(RecordingFile & key)
+        # several entry tables, none of them a child of Ingest
+        Subject.insert1({**meta.subject, "source_file": key["file_id"]})
+        Session.insert1({**meta.session, "source_file": key["file_id"]})
+        Recording.insert1({**meta.recording, "source_file": key["file_id"]})
+        self.insert1(key)
+```
+
+Each written row records `Ingest` and its key in `_prov`. Keep the `source_file`
+attribute as well wherever downstream code follows a row back to its file: `_prov`
+cannot be joined or restricted like an ordinary attribute. A runnable version is in
+[`examples/fan_out_provenance.py`](https://github.com/datajoint/datajoint-docs/blob/main/examples/fan_out_provenance.py).
+
+Declining the foreign key here is deliberate. Binding `Subject` and `Session` to a
+fast-changing ingestion step would turn every change to how data is loaded into a schema
+migration, and every row would carry whichever loader existed when it was created. When
+the produced rows are instead a result computed from the source, make them a Computed or
+Imported child of it, and keep the traceability the foreign key gives.
+
+## Iterative computations
+
+A computation that refines an estimate step by step writes each next estimate into the
+entry table it reads from. The table graph has no cycle (`Problem → Estimate → Refine`),
+and the loop runs through the data:
+
+```python
+@schema
+class Problem(dj.Manual):
+    definition = """
+    problem_id : int32
+    ---
+    target     : float64     # the number whose square root is wanted
+    """
+
+@schema
+class Estimate(dj.Manual):
+    definition = """
+    -> Problem
+    iteration  : int32       # 0 for the starting guess; k + 1 is written by Refine k
+    ---
+    x          : float64     # the estimate at this iteration
+    """
+
+@schema
+class Refine(dj.Computed):
+    definition = """
+    -> Estimate
+    ---
+    change     : float64     # |x(k + 1) - x(k)|
+    """
+
+    def make(self, key):
+        target = (Problem & key).fetch1("target")
+        x = (Estimate & key).fetch1("x")
+        x_next = (x + target / x) / 2          # one Newton step toward sqrt(target)
+        change = abs(x_next - x)
+        if change > 1e-12:                     # not converged: register the next iterate
+            Estimate.insert1({**key, "iteration": key["iteration"] + 1, "x": x_next})
+        self.insert1({**key, "change": change})
+```
+
+Start each problem with an iteration 0, then populate until no job is left:
+
+```python
+Problem.insert1({"problem_id": 1, "target": 2.0})
+Estimate.insert1({"problem_id": 1, "iteration": 0, "x": 1.0})
+
+while Refine.populate()["success_count"]:
+    pass
+```
+
+`populate()` reads the keys to run once, at the start, so each call advances every
+unfinished problem by one step. The rows written during a call are picked up by the next
+one. The `make()` decides when to stop by not writing a next iterate.
+
+The key written is derived from the job's key (`iteration + 1`), so a re-run of the same
+job targets the same row. The `iteration` attribute is the modeled link back to the step
+that wrote it, and `_prov` records the `Refine` job. A runnable version is in
+[`examples/iterative_entry_writes.py`](https://github.com/datajoint/datajoint-docs/blob/main/examples/iterative_entry_writes.py).
+
+## Handle rows that already exist
+
+A row a job writes can already be there: the job's own row was deleted and the job runs
+again, someone entered the row directly, or two jobs target the same key. Choose what
+happens:
+
+**Error.** A plain `insert1` raises `DuplicateError`. The whole `make()` is rolled back,
+including the job's own row, and `populate()` raises the error (with
+`reserve_jobs=True`, the job is also marked as an error in the jobs table). Use it when an existing
+row means something is wrong.
+
+**Verify.** Insert the row if it is absent; if it is present, check that it holds the
+same values, and raise an error if it does not. `insert` has no option for this, so
+write the check in your code, for example as a helper:
+
+```python
+def insert1_or_verify(table, row):
+    """Insert row, or check that the stored row with the same primary key equals it."""
+    key = {name: row[name] for name in table.primary_key}
+    stored = table & key
+    if not stored:
+        table.insert1(row)
+        return
+    stored = stored.fetch1()
+    differs = {name: (stored[name], value) for name, value in row.items() if stored[name] != value}
+    if differs:
+        raise dj.DataJointError(f"{table.__name__} {key} exists with different values (stored, new): {differs}")
+```
+
+```python
+    def make(self, key):
+        ...
+        if change > 1e-12:
+            insert1_or_verify(Estimate, {**key, "iteration": key["iteration"] + 1, "x": x_next})
+        self.insert1({**key, "change": change})
+```
+
+A re-run that reproduces the stored row now succeeds and leaves its `_prov` unchanged; a
+re-run that would produce a different row stops with an error that shows the difference.
+The values are compared as DataJoint returns them, so pass them in the same types (a
+`datetime.date`, not a date string). Compare arrays with `numpy.array_equal` rather than
+`!=`, and floating-point results with a tolerance if the computation is not exactly
+reproducible.
+
+**Skip.** `insert1(row, skip_duplicates=True)` keeps the stored row, with its values and
+its `_prov`, and reports nothing, even when the new values differ. Use it only when the
+new row is certain to equal the stored one.
+
+**Replace.** `insert1(row, replace=True)` deletes the stored row and inserts the new one,
+which gets a new `_prov`. The database refuses it if any other row depends on the stored
+row, such as the `Refine` row computed from an `Estimate`. Use it only to correct a row
+that nothing has been computed from.
+
+!!! warning "`replace=True` on PostgreSQL"
+    On PostgreSQL, `insert(..., replace=True)` currently fails with a syntax error
+    ([datajoint-python#1780](https://github.com/datajoint/datajoint-python/issues/1780)).
+    Delete the stored row and insert the new one instead.
+
+## Clean up after deleting a job's rows
+
+Deleting a job's row does not delete the entry rows it wrote, because no foreign key
+connects them. Delete them yourself, through the modeled attribute. To repeat the
+iterative computation of problem 1 from iteration 3:
+
+```python
+# The estimates after iteration 3; deleting them also deletes their Refine rows
+(Estimate & {"problem_id": 1} & "iteration > 3").delete()
+# The step that wrote iteration 4
+(Refine & {"problem_id": 1, "iteration": 3}).delete()
+```
+
+The next `populate()` runs step 3 again and writes a new iteration 4. If only the
+`Refine` row is deleted, the re-run finds iteration 4 already stored, and the choice
+above decides what happens.
+
+## Find the rows a job wrote
+
+When there is no modeled attribute to restrict on, restrict on `_prov`. The condition
+must be written as a string, because a dict restriction cannot reach a hidden attribute:
+
+```python
+# MySQL
+Estimate & f"JSON_VALUE(_prov, '$.context.table') = '{Refine.full_table_name}'"
+Estimate & "JSON_VALUE(_prov, '$.context.key.iteration') = 2"
+
+# PostgreSQL
+Estimate & f"jsonb_extract_path_text(_prov, 'context', 'table') = '{Refine.full_table_name}'"
+Estimate & "jsonb_extract_path_text(_prov, 'context', 'key', 'iteration') = '2'"
+```
+
+To read the `_prov` value itself, use SQL until 2.4; see
+[Record Data Origin](record-data-origin.md#read-the-record-back).
+
+## See also
+
+- [Writing to Entry Tables from make()](../explanation/writing-to-entry-tables.md) — when
+  and why
+- [Record Data Origin](record-data-origin.md) — capture, configuration, and querying
+  `_prov`
+- [Run Computations](run-computations.md) — `populate()` and `make()`
+- [Delete Data](delete-data.md) — cascading deletes
+
+
 ============================================================
 # Reference
 ============================================================
@@ -28910,7 +29403,7 @@ The value of an auto-populated table is that every one of its rows is a *reprodu
 
 3. **Read only upstream, restricted to the job.** A `make(key)` fetches only from tables upstream of the target — the declared ancestors reachable by following the foreign keys embedded in the primary key — and only the rows reachable from the current `key`. This key-restricted set of ancestors is the entity's *upstream cone*, exposed as `self.upstream` (see [§4.4](#44-accessing-source-data)). Reading anything else — a table that is not an ancestor, or entities under a different `key` — breaks the contract and makes the result depend on data the pipeline does not track.
 
-4. **Write the result to `self` and its Parts.** The derived result is inserted into `self` and the table's Part tables, atomically, as one unit. A `make()` *may* also write to other destinations — other Manual tables, files, external systems (the [fan-out ingestion pattern](../../explanation/fan-out-ingestion.md)) — but such writes leave the pipeline's dependency graph, so the `make()` must record the source identity at each destination (as it would at any Manual-table entry point) to keep that data traceable.
+4. **Write the result to `self` and its Parts.** The derived result is inserted into `self` and the table's Part tables, atomically, as one unit. A `make()` *may* also add new rows to entry tables (`dj.Manual`) when a foreign key from those rows to the job would be wrong or impossible: one source split across several tables, the next step of an iterative computation, the next condition of an adaptive experiment. Such rows leave the dependency graph, so their origin must be recorded: with origin capture on, the framework records the job's table and key in the hidden `_prov` attribute, and the table models any link that downstream code must follow. The rows are written in the same transaction, with keys derived from the job's key; the `make()` never changes rows that results were computed from, and it decides what happens when a target row already exists (error, verify, skip, or replace). See [Writing to Entry Tables from make()](../../explanation/writing-to-entry-tables.md). Writes to files or external systems leave the graph as well, and the `make()` must record the source identity at each destination.
 
 5. **No other result-affecting input.** Anything that changes *what* is computed must enter through a declared upstream table (typically a Lookup or Manual parameter table), so it is part of the dependency graph. `make_kwargs` forwarded through `populate(make_kwargs=...)` may *orchestrate* a run (batching, parallelism, logging) but must never *parameterize* the result — see [§4.6](#46-additional-make-arguments).
 
@@ -29828,7 +30321,7 @@ Keys are omitted when they have nothing to report: `source` when none is configu
 
 This is the design rather than a limitation. A field an operator can set is weaker evidence than one the system sets, which is what *attributable* and *contemporaneous* require of externally-sourced data. It also removes the failure mode a supported-but-optional field would have: there is nothing left for a pipeline to neglect.
 
-**Anything an author wants to record deliberately belongs in the data model**, as an ordinary visible attribute. Pipeline code can restrict and join on a modeled column; it cannot on a hidden one. The two do different jobs — `_prov` is the audit record, a modeled column is the domain link. See [Fan-Out Ingestion](../../explanation/fan-out-ingestion.md), where both appear side by side.
+**Anything an author wants to record deliberately belongs in the data model**, as an ordinary visible attribute. Pipeline code can restrict and join on a modeled column; it cannot on a hidden one. The two do different jobs — `_prov` is the audit record, a modeled column is the domain link. See [Write Entry Rows from make()](../../how-to/write-entry-rows-from-make.md), where both appear side by side.
 
 ## Configuration
 
@@ -29880,7 +30373,9 @@ Every `insert()` and `insert1()` into a Manual table that carries the column app
 
 ### Inside `make()`
 
-An insert executed inside a `make()` records the ingesting table and key in `context`. This is what makes the [fan-out ingestion pattern](../../explanation/fan-out-ingestion.md) traceable: rows written into Manual tables that carry no foreign key back to the loader still record what wrote them.
+An insert executed inside a `make()` records the ingesting table and key in `context`, for the whole call, including `make_insert` of a tripartite `make()`. This is what makes rows a `make()` adds to entry tables traceable although they carry no foreign key back to it: fan-out ingestion, iterative computations, and the other cases in [Writing to Entry Tables from make()](../../explanation/writing-to-entry-tables.md).
+
+An insert that finds its row already present leaves `_prov` as follows: with `skip_duplicates=True` the stored row keeps its original value; with `replace=True` the row is deleted and inserted again, with a new value. Replace is refused when another row depends on the stored row, and on PostgreSQL `replace=True` currently fails ([datajoint-python#1780](https://github.com/datajoint/datajoint-python/issues/1780)). Rows copied by inserting a query keep their source rows' `_prov`, or none, and do not record the ingesting context.
 
 ## Retrofitting Existing Tables
 
@@ -29982,7 +30477,7 @@ implements anything of its own for it.
 
 - [Hidden Job Metadata](job-metadata.md) — the same hidden-attribute mechanism, for the automated tiers
 - [Record Data Origin](../../how-to/record-data-origin.md) — the task-oriented guide
-- [Fan-Out Ingestion](../../explanation/fan-out-ingestion.md) — where a loader writes into tables that do not depend on it
+- [Writing to Entry Tables from make()](../../explanation/writing-to-entry-tables.md) — where a `make()` writes into tables that do not depend on it
 - [Comparison to Provenance Systems](../../explanation/comparison-to-provenance-systems.md) — what DataJoint records and what it leaves to provenance systems
 
 
@@ -38677,7 +39172,7 @@ DataJoint's `make(self, key)` convention has always been:
 Read from self's declared upstream dependencies; write to self (and its Parts).
 ```
 
-This is the **read/write boundary**: data flows in from declared ancestors and out to the target table and its Parts. Anything that crosses this boundary in another direction undermines reproducibility — a `fetch` from an undeclared table makes that dependency invisible to the FK graph; an `insert` into another table sneaks rows past it. (The full rule set is the [make() reproducibility contract](autopopulate.md#43-the-make-reproducibility-contract).)
+This is the **read/write boundary**: data flows in from declared ancestors and out to the target table and its Parts. Anything that crosses this boundary in another direction undermines reproducibility — a `fetch` from an undeclared table makes that dependency invisible to the FK graph; an `insert` into another table sneaks rows past it, unless it adds new rows to an entry table and records their origin (see [Writing to Entry Tables from make()](../../explanation/writing-to-entry-tables.md)). (The full rule set is the [make() reproducibility contract](autopopulate.md#43-the-make-reproducibility-contract).)
 
 `self.upstream` makes the read side of this boundary the path of least resistance:
 
@@ -41570,7 +42065,7 @@ Upgrade with `pip install --upgrade "datajoint>=2.3.6"`. The conda-forge package
 
 2.3.4 is a patch release on the 2.3 line. If you are upgrading from **2.3.3**:
 
-- **Rows that enter the pipeline record where they came from.** A `Manual` table can carry a hidden `_prov` attribute, declared when a deployment enables `provenance.capture` and filled on insert. Inside a pipeline provenance is structural — a computed row cannot exist without its declared upstream, so the foreign-key graph is the lineage — but at the boundary that runs out, and until now each pipeline invented its own record of external origin. `_prov` gives the boundary one shape, so that "which rows have no recorded origin" is a query rather than an audit. **No author writes it:** `insert()` takes no provenance argument, and the content comes from deployment configuration (`provenance.source`), from the connection (user, host, database, time, code version), and — for an insert running inside a `make()` — from the ingesting table and key. That last source is what makes the [fan-out ingestion pattern](../explanation/fan-out-ingestion.md) traceable without a foreign key. A field the operator can set is weaker evidence than one the system sets, which is the point for an audit; anything an author wants to record deliberately belongs in the data model as a visible attribute, where queries can reach it. A table declared before capture was enabled has no column and records nothing until `dj.deploy.add_prov_column` adds it. See [Extrinsic Provenance at Entry Tables](../reference/specs/boundary-provenance.md), [Record Data Origin](../how-to/record-data-origin.md) and [#1547](https://github.com/datajoint/datajoint-python/issues/1547).
+- **Rows that enter the pipeline record where they came from.** A `Manual` table can carry a hidden `_prov` attribute, declared when a deployment enables `provenance.capture` and filled on insert. Inside a pipeline provenance is structural — a computed row cannot exist without its declared upstream, so the foreign-key graph is the lineage — but at the boundary that runs out, and until now each pipeline invented its own record of external origin. `_prov` gives the boundary one shape, so that "which rows have no recorded origin" is a query rather than an audit. **No author writes it:** `insert()` takes no provenance argument, and the content comes from deployment configuration (`provenance.source`), from the connection (user, host, database, time, code version), and — for an insert running inside a `make()` — from the ingesting table and key. That last source is what makes the [fan-out ingestion pattern](../how-to/write-entry-rows-from-make.md#fan-out-ingestion) traceable without a foreign key. A field the operator can set is weaker evidence than one the system sets, which is the point for an audit; anything an author wants to record deliberately belongs in the data model as a visible attribute, where queries can reach it. A table declared before capture was enabled has no column and records nothing until `dj.deploy.add_prov_column` adds it. See [Extrinsic Provenance at Entry Tables](../reference/specs/boundary-provenance.md), [Record Data Origin](../how-to/record-data-origin.md) and [#1547](https://github.com/datajoint/datajoint-python/issues/1547).
 - **New settings: `provenance.capture` and `provenance.source`.** Capture defaults to **off**, like `jobs.add_job_metadata` and for the same reason: it changes the DDL of every `Manual` table declared afterwards, so upgrading to 2.3.4 leaves an unchanged schema declaring exactly what it declared under 2.3.3. `provenance.source` names the external system a process draws from, set per deployment through `DJ_PROVENANCE_SOURCE`, the config file, or the secrets directory rather than in pipeline code. See [Configuration](../reference/configuration.md#provenance-settings).
 - **Three tiers gain a second name.** `dj.Entry`, `dj.Ingest` and `dj.Compute` join `dj.Manual`, `dj.Imported` and `dj.Computed`. Each pair is one class rather than a subclass, so a table declared either way is identical — same SQL prefix, same tier detection, same `describe()` and diagram — and both names are permanent, with no deprecation and nothing to migrate. `dj.Lookup` and `dj.Part` are unchanged. The documentation keeps the original names for now; adopting the new ones as primary is slated for 2.4 ([#1546](https://github.com/datajoint/datajoint-python/issues/1546)). See [Relational Workflow Model](../explanation/relational-workflow-model.md) and [#1546](https://github.com/datajoint/datajoint-python/issues/1546).
 - **Every platform-managed column goes through the DataJoint type system.** `_job_start_time`, `_job_duration`, `_job_version`, `_prov` and `_singleton` are declared in DataJoint notation and compiled by the same path as a user attribute, so each backend's mapping comes from one place. This fixes two PostgreSQL defects: `_job_start_time` was declared as a bare `timestamp` and so took microsecond precision where MySQL got `datetime(3)` ([#1566](https://github.com/datajoint/datajoint-python/issues/1566)), and `migrate.add_job_metadata_columns` built its `ALTER` with backtick-quoted identifiers, which is a syntax error there — the retrofit had never run on PostgreSQL. Existing tables are untouched; only new declarations and retrofits change. See [#1567](https://github.com/datajoint/datajoint-python/issues/1567).

@@ -7,7 +7,7 @@
 <meta content="width=device-width,initial-scale=1" name="viewport"/>
 <link href="https://docs.datajoint.com/explanation/computation-model/" rel="canonical"/>
 <link href="../transactions/" rel="prev"/>
-<link href="../fan-out-ingestion/" rel="next"/>
+<link href="../writing-to-entry-tables/" rel="next"/>
 <link href="../../assets/images/company-logo-blue.png" rel="icon"/>
 <meta content="mkdocs-1.6.1, mkdocs-material-9.8.2" name="generator"/>
 <title>Computation Model - DataJoint Documentation</title>
@@ -641,11 +641,11 @@
 </nav>
 </li>
 <li class="md-nav__item">
-<a class="md-nav__link" href="../fan-out-ingestion/">
+<a class="md-nav__link" href="../writing-to-entry-tables/">
 <span class="md-ellipsis">
     
   
-    Fan-Out Ingestion
+    Writing to Entry Tables from make()
   
 
     
@@ -1532,6 +1532,18 @@
     
   
     Record Data Origin
+  
+
+    
+  </span>
+</a>
+</li>
+<li class="md-nav__item">
+<a class="md-nav__link" href="../../how-to/write-entry-rows-from-make/">
+<span class="md-ellipsis">
+    
+  
+    Write Entry Rows from make()
   
 
     
@@ -3159,7 +3171,7 @@ result reproducible and <code>populate()</code> safely parallel:</p>
 <li><strong>Populate-only</strong> — rows are produced only by <code>make()</code> through <code>populate()</code>, never inserted directly.</li>
 <li><strong>One entity per call, in isolation</strong> — a <code>make(key)</code> computes exactly the entity named by <code>key</code> (plus its Part rows) and shares no state across calls.</li>
 <li><strong>Read only the upstream cone</strong> — fetch only declared ancestors, restricted to the current <code>key</code> (exposed as <code>self.upstream</code>).</li>
-<li><strong>Write only to <code>self</code> and its Parts</strong> — atomically, as one unit; any fan-out write elsewhere must record the source identity.</li>
+<li><strong>Write the result to <code>self</code> and its Parts</strong> — atomically, as one unit; a <code>make()</code> may also add new rows to entry tables when a foreign key would be wrong or impossible, with their origin recorded (see <a href="../writing-to-entry-tables/">Writing to Entry Tables from make()</a>).</li>
 <li><strong>No other result-affecting input</strong> — anything that changes <em>what</em> is computed must enter through a declared upstream table.</li>
 </ol>
 <p>The full contract — with rationale and the enforcement model — is specified in the
@@ -3175,7 +3187,9 @@ result reproducible and <code>populate()</code> safely parallel:</p>
 rules — the <strong>make() reproducibility contract</strong> listed above.
 The organizing idea is a single <strong>read/write boundary</strong>: a <code>make(key)</code> reads only
 from its declared upstream dependencies, restricted to the current <code>key</code>, and
-writes only to <code>self</code> and its Part tables. Because each call sees a fixed,
+writes its result to <code>self</code> and its Part tables (it may also add new rows to entry
+tables whose origin is recorded; see
+<a href="../writing-to-entry-tables/">Writing to Entry Tables from make()</a>). Because each call sees a fixed,
 key-restricted slice of the pipeline and shares no state with other calls, every
 computed row is <em>self-contained</em> — produced by one <code>make()</code> over a specific set
 of declared inputs — which is exactly what makes results reproducible and
@@ -3405,7 +3419,7 @@ matters when a computation doesn't fit the clean split:</p>
   and never re-verified, it <em>may</em> use stochastic functions (random initialization,
   sampling) — unlike <code>make_fetch</code>, it need not be bitwise reproducible.</li>
 <li><strong><code>make_insert(key, *computed)</code> inserts the result</strong> into <code>self</code> and its
-  Part tables. It <em>always</em> runs inside the transaction, so it may additionally
+  Part tables, and any new rows the <code>make()</code> adds to entry tables. It <em>always</em> runs inside the transaction, so it may additionally
   fetch data or compute there — those reads and the write are covered by the same
   transaction, so this does not break the model.</li>
 </ul>
@@ -3413,8 +3427,8 @@ matters when a computation doesn't fit the clean split:</p>
 must not insert</strong> and <strong>(b) <code>make_compute</code> must neither fetch nor insert</strong>
 (because it runs outside the transaction) — again, observed by the author and
 checked by validation, not by the runtime. The make() reproducibility contract
-still holds overall — reads come from the upstream cone and writes go only to
-<code>self</code> and its Parts. And
+still holds overall — reads come from the upstream cone and writes go to <code>self</code>
+and its Parts, plus any new entry rows whose origin is recorded. And
 because <code>make_fetch</code> performs no writes and <code>make_compute</code> touches no database,
 both can be called and tested <strong>directly and safely</strong> (see
 <a href="#best-practices">Best Practices</a>).</p>
@@ -3569,7 +3583,7 @@ a direct <code>make()</code> call really does write to the database.</p>
 <ul>
 <li><a href="../relational-workflow-model/">Relational workflow model</a> — how computation fits DataJoint's data model.</li>
 <li><a href="../data-pipelines/">Data pipelines</a> — the pipeline abstraction that auto-populated tables extend.</li>
-<li><a href="../fan-out-ingestion/">Fan-out ingestion</a> — one ingestion step populating several entry-point tables, and where origin is recorded.</li>
+<li><a href="../writing-to-entry-tables/">Writing to Entry Tables from make()</a> — when a <code>make()</code> adds rows to entry tables (fan-out ingestion, iterative computations), and where their origin is recorded.</li>
 <li><a href="../comparison-to-provenance-systems/">Comparison to provenance systems</a> — how DataJoint's structural lineage relates to dedicated provenance tooling.</li>
 </ul>
 </article>
