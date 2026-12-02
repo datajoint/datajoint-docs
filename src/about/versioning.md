@@ -12,7 +12,7 @@ If you're using legacy DataJoint (version 0.14.x or earlier), please visit the [
 
 Releases before 2.0, including 0.14, are no longer supported and will not receive a fix.
 
-2.3.7 is the last release on the 2.3 line. The 2.3 line gets no further releases except possible security fixes; move to 2.4 when you can.
+2.3.7 is the last release on the 2.3 line. The 2.3 line gets no further releases except possible security fixes.
 
 ## Version Indicators
 
