@@ -6878,76 +6878,109 @@
 <h1 id="primary-key-rules-in-relational-operators">Primary Key Rules in Relational Operators<a class="headerlink" href="#primary-key-rules-in-relational-operators" title="Permanent link">&para;</a></h1>
 <p>In DataJoint, the result of each query operator produces a valid <strong>entity set</strong> with a well-defined <strong>entity type</strong> and <strong>primary key</strong>. This section specifies how the primary key is determined for each relational operator.</p>
 <h2 id="general-principle">General Principle<a class="headerlink" href="#general-principle" title="Permanent link">&para;</a></h2>
-<p>The primary key of a query result identifies unique entities in that result. For most operators, the primary key is preserved from the left operand. For joins, the primary key depends on the functional dependencies between the operands.</p>
+<p>The primary key of a query result identifies unique entities in that result. For most operators, the primary key is preserved from the left operand. For joins, the primary key depends on which operand determines the other.</p>
 <h2 id="integration-with-semantic-matching">Integration with Semantic Matching<a class="headerlink" href="#integration-with-semantic-matching" title="Permanent link">&para;</a></h2>
 <p>Primary key determination is applied <strong>after</strong> <a href="../semantic-matching/">semantic compatibility</a> is verified. The evaluation order is:</p>
 <ol>
 <li><strong>Semantic Check</strong>: <code>assert_join_compatibility()</code> ensures all namesakes are homologous (same lineage)</li>
-<li><strong>PK Determination</strong>: The functional dependency relationship is computed using attribute names</li>
+<li><strong>PK Determination</strong>: Whether each operand determines the other is computed from attribute names</li>
 <li><strong>Left Join Validation</strong>: If <code>left=True</code>, verify A → B</li>
 </ol>
 <p>This ordering is important because:</p>
 <ul>
 <li>After semantic matching passes, namesakes represent semantically equivalent attributes</li>
-<li>The name-based functional dependency check is therefore semantically valid</li>
+<li>The name-based determination check is therefore semantically valid</li>
 <li>Attribute names in the context of a semantically-valid join represent the same entity</li>
 </ul>
-<p>The functional dependency relationship is derived from the structure of primary keys and secondary attributes and their names in the two operands:</p>
+<p>Which operand determines the other is derived from the structure of primary keys and secondary attributes and their names in the two operands:</p>
 <ul>
 <li><code>A → B</code> holds when every attribute in PK(B) appears (by name) somewhere in A (either as a primary key or secondary attribute)</li>
 <li>After semantic matching passes, namesakes represent semantically equivalent attributes, so checking by name is valid</li>
-<li>Renamed attributes (same lineage, different names) don't participate in natural joins</li>
+<li>Renamed attributes (same lineage, different names) are not namesakes and are not matched</li>
 </ul>
 <h2 id="notation">Notation<a class="headerlink" href="#notation" title="Permanent link">&para;</a></h2>
 <p>In the examples below, <code>*</code> marks primary key attributes:</p>
 <ul>
 <li><code>A(x*, y*, z)</code> means A has primary key <code>{x, y}</code> and secondary attribute <code>z</code></li>
-<li><code>A → B</code> means "A functionally determines B" (defined below)</li>
+<li><code>A → B</code> means "A determines B" (defined below)</li>
 </ul>
 <h3 id="rules-by-operator">Rules by Operator<a class="headerlink" href="#rules-by-operator" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
 <tr>
 <th>Operator</th>
-<th>Primary Key Rule</th>
+<th>Requires</th>
+<th>Primary Key</th>
+<th>Entity Type</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>A &amp; B</code> (restriction)</td>
-<td>PK(A) — preserved from left operand</td>
+<td><code>A &amp; c</code> (restriction)</td>
+<td>—</td>
+<td>PK(A)</td>
+<td>A's</td>
 </tr>
 <tr>
-<td><code>A - B</code> (anti-restriction)</td>
-<td>PK(A) — preserved from left operand</td>
+<td><code>A - c</code> (anti-restriction)</td>
+<td>—</td>
+<td>PK(A)</td>
+<td>A's</td>
 </tr>
 <tr>
 <td><code>A.proj(...)</code> (projection)</td>
-<td>PK(A) — preserved from left operand</td>
-</tr>
-<tr>
-<td><code>A.aggr(B, ...)</code> (aggregation)</td>
-<td>PK(A) — preserved from left operand</td>
-</tr>
-<tr>
-<td><code>A.extend(B)</code> (extension)</td>
-<td>PK(A) — requires A → B</td>
+<td>Keeps PK(A); its attributes may be renamed</td>
+<td>PK(A), as renamed</td>
+<td>A's</td>
 </tr>
 <tr>
 <td><code>A * B</code> (join)</td>
-<td>Depends on functional dependencies (see below)</td>
+<td>—</td>
+<td>PK(A) if A → B; otherwise PK(B) if B → A; otherwise PK(A) ∪ PK(B)</td>
+<td>A's if A → B; B's if only B → A; otherwise pairs of one A entity and one B entity</td>
+</tr>
+<tr>
+<td><code>A.extend(B)</code> (extension)</td>
+<td>A → B</td>
+<td>PK(A)</td>
+<td>A's</td>
+</tr>
+<tr>
+<td><code>A.aggr(B, ...)</code> (aggregation)</td>
+<td>B → A</td>
+<td>PK(A)</td>
+<td>A's</td>
+</tr>
+<tr>
+<td><code>A + B</code> (union)</td>
+<td>PK(A) = PK(B); no secondary attributes in common</td>
+<td>PK(A)</td>
+<td>The one that the shared primary key identifies</td>
+</tr>
+<tr>
+<td><code>dj.U(X) &amp; A</code> (universal set, restricted)</td>
+<td>X among A's attributes</td>
+<td>X</td>
+<td>Combinations of values of X</td>
+</tr>
+<tr>
+<td><code>dj.U(X).aggr(B, ...)</code> (universal set, aggregated)</td>
+<td>X among B's attributes</td>
+<td>X</td>
+<td>Combinations of values of X</td>
 </tr>
 </tbody>
 </table>
+<p>The condition <code>c</code> is a string, a dictionary, a query expression, or a collection of these. X stands for the attributes named in <code>dj.U(...)</code>.</p>
 <h3 id="join-primary-key-rule">Join Primary Key Rule<a class="headerlink" href="#join-primary-key-rule" title="Permanent link">&para;</a></h3>
-<p>The join operator requires special handling because it combines two entity sets. The primary key of <code>A * B</code> depends on the <strong>functional dependency relationship</strong> between the operands.</p>
+<p>The join operator requires special handling because it combines two entity sets. The primary key of <code>A * B</code> depends on which operand <strong>determines</strong> the other.</p>
 <h4 id="definitions">Definitions<a class="headerlink" href="#definitions" title="Permanent link">&para;</a></h4>
-<p><strong>A → B (A functionally determines B)</strong>: Every attribute in PK(B) is in A.</p>
+<p><strong>A → B (A determines B)</strong>: Every attribute in PK(B) is in A.</p>
 <div class="highlight"><pre><span></span><code>A → B  iff  ∀b ∈ PK(B): b ∈ A
 </code></pre></div>
 <p>Since <code>PK(A) ∪ secondary(A) = all attributes in A</code>, this is equivalent to saying every attribute in B's primary key exists somewhere in A (as either a primary key or secondary attribute).</p>
-<p>Intuitively, <code>A → B</code> means that knowing A's primary key is sufficient to determine B's primary key through the functional dependencies implied by A's structure.</p>
-<p><strong>B → A (B functionally determines A)</strong>: Every attribute in PK(A) is in B.</p>
+<p>Each entity of A then matches at most one entity of B, because A's attributes hold the primary key of its match. The test reads the operands' headings, never their contents.</p>
+<p><strong>B → A (B determines A)</strong>: Every attribute in PK(A) is in B.</p>
 <div class="highlight"><pre><span></span><code>B → A  iff  ∀a ∈ PK(A): a ∈ B
 </code></pre></div>
 <h4 id="join-primary-key-algorithm">Join Primary Key Algorithm<a class="headerlink" href="#join-primary-key-algorithm" title="Permanent link">&para;</a></h4>
@@ -6980,9 +7013,10 @@
 </table>
 <p>When both <code>A → B</code> and <code>B → A</code> hold, the left operand takes precedence (use PK(A)).</p>
 <h4 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">&para;</a></h4>
+<p>In every example on this page, an attribute that both operands have is a copy of one declared primary key attribute: declared in one operand and inherited through a foreign key by the other, or inherited by both from a common parent. The two therefore share a lineage. A secondary attribute declared in the table itself has no lineage, and a join on it is rejected (see <a href="../semantic-matching/#namesakes-without-lineage">Namesakes Without Lineage</a>).</p>
 <p><strong>Example 1: B → A</strong>
 <div class="highlight"><pre><span></span><code>A: x*, y*
-B: x*, z*, y    (y is secondary in B, so z → y)
+B: x*, z*, y    (y is a secondary attribute of B, inherited through a foreign key)
 </code></pre></div></p>
 <ul>
 <li>A → B? PK(B) = {x, z}. Is z in PK(A) or secondary in A? No (z not in A). <strong>No.</strong></li>
@@ -6990,8 +7024,8 @@ B: x*, z*, y    (y is secondary in B, so z → y)
 <li>Result: <strong>PK(A * B) = {x, z}</strong> with B's attributes first.</li>
 </ul>
 <p><strong>Example 2: Both directions (bijection-like)</strong>
-<div class="highlight"><pre><span></span><code>A: x*, y*, z    (z is secondary in A)
-B: y*, z*, x    (x is secondary in B)
+<div class="highlight"><pre><span></span><code>A: x*, y*, z    (z is a secondary attribute of A, inherited through a foreign key)
+B: y*, z*, x    (x is a secondary attribute of B, inherited through a foreign key)
 </code></pre></div></p>
 <ul>
 <li>A → B? PK(B) = {y, z}. Is z in PK(A) or secondary in A? Yes (secondary). <strong>Yes.</strong></li>
@@ -7000,14 +7034,14 @@ B: y*, z*, x    (x is secondary in B)
 </ul>
 <p><strong>Example 3: Neither direction</strong>
 <div class="highlight"><pre><span></span><code>A: x*, y*
-B: z*, x    (x is secondary in B)
+B: z*, x    (x is a secondary attribute of B, inherited through a foreign key)
 </code></pre></div></p>
 <ul>
 <li>A → B? PK(B) = {z}. Is z in PK(A) or secondary in A? No. <strong>No.</strong></li>
 <li>B → A? PK(A) = {x, y}. Is y in PK(B) or secondary in B? No (y not in B). <strong>No.</strong></li>
 <li>Result: <strong>PK(A * B) = {x, y, z}</strong> (union) with A's attributes first.</li>
 </ul>
-<p><strong>Example 4: A → B (subordinate relationship)</strong>
+<p><strong>Example 4: B → A (each Trial belongs to one Session)</strong>
 <div class="highlight"><pre><span></span><code>Session: session_id*
 Trial: session_id*, trial_num*    (references Session)
 </code></pre></div></p>
@@ -7026,15 +7060,15 @@ Trial: session_id*, trial_num*    (references Session)
 <li>Verify non-commutativity: <code>A * B</code> vs <code>B * A</code> may differ in PK and order</li>
 </ul>
 <h3 id="design-tradeoff-predictability-vs-minimality">Design Tradeoff: Predictability vs. Minimality<a class="headerlink" href="#design-tradeoff-predictability-vs-minimality" title="Permanent link">&para;</a></h3>
-<p>The join primary key rule prioritizes <strong>predictability</strong> over <strong>minimality</strong>. In some cases, the resulting primary key may not be minimal (i.e., it may contain functionally redundant attributes).</p>
+<p>The join primary key rule prioritizes <strong>predictability</strong> over <strong>minimality</strong>. In some cases, the resulting primary key may not be minimal (i.e., it may contain redundant attributes).</p>
 <p><strong>Example of non-minimal result:</strong>
 <div class="highlight"><pre><span></span><code>A: x*, y*
-B: z*, x    (x is secondary in B, so z → x)
+B: z*, x    (x is a secondary attribute of B, inherited through a foreign key)
 </code></pre></div></p>
 <p>The mathematically minimal primary key for <code>A * B</code> would be <code>{y, z}</code> because:</p>
 <ul>
-<li><code>z → x</code> (from B's structure)</li>
-<li><code>{y, z} → {x, y, z}</code> (z gives us x, and we have y)</li>
+<li>each value of <code>z</code> has one value of <code>x</code> (from B's structure)</li>
+<li><code>{y, z}</code> therefore fixes <code>{x, y, z}</code> (z gives us x, and we have y)</li>
 </ul>
 <p>However, <code>{y, z}</code> is problematic:</p>
 <ul>
@@ -7047,9 +7081,9 @@ B: z*, x    (x is secondary in B, so z → x)
 <ul>
 <li>Is immediately recognizable as "one A entity paired with one B entity"</li>
 <li>Contains A's full primary key and B's full primary key</li>
-<li>May have redundancy (<code>x</code> is determined by <code>z</code>) but is semantically clear</li>
+<li>May have redundancy (<code>z</code> fixes <code>x</code>) but is semantically clear</li>
 </ul>
-<p><strong>Rationale:</strong> Users can always project away redundant attributes if they need the minimal key. But starting with a predictable, interpretable primary key reduces confusion and errors.</p>
+<p><strong>Rationale:</strong> A predictable, interpretable primary key reduces confusion and errors. Projection keeps the whole primary key, so a query that needs the smaller key constructs it explicitly, as <code>dj.U('y', 'z') &amp; (A * B)</code>.</p>
 <h3 id="attribute-ordering">Attribute Ordering<a class="headerlink" href="#attribute-ordering" title="Permanent link">&para;</a></h3>
 <p>The primary key attributes always appear <strong>first</strong> in the result's attribute list, followed by secondary attributes. When <code>B → A</code> (and not <code>A → B</code>), the join is conceptually reordered as <code>B * A</code> to maintain this invariant:</p>
 <ul>
@@ -7060,12 +7094,12 @@ B: z*, x    (x is secondary in B, so z → x)
 <h3 id="non-commutativity">Non-Commutativity<a class="headerlink" href="#non-commutativity" title="Permanent link">&para;</a></h3>
 <p>With these rules, join is <strong>not commutative</strong> in terms of:</p>
 <ol>
-<li><strong>Primary key selection</strong>: <code>A * B</code> may have a different PK than <code>B * A</code> when functional dependency holds in one direction but not the other</li>
+<li><strong>Primary key selection</strong>: <code>A * B</code> and <code>B * A</code> have different primary keys only when both <code>A → B</code> and <code>B → A</code> hold and PK(A) ≠ PK(B): each order takes its left operand's key. When the dependency holds in one direction only, or in neither, both orders have the same primary key attributes</li>
 <li><strong>Attribute ordering</strong>: The left operand's attributes appear first (unless B → A)</li>
 </ol>
 <p>The <strong>result set</strong> (the actual rows returned) remains the same regardless of order, but the <strong>schema</strong> (primary key and attribute order) may differ.</p>
 <h3 id="left-join-constraint">Left Join Constraint<a class="headerlink" href="#left-join-constraint" title="Permanent link">&para;</a></h3>
-<p>For left joins (<code>A.join(B, left=True)</code>), the functional dependency <strong>A → B is required</strong>.</p>
+<p>For left joins (<code>A.join(B, left=True)</code>), the condition <strong>A → B is required</strong>.</p>
 <p><strong>Why this constraint exists:</strong></p>
 <p>In a left join, all rows from A are retained even if there's no matching row in B. For unmatched rows, B's attributes are NULL. This creates a problem for primary key validity:</p>
 <table>
@@ -7105,13 +7139,15 @@ Left join attempt: FAILS because z could be NULL for unmatched A rows
 <div class="highlight"><pre><span></span><code>Session: session_id*, date
 Trial: session_id*, trial_num*, stimulus    (references Session)
 
-Session.join(Trial, left=True)  # OK: Session → Trial
-# PK = {session_id}, all sessions retained even without trials
+Trial.join(Session, left=True)  # OK: Trial → Session
+# PK = {session_id, trial_num}, every trial retained
+
+Session.join(Trial, left=True)  # Error: trial_num is not in Session
 </code></pre></div></p>
 <p><strong>Error message:</strong>
 <div class="highlight"><pre><span></span><code>DataJointError: Left join requires the left operand to determine the right operand (A → B).
-The following attributes from the right operand's primary key are not determined by
-the left operand: ['z']. Use an inner join or restructure the query.
+The following attributes from the right operand's primary key are not in the left
+operand: ['z']. Use an inner join or restructure the query.
 </code></pre></div></p>
 <h3 id="conceptual-note-left-join-as-extension">Conceptual Note: Left Join as Extension<a class="headerlink" href="#conceptual-note-left-join-as-extension" title="Permanent link">&para;</a></h3>
 <p>When <code>A → B</code>, the left join <code>A.join(B, left=True)</code> is conceptually distinct from the general join operator <code>A * B</code>. It is better understood as an <strong>extension</strong> operation rather than a join:</p>
@@ -7136,7 +7172,7 @@ the left operand: ['z']. Use an inner join or restructure the query.
 </tr>
 <tr>
 <td>Primary key</td>
-<td>Depends on functional dependencies</td>
+<td>Depends on which operand determines the other</td>
 <td>Always PK(A)</td>
 </tr>
 <tr>
@@ -7196,7 +7232,7 @@ the left operand: ['z']. Use an inner join or restructure the query.
 <span class="n">A</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">B</span><span class="p">,</span> <span class="n">left</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">allow_nullable_pk</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>  <span class="c1"># PK = PK(A) ∪ PK(B)</span>
 </code></pre></div>
 <h4 id="when-to-use-it">When to Use It<a class="headerlink" href="#when-to-use-it" title="Permanent link">&para;</a></h4>
-<p>This parameter is primarily <strong>internal</strong>. It exists because aggregation (<code>aggr</code>) needs a left join but has the opposite functional dependency requirement (<code>B → A</code> instead of <code>A → B</code>). The bypass is safe in aggregation because the <code>GROUP BY</code> clause resets the primary key to <code>PK(A)</code>.</p>
+<p>This parameter is primarily <strong>internal</strong>. It exists because aggregation (<code>aggr</code>) needs a left join but has the opposite requirement (<code>B → A</code> instead of <code>A → B</code>). The bypass is safe in aggregation because the <code>GROUP BY</code> clause resets the primary key to <code>PK(A)</code>.</p>
 <p>Users should generally avoid this parameter. If you need left join behavior without <code>A → B</code>:</p>
 <ul>
 <li>Use <code>extend()</code> if A should determine B (restructure your query)</li>

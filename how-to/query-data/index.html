@@ -6686,8 +6686,7 @@
 </code></pre></div>
 <h2 id="chain-operations">Chain Operations<a class="headerlink" href="#chain-operations" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="n">result</span> <span class="o">=</span> <span class="p">(</span>
-    <span class="n">Subject</span>
-    <span class="o">&amp;</span> <span class="s2">"sex = 'M'"</span>
+    <span class="p">(</span><span class="n">Subject</span> <span class="o">&amp;</span> <span class="s2">"sex = 'M'"</span><span class="p">)</span>
     <span class="o">*</span> <span class="n">Session</span>
     <span class="o">&amp;</span> <span class="s2">"duration &gt; 30"</span>
 <span class="p">)</span><span class="o">.</span><span class="n">proj</span><span class="p">(</span><span class="s1">'species'</span><span class="p">,</span> <span class="s1">'session_date'</span><span class="p">,</span> <span class="s1">'duration'</span><span class="p">)</span>
@@ -6721,7 +6720,7 @@
 </table>
 <p>Use parentheses for clarity:</p>
 <div class="highlight"><pre><span></span><code><span class="p">(</span><span class="n">Subject</span> <span class="o">&amp;</span> <span class="n">condition</span><span class="p">)</span> <span class="o">*</span> <span class="n">Session</span>    <span class="c1"># Restrict then join</span>
-<span class="n">Subject</span> <span class="o">*</span> <span class="p">(</span><span class="n">Session</span> <span class="o">&amp;</span> <span class="n">condition</span><span class="p">)</span>    <span class="c1"># Join then restrict</span>
+<span class="n">Subject</span> <span class="o">*</span> <span class="p">(</span><span class="n">Session</span> <span class="o">&amp;</span> <span class="n">condition</span><span class="p">)</span>    <span class="c1"># Restrict Session, then join</span>
 </code></pre></div>
 <h2 id="view-query">View Query<a class="headerlink" href="#view-query" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="c1"># See generated SQL</span>

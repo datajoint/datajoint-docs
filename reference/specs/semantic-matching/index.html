@@ -4765,6 +4765,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#namesakes-without-lineage" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Namesakes Without Lineage
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#missing-lineage-warning" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -7099,6 +7110,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#namesakes-without-lineage" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Namesakes Without Lineage
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#missing-lineage-warning" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -7260,7 +7282,7 @@
 <li><code>other</code>: Another query expression to join with</li>
 <li><code>semantic_check</code> (bool): If <code>True</code> (default), raise error on non-homologous namesakes. If <code>False</code>, perform natural join without lineage checking.</li>
 </ul>
-<p><strong>Raises</strong>: <code>DataJointError</code> if <code>semantic_check=True</code> and namesake attributes have different lineages.</p>
+<p><strong>Raises</strong>: <code>DataJointError</code> if <code>semantic_check=True</code> and namesake attributes have different lineages or no lineage.</p>
 <h4 id="exprrestrictother-semantic_checktrue"><code>expr.restrict(other, semantic_check=True)</code><a class="headerlink" href="#exprrestrictother-semantic_checktrue" title="Permanent link">&para;</a></h4>
 <p>Restrict expression with optional semantic checking.</p>
 <div class="highlight"><pre><span></span><code><span class="n">result</span> <span class="o">=</span> <span class="n">A</span><span class="o">.</span><span class="n">restrict</span><span class="p">(</span><span class="n">B</span><span class="p">)</span>                        <span class="c1"># semantic_check=True (default)</span>
@@ -7271,7 +7293,7 @@
 <li><code>other</code>: Restriction condition (expression, dict, string, etc.)</li>
 <li><code>semantic_check</code> (bool): If <code>True</code> (default), raise error on non-homologous namesakes when restricting by another expression. If <code>False</code>, no lineage checking.</li>
 </ul>
-<p><strong>Raises</strong>: <code>DataJointError</code> if <code>semantic_check=True</code> and namesake attributes have different lineages.</p>
+<p><strong>Raises</strong>: <code>DataJointError</code> if <code>semantic_check=True</code> and namesake attributes have different lineages or no lineage.</p>
 <h3 id="operators">Operators<a class="headerlink" href="#operators" title="Permanent link">&para;</a></h3>
 <h4 id="a-b-join"><code>A * B</code> (Join)<a class="headerlink" href="#a-b-join" title="Permanent link">&para;</a></h4>
 <p>Equivalent to <code>A.join(B, semantic_check=True)</code>.</p>
@@ -7281,7 +7303,7 @@
 <p>Restriction with negation. Semantic checking applies.</p>
 <p>To bypass semantic checking: <code>A.restrict(dj.Not(B), semantic_check=False)</code></p>
 <h4 id="a-b-union"><code>A + B</code> (Union)<a class="headerlink" href="#a-b-union" title="Permanent link">&para;</a></h4>
-<p>Union of expressions. Requires all namesake attributes to have matching lineage.</p>
+<p>Union of expressions. The operands must have the same primary key and no secondary attribute in common. When either operand has secondary attributes, the union is computed as <code>A.join(B, left=True)</code> combined with <code>B - A</code>, and both steps check the lineage of the primary key attributes. When neither operand has secondary attributes, the union is a plain SQL <code>UNION</code> of the primary keys and does not compare lineage.</p>
 <h3 id="universal-set-dju">Universal Set (<code>dj.U</code>)<a class="headerlink" href="#universal-set-dju" title="Permanent link">&para;</a></h3>
 <h4 id="valid-operations">Valid Operations<a class="headerlink" href="#valid-operations" title="Permanent link">&para;</a></h4>
 <div class="highlight"><pre><span></span><code><span class="n">dj</span><span class="o">.</span><span class="n">U</span><span class="p">(</span><span class="s1">'a'</span><span class="p">,</span> <span class="s1">'b'</span><span class="p">)</span> <span class="o">&amp;</span> <span class="n">A</span>           <span class="c1"># Restriction: promotes a, b to PK</span>
@@ -7346,6 +7368,28 @@
 (university.student.id vs university.course.id).
 Use .proj() to rename one of the attributes.
 </code></pre></div>
+<h3 id="namesakes-without-lineage">Namesakes Without Lineage<a class="headerlink" href="#namesakes-without-lineage" title="Permanent link">&para;</a></h3>
+<p>A secondary attribute declared in a table and an attribute computed in a projection have no lineage. When both operands have such an attribute under one name:</p>
+<div class="highlight"><pre><span></span><code>DataJointError: Cannot join on attribute `name`: neither side inherits it through
+a foreign key, so the two are unrelated. Use .proj() to rename or exclude it on
+one side.
+</code></pre></div>
+<p>When one operand's attribute has a lineage and the other's has none:</p>
+<div class="highlight"><pre><span></span><code>DataJointError: Cannot join on attribute `image_id`: one side traces it to
+imaging.image.image_id, but the other does not inherit it through a foreign key,
+so the two are unrelated. Use .proj() to rename or exclude it on one side.
+</code></pre></div>
+<div class="admonition version-changed">
+<p class="admonition-title">Changed in 2.3.7</p>
+<p>Through release 2.3.6, both conditions raise one message, which suggests rebuilding lineage:</p>
+<div class="highlight"><pre><span></span><code>DataJointError: Cannot join on attribute `name`: lineage missing on one side
+(None vs ...). This usually indicates a stale `~lineage` entry from an older
+DataJoint version or an incomplete declare. Run `schema.rebuild_lineage()` to
+recompute lineage from current FK definitions. If the lineages are genuinely
+different, use `.proj()` to rename one of the attributes.
+</code></pre></div>
+<p>A rebuild gives a declared secondary attribute or a computed one no lineage. Rename or exclude it with <code>.proj()</code>.</p>
+</div>
 <h3 id="missing-lineage-warning">Missing Lineage Warning<a class="headerlink" href="#missing-lineage-warning" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>WARNING: Semantic check disabled: ~lineage table not found.
 To enable semantic matching, rebuild lineage with: schema.rebuild_lineage()

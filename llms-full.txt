@@ -1,6 +1,6 @@
 # DataJoint Documentation (Full)
 
-Generated: 2026-12-02 23:17:18 UTC
+Generated: 2026-12-04 19:53:22 UTC
 Commit: unknown
 Branch: unknown
 
@@ -3057,11 +3057,11 @@ deploy.set_replica_identity(schema, mode="default", dry_run=False)
 
 # Query Algebra
 
-DataJoint provides a powerful query algebra built on five core operators: restriction, join, projection, aggregation, and union. These operators work on **entity sets** (query expressions) and always return entity sets, enabling arbitrary composition.
+DataJoint queries are written in a query algebra whose operators are restriction, anti-restriction, projection, join, extension, aggregation, and union. The universal set `dj.U` supplies an entity set for attributes that are the primary key of no table. Every operator takes **entity sets** (tables and other query expressions) and returns an entity set, so any result can be the operand of another operator.
 
 ## Algebraic Closure
 
-A fundamental property of DataJoint's query algebra is **algebraic closure**: every query result is itself a valid entity set with a well-defined **entity type** — you always know what kind of entity the result represents, identified by a specific primary key. Unlike SQL where query results are unstructured "bags of rows," DataJoint determines the entity type of each result based on the operator and the functional dependencies between operands.
+A fundamental property of DataJoint's query algebra is **algebraic closure**: every query result is itself a valid entity set with a well-defined **entity type** — you always know what kind of entity the result represents, identified by a specific primary key. Unlike SQL where query results are unstructured "bags of rows," DataJoint determines the entity type of each result from the operator and from which operand determines the other.
 
 This means operators can be chained indefinitely — the output of any operation is a valid input to any other operation. See [Primary Keys](../reference/specs/primary-keys.md/) for the precise rules.
 
@@ -3071,23 +3071,27 @@ This means operators can be chained indefinitely — the output of any operation
 graph LR
     A[Entity Set] --> R[Restriction &]
     A --> J[Join *]
-    A --> E[Extend .extend]
+    A --> E[Extension .extend]
     A --> P[Projection .proj]
     A --> G[Aggregation .aggr]
     A --> U[Union +]
+    A --> V[Universal set dj.U]
     R --> B[Entity Set]
     J --> B
     E --> B
     P --> B
     G --> B
     U --> B
+    V --> B
 ```
 
-## Restriction (`&` and `-`)
+## Restriction and Anti-restriction (`&`, `-`)
 
 Filter entities based on conditions.
 
-### Include (`&`)
+### Restriction (`&`)
+
+`A & c` keeps the entities of `A` that match the condition `c`.
 
 ```python
 # Mice born after 2024
@@ -3100,7 +3104,9 @@ Session & {'mouse_id': 42}
 Session & (Mouse & "strain = 'C57BL/6'")
 ```
 
-### Exclude (`-`)
+### Anti-restriction (`-`)
+
+`A - c` keeps the entities of `A` that do not match it.
 
 ```python
 # Mice NOT in the study
@@ -3142,9 +3148,31 @@ DataJoint joins are **natural joins** that:
 - Respect declared dependencies (no accidental matches)
 - Produce the intersection of matching entities
 
-### Extend (`.extend()`)
+### Primary Key of a Join
 
-Add attributes from another entity set while preserving all entities in the original set.
+`A` **determines** `B`, written `A → B`, when every primary key attribute of `B` is an attribute of `A`, primary or secondary. Each entity of `A` then matches at most one entity of `B`.
+
+| Case | Primary key of `A * B` | Each row is |
+|------|------------------------|-------------|
+| `A → B` | PK(A) | An entity of `A` |
+| `B → A` only | PK(B) | An entity of `B` |
+| Neither | PK(A) ∪ PK(B) | A pair: one entity of `A` and one of `B` |
+
+```python
+# Trial contains Session's primary key, so Trial → Session
+Session * Trial
+# PK: (session_id, trial_num), the same as Trial's: one row per trial
+
+# Neither determines the other
+Mouse * Experimenter
+# PK: (mouse_id, experimenter_id): one row per pair
+```
+
+`A * B` and `B * A` return the same rows. See [Primary Keys](../reference/specs/primary-keys.md) for the full rule, with examples of each case.
+
+## Extension (`.extend()`)
+
+Attach the attributes of another entity set to every entity of the left operand.
 
 ```python
 # Add session info to each trial
@@ -3156,26 +3184,26 @@ SpikeTime.extend(Neuron)  # Adds cell_type, depth to SpikeTime
 
 **How it differs from join:**
 
-- **Join (`*`)**: Returns only matching entities (inner join), primary key is the union of both PKs
-- **Extend**: Returns all entities from the left side (left join), primary key stays as the left side's PK
+- **Join (`*`)**: Returns only the entities that match. The primary key follows the rule above.
+- **Extension**: Returns every entity of the left operand, with NULL in the added attributes where nothing matches. The primary key is the left operand's.
 
 **Primary key formation:**
 
 ```python
-# Join: PK is union of both primary keys
+# Join: Trial determines Session, so the PK is Trial's
 result = Session * Trial
 # PK: (session_id, trial_num)
 
-# Extend: PK stays as left side's PK
+# Extension: PK stays as the left operand's
 result = Trial.extend(Session)
 # PK: (session_id, trial_num) - same as Trial
 # session_date is added as a non-primary attribute
 ```
 
-**Requirement:** The left side must **determine** the right side. This means all primary key attributes from the right side must exist in the left side. This requirement ensures:
+**Requirement:** The left operand must **determine** the right operand: every primary key attribute of the right operand must exist in the left operand. This requirement ensures:
 
-1. Every entity in the left side can match at most one entity in the right side
-2. The left side's primary key uniquely identifies entities in the result
+1. Every entity in the left operand can match at most one entity in the right operand
+2. The left operand's primary key uniquely identifies entities in the result
 3. No NULL values appear in the result's primary key
 
 ```python
@@ -3191,13 +3219,24 @@ Session.extend(Trial)  ✗  # Error: trial_num not in Session
 # A session has multiple trials - PK would be ambiguous
 ```
 
-**Why use extend?**
+A join drops the entities of the left operand that have no match, and extension keeps them. An entity has no match when its optional reference is empty, when the right operand is restricted, or when the two tables share a parent and the right one has no row for the entity.
 
-1. **Preserve all entities**: When you need attributes from a parent but want to keep all children (even orphans)
-2. **Clear intent**: Expresses "add attributes" rather than "combine entity sets"
-3. **No filtering**: Guarantees the same number of entities in the result
+```python
+# Session declares an optional reference: -> [nullable] Experimenter
+Session * Experimenter         # Only the sessions that name an experimenter
+Session.extend(Experimenter)   # Every session; NULL where none is named
 
-Think of extend as projection-like: it adds attributes to existing entities without changing which entities are present.
+# Restricted right operand
+Trial.extend(Session & "session_date > '2024-01-01'")
+# Every trial; session_date is NULL for trials of sessions on or before that date
+```
+
+!!! version-changed "Changed in 2.3.7"
+    Through release 2.3.6, a restriction on the right operand is applied after the left join, which drops the entities of the left operand that the restriction leaves without a match, as a join does. The same holds for aggregation and for a union of operands with secondary attributes, which use the same left join. From 2.3.7, these entities are kept.
+
+When every entity of the left operand has a match, as under a required foreign key to an unrestricted table, `A.extend(B)` returns the same rows as `A * B`.
+
+Extension is projection-like: it adds attributes to existing entities without changing which entities are present.
 
 ## Projection (`.proj()`)
 
@@ -3230,46 +3269,65 @@ Session.proj(
 ### Aggregate in projection
 
 ```python
-# Count recordings per session
-Session.aggr(Recording, n_recordings='COUNT(*)')
+# Count trials per session
+Session.aggr(Trial, n_trials='COUNT(trial_num)')
 ```
 
 ## Aggregation (`.aggr()`)
 
-Summarize across groups.
+`A.aggr(B, ...)` computes, for each entity of `A`, summaries over the entities of `B` that match it. `B` must contain every primary key attribute of `A`. The result has one row per entity of `A`, with `A`'s primary key. An entity with no match is kept and summarized over no entities: a count of its matches is zero, and an aggregate that is undefined over an empty set, such as an average, is NULL.
 
 ```python
-# Average spike rate per neuron
-Neuron.aggr(
-    SpikeTime,
-    avg_rate='AVG(spike_rate)',
-    total_spikes='COUNT(*)'
-)
-
-# Statistics per session
+# Trials per session and their success rate
 Session.aggr(
     Trial,
-    n_trials='COUNT(*)',
+    n_trials='COUNT(trial_num)',
     success_rate='AVG(success)'
 )
+
+# Average spike rate per neuron
+Neuron.aggr(SpikeTime, avg_rate='AVG(spike_rate)')
 ```
+
+To count matches, count a primary key attribute of `B` that `A` does not have, such as `trial_num`. `COUNT(*)` returns 1 for an entity with no match, because it counts the row that the underlying left join pads with NULLs.
 
 ## Union (`+`)
 
-Combine entity sets with the same attributes.
+Combine two entity sets that have the same primary key and no secondary attributes in common. An entity present in both operands appears once, with the secondary attributes of both. An entity present in only one has NULL in the other's secondary attributes.
 
 ```python
-# All subjects from two studies
-StudyA_Subjects + StudyB_Subjects
+# Both tables are keyed by Session's primary key and declare different
+# secondary attributes: one row per session that has either summary
+BehaviorSummary + ImagingSummary
 
-# Combine results from different analyses
-AnalysisV1 + AnalysisV2
+# Both keyed by Session's primary key, with secondary attributes of the
+# same names: combine their keys
+AnalysisV1.proj() + AnalysisV2.proj()
 ```
 
 Requirements:
 
-- Same primary key structure
-- Compatible attribute types
+- The same primary key
+- No secondary attribute names in common
+
+## Universal Sets (`dj.U`)
+
+`dj.U('a', 'b')` stands for the entity set of all value combinations of the named attributes, with those attributes as its primary key. It appears in two forms: restricted by a query expression, and as the left operand of an aggregation.
+
+```python
+# The distinct session dates, as an entity set keyed by session_date
+dj.U('session_date') & Session
+
+# Sessions per date
+dj.U('session_date').aggr(Session, n='COUNT(*)')
+
+# One row that summarizes all sessions
+dj.U().aggr(Session, n='COUNT(*)', mean_duration='AVG(duration)')
+```
+
+A universal set is for grouping attributes that are the primary key of no table. When a table has them as its primary key, aggregate over that table: `Experimenter.aggr(Session, n='COUNT(session_id)')` returns every experimenter, including those with no sessions, whereas `dj.U('experimenter_id').aggr(Session, n='COUNT(*)')` returns only the experimenters that appear in `Session`. If the reference to `Experimenter` is nullable, the `dj.U` form also returns one row with NULL `experimenter_id`, which counts the sessions that name no experimenter.
+
+See the [Query Algebra Specification](../reference/specs/query-algebra.md#8-universal-sets-dju) for the accepted and rejected forms.
 
 ## Operator Composition
 
@@ -3296,7 +3354,7 @@ See [Semantic Matching](semantic-matching.md) for details.
 
 These concepts were first introduced in Yatsenko et al., 2018[^1].
 
-[^1]: Yatsenko D, Walker EY, Tolias AS (2018). DataJoint Elements: Data Workflows for Neurophysiology. [arXiv:1807.11104](https://doi.org/10.48550/arXiv.1807.11104)
+[^1]: Yatsenko D, Walker EY, Tolias AS (2018). DataJoint: A Simpler Relational Data Model. [arXiv:1807.11104](https://doi.org/10.48550/arXiv.1807.11104)
 
 ## Fetching Results
 
@@ -3323,15 +3381,14 @@ row = (query & key).fetch1()
 
 | Operator | Symbol/Method | Purpose |
 |----------|---------------|---------|
-| Restriction | `&`, `-` | Filter entities |
-| Join | `*` | Combine entity sets (inner join) |
-| Extend | `.extend()` | Add attributes (left join) |
-| Projection | `.proj()` | Select/transform attributes |
-| Aggregation | `.aggr()` | Summarize groups |
-| Union | `+` | Combine parallel sets |
-
-These core operators, combined with workflow-aware join semantics, provide
-complete query capability for scientific data pipelines.
+| Restriction | `&` | Keep the entities that match a condition |
+| Anti-restriction | `-` | Keep the entities that do not match it |
+| Join | `*` | Combine the matching entities of two sets |
+| Extension | `.extend()` | Add another set's attributes, keeping every entity |
+| Projection | `.proj()` | Select, rename, and compute attributes |
+| Aggregation | `.aggr()` | Summarize the matching entities of another set |
+| Union | `+` | Combine sets that have the same primary key |
+| Universal set | `dj.U()` | Key an entity set by attributes that are the primary key of no table |
 
 
 ---
@@ -4085,7 +4142,7 @@ Two attributes are **homologous** if they share the same lineage—that is, they
 
 ### All Binary Operators Use Semantic Matching
 
-Semantic matching applies to **all binary operators** that combine two query expressions, not just join:
+Semantic matching applies to the binary operators that combine two query expressions, not just join. Union checks lineage only in part, as described below the table:
 
 | Operator | Syntax | Semantic Check |
 |----------|--------|----------------|
@@ -4094,9 +4151,9 @@ Semantic matching applies to **all binary operators** that combine two query exp
 | Anti-restriction | `A - B` | Namesakes must be homologous |
 | Aggregation | `A.aggr(B, ...)` | Namesakes must be homologous |
 | Extension | `A.extend(B)` | Namesakes must be homologous |
-| Union | `A + B` | Namesakes must be homologous |
+| Union | `A + B` | Same primary key; no secondary attribute in common |
 
-In each case, DataJoint verifies that any common attribute names between the two operands share the same lineage before proceeding with the operation.
+For join, restriction, anti-restriction, aggregation, and extension, DataJoint verifies that any common attribute names between the two operands share the same lineage before proceeding with the operation. Union requires the same primary key and no secondary attribute in common. It compares the lineage of the primary key only when an operand has secondary attributes, because it then combines a left join with an anti-restriction, and both check lineage. A union of two operands that have only primary key attributes does not compare lineage.
 
 These concepts were first introduced in Yatsenko et al., 2018[^1].
 
@@ -4147,6 +4204,8 @@ schema_name.table_name.attribute_name
 | Native secondary | `None` |
 | Computed (in projection) | `None` |
 
+Only attributes with a lineage can be matched. A secondary attribute declared in a table describes that table's entities and has no lineage, so two operands that share one are rejected until it is renamed or projected away on one side. The rule holds even when both operands are restrictions of the same table.
+
 ### Example
 
 ```python
@@ -4184,7 +4243,7 @@ Notice that `Trial.session_id` has the same lineage as `Session.session_id` beca
 | **Homologous attributes** | Attributes with the same lineage |
 | **Namesake attributes** | Attributes with the same name |
 | **Homologous namesakes** | Same name AND same lineage — used for join matching |
-| **Non-homologous namesakes** | Same name BUT different lineage — cause join errors |
+| **Non-homologous namesakes** | Same name BUT different lineage, or no lineage — cause join errors |
 
 ## Semantic Matching Rules
 
@@ -4194,7 +4253,7 @@ When two expressions are joined, DataJoint checks all namesake attributes (attri
 |----------|--------|
 | Same name, same lineage (both non-null) | **Match** — attributes are joined |
 | Same name, different lineage | **Error** — non-homologous namesakes |
-| Same name, either lineage is null | **Error** — cannot verify homology |
+| Same name, either attribute has no lineage | **Error** — an attribute without lineage is never matched |
 | Different names | **No match** — attributes kept separate |
 
 ## When Semantic Matching Fails
@@ -4258,13 +4317,22 @@ migrate.rebuild_lineage(schema, dry_run=True)   # show what would change
 migrate.rebuild_lineage(schema, dry_run=False)  # apply
 ```
 
-This is also the recovery path when a join fails with:
+Two errors report a namesake without lineage:
 
+```text
+DataJointError: Cannot join on attribute `X`: neither side inherits it through
+a foreign key, so the two are unrelated. Use .proj() to rename or exclude it on
+one side.
+
+DataJointError: Cannot join on attribute `X`: one side traces it to
+schema.table.X, but the other does not inherit it through a foreign key, so the
+two are unrelated. Use .proj() to rename or exclude it on one side.
 ```
-DataJointError: Cannot join on attribute `X`: lineage missing on one side
-(None vs ...). This usually indicates a stale `~lineage` entry from an older
-DataJoint version or an incomplete declare. Run `schema.rebuild_lineage()` ...
-```
+
+The attribute named is usually a secondary attribute declared in the table, or one computed in a projection. Such an attribute has no lineage, and a rebuild gives it none: rename or exclude it with `.proj()`, as the message says. A rebuild is the remedy only for a primary key attribute, or an attribute inherited through a foreign key, whose `~lineage` row is missing.
+
+!!! version-changed "Changed in 2.3.7"
+    Through release 2.3.6, both conditions raise ``Cannot join on attribute `X`: lineage missing on one side (None vs ...)``, and the message suggests `schema.rebuild_lineage()`. For a declared secondary attribute or a computed one, the remedy on those releases is the same: rename or exclude it with `.proj()`.
 
 `rebuild_lineage()` is safe to run on a healthy schema — it's idempotent and produces the same end state regardless of starting condition.
 
@@ -8113,7 +8181,7 @@ This tutorial covers how to query data in DataJoint. You'll learn:
 - **Top** (`dj.Top`) — Limiting and ordering results
 - **Projection** (`.proj()`) — Selecting and computing columns
 - **Join** (`*`) — Combining tables
-- **Extension** (`.extend()`) — Adding optional attributes
+- **Extension** (`.extend()`) — Adding the attributes of a related table
 - **Aggregation** (`.aggr()`) — Grouping and summarizing
 - **Fetching** — Retrieving data in various formats
 
@@ -8437,7 +8505,7 @@ Join combines tables on shared attributes. Unlike SQL, which offers many join va
 
 The `*` operator:
 - Matches only **semantically compatible** attributes (same name AND same origin via foreign key lineage)
-- Produces a result with a **valid primary key** determined by functional dependencies
+- Gives the result the primary key of the operand that determines the other; when neither does, the result's primary key combines both primary keys
 - Follows clear algebraic properties
 
 This simplicity makes DataJoint queries unambiguous and composable.
@@ -8472,12 +8540,12 @@ Subject * Session
 
 ### Primary Keys in Join Results
 
-Every query result has a valid primary key. For joins, the result's primary key depends on **functional dependencies** between the operands:
+Every query result has a valid primary key. For joins, the result's primary key depends on which operand **determines** the other:
 
 | Condition | Result Primary Key |
 |-----------|-------------------|
 | `A → B` (A determines B) | PK(A) |
-| `B → A` (B determines A) | PK(B) |
+| `B → A` only (B determines A) | PK(B) |
 | Both | PK(A) |
 | Neither | PK(A) ∪ PK(B) |
 
@@ -8487,9 +8555,9 @@ In our example:
 - `Session` has PK: `(subject_id, session_idx)`
 - `Trial` has PK: `(subject_id, session_idx, trial_idx)`
 
-Since Session's PK is a subset of Trial's PK, `Session → Trial`. The join `Session * Trial` has the same primary key as Session.
+Session's primary key is contained in Trial, so `Trial → Session`. The join `Session * Trial` has the same primary key as Trial: one row per trial.
 
-See the [Query Algebra Specification](../../../reference/specs/query-algebra/) for the complete functional dependency rules.
+See the [Query Algebra Specification](../../../reference/specs/query-algebra/) for the complete rules.
 
 ### Extension (`.extend()`)
 
@@ -8509,7 +8577,7 @@ Session.extend(Experimenter)
 
 **Why extend instead of join?** 
 
-A regular join (`*`) would exclude sessions if their experimenter wasn't in the Experimenter table. Extend preserves all sessions, filling in NULL for missing experimenter data. This is essential when you want to add optional attributes without filtering your results.
+Here every session references an experimenter, and the foreign key guarantees that the experimenter exists, so `Session.extend(Experimenter)` returns the same rows as `Session * Experimenter`. The two differ when the reference is optional (`-> [nullable] Experimenter`) or the right operand is restricted: the join drops the sessions that have no match, and the extension keeps them, with NULL in the added attributes. Through release 2.3.6, a restriction on the right operand drops those sessions from the extension as well; from 2.3.7, the extension keeps them.
 
 ## Aggregation (`.aggr()`)
 
@@ -8517,16 +8585,16 @@ DataJoint aggregation operates **entity-to-entity**: you aggregate one entity ty
 
 In DataJoint:
 ```python
-Session.aggr(Trial, n_trials='count(*)')
+Session.aggr(Trial, n_trials='count(trial_idx)')
 ```
 
 This reads: "For each **Session entity**, aggregate its associated **Trial entities**."
 
 The equivalent SQL would be:
 ```sql
-SELECT session.*, COUNT(*) as n_trials
+SELECT session.*, COUNT(trial.trial_idx) as n_trials
 FROM session
-JOIN trial USING (subject_id, session_idx)
+LEFT JOIN trial USING (subject_id, session_idx)
 GROUP BY session.subject_id, session.session_idx
 ```
 
@@ -8562,7 +8630,7 @@ Subject.aggr(Session, n_sessions='count(*)')
 
 By default, aggregation keeps all entities from the grouping table, even those without matches. This ensures you see zeros rather than missing rows.
 
-However, `count(*)` counts the NULL-joined row as 1. To correctly count 0 for entities without matches, use `count(pk_attribute)` which excludes NULLs:
+However, `count(*)` counts the NULL-joined row as 1, as the result above shows for subject R001. To count 0 for entities without matches, count a primary key attribute of the right operand that the left operand does not have, such as `session_idx`:
 
 
 ```python
@@ -8606,9 +8674,10 @@ dj.U().aggr(Session, total_sessions='count(*)', avg_duration='avg(duration)')
 
 
 ```python
-# Group by experimenter_id (a foreign key in Session, not part of Session's PK)
-# Without dj.U(), we couldn't aggregate sessions by experimenter
-dj.U('experimenter_id').aggr(Session, n_sessions='count(*)')
+# Group sessions by experimenter. Experimenter has experimenter_id as its primary key,
+# so aggregate over Experimenter itself; dj.U() is not needed here.
+# Every experimenter appears; one with no sessions would get a count of 0.
+Experimenter.aggr(Session, n_sessions='count(session_idx)')
 ```
 
 
@@ -8781,7 +8850,7 @@ print(f"Result 2: {len(result2)} rows")
 | Join | `A * B` | Combine tables |
 | Extend | `A.extend(B)` | Add B's attributes, keep all A rows |
 | Aggregate | `A.aggr(B, ...)` | Group and summarize |
-| Union | `A + B` | Combine entity sets |
+| Union | `A + B` | Combine entity sets that have the same primary key |
 
 ### Fetch Methods
 
@@ -24143,8 +24212,7 @@ Session.extend(Experimenter)
 
 ```python
 result = (
-    Subject
-    & "sex = 'M'"
+    (Subject & "sex = 'M'")
     * Session
     & "duration > 30"
 ).proj('species', 'session_date', 'duration')
@@ -24162,7 +24230,7 @@ Use parentheses for clarity:
 
 ```python
 (Subject & condition) * Session    # Restrict then join
-Subject * (Session & condition)    # Join then restrict
+Subject * (Session & condition)    # Restrict Session, then join
 ```
 
 ## View Query
@@ -28793,7 +28861,9 @@ DataJoint provides a small set of operators for querying data. All operators ret
 | Join | `A * B` | Combine tables on matching attributes |
 | Extension | `A.extend(B)` | Add attributes from B, keeping all rows of A |
 | Aggregation | `A.aggr(B, ...)` | Group B by A's primary key and compute summaries |
-| Union | `A + B` | Combine entity sets |
+| Union | `A + B` | Combine entity sets that have the same primary key |
+| Universal set | `dj.U('x') & A` | Distinct values of x in A, keyed by x |
+| | `dj.U('x').aggr(B, ...)` | Group B by x and compute summaries |
 
 ---
 
@@ -28810,7 +28880,7 @@ Session & "duration BETWEEN 30 AND 60"
 Session & {'subject_id': 'M001'}
 Session & {'subject_id': 'M001', 'session_idx': 1}
 
-# Query expression (matching keys)
+# Query expression (rows that match on every shared attribute)
 Session & Subject                    # Sessions for subjects in Subject table
 Session & (Subject & "sex = 'M'")    # Sessions for male subjects
 
@@ -28931,13 +29001,21 @@ Subject * Session * Experimenter
 (Subject & "sex = 'M'") * Session
 ```
 
-**Primary key of result**: Determined by functional dependencies between operands. See [Query Algebra Specification](specs/query-algebra.md) for details.
+**Primary key of result**: `A` determines `B` (`A → B`) when every primary key attribute of `B` is an attribute of `A`, primary or secondary.
+
+| Condition | Primary key of `A * B` |
+|-----------|------------------------|
+| `A → B` | PK(A) |
+| `B → A` only | PK(B) |
+| Neither | PK(A) ∪ PK(B) |
+
+`Subject * Session` has Session's primary key, because Session contains Subject's primary key. See [Primary Keys](specs/primary-keys.md) for details.
 
 ---
 
 ## Extension (`.extend()`)
 
-Add attributes from another table while preserving all rows. This is useful for adding optional attributes.
+Add attributes from another table while preserving all rows. The added attributes are NULL in rows of A that match no row of B.
 
 ```python
 # Add experimenter info to sessions
@@ -28971,7 +29049,7 @@ Session.aggr(
 Subject.aggr(Session, n_sessions='count(session_idx)')
 ```
 
-**Default behavior**: Keeps all rows from the grouping table (left operand), even those without matches. Use `count(pk_attribute)` to get 0 for entities without matches.
+**Default behavior**: Keeps all rows from the grouping table (left operand), even those without matches. To get 0 for entities without matches, count a primary key attribute of B that is not in A, such as `session_idx`. `count(*)` returns 1 for them, because it counts the NULL-filled row of the left join.
 
 ```python
 # All subjects, including those with 0 sessions
@@ -28986,7 +29064,7 @@ Subject.aggr(Session, n_sessions='count(session_idx)', exclude_nonmatching=True)
 | Function | Description |
 |----------|-------------|
 | `count(attr)` | Count non-NULL values |
-| `count(*)` | Count all rows (including NULL) |
+| `count(*)` | Count all rows, including the NULL-filled row of an unmatched entity |
 | `sum(attr)` | Sum of values |
 | `avg(attr)` | Average |
 | `min(attr)` | Minimum |
@@ -29001,7 +29079,8 @@ Subject.aggr(Session, n_sessions='count(session_idx)', exclude_nonmatching=True)
 Combine entity sets from two tables with the same primary key.
 
 ```python
-# All subjects that are either mice or rats
+# Mouse and Rat both reference Subject and declare different secondary
+# attributes: one row per subject in either table
 Mouse + Rat
 ```
 
@@ -29009,6 +29088,8 @@ Mouse + Rat
 
 - Same primary key attributes
 - No overlapping secondary attributes
+
+An entity present in both operands appears once, with the secondary attributes of both. An entity present in only one has NULL in the other's secondary attributes.
 
 ---
 
@@ -29031,10 +29112,9 @@ dj.U('year', 'month') & Session.proj(year='YEAR(session_date)', month='MONTH(ses
 ```python
 # Count sessions by date (session_date is not a primary key)
 dj.U('session_date').aggr(Session, n='count(session_idx)')
-
-# Count by experimenter
-dj.U('experimenter_id').aggr(Session, n='count(session_idx)')
 ```
+
+Use `dj.U` when no table has the grouping attributes as its primary key. When one does, aggregate over that table: `Experimenter.aggr(Session, n='count(session_idx)')` returns every experimenter, including those without sessions, whereas `dj.U('experimenter_id').aggr(Session, n='count(*)')` returns only the experimenters that appear in `Session`, plus one row with NULL `experimenter_id` if the reference is nullable and some sessions name no experimenter.
 
 ### Universal Aggregation (Single Row Result)
 
@@ -29048,7 +29128,13 @@ dj.U().aggr(Trial,
     avg_rt='avg(reaction_time)',
     std_rt='std(reaction_time)'
 )
+
+# One row if there are more than 3 sessions, none otherwise
+dj.U().aggr(Session, total='count(*)') & 'total > 3'
 ```
+
+!!! version-changed "Changed in 2.3.7"
+    Through release 2.3.6, restricting a `dj.U()` aggregation raises an `AssertionError`. From 2.3.7, the restriction keeps or removes the single row ([datajoint-python#1605](https://github.com/datajoint/datajoint-python/pull/1605)).
 
 ---
 
@@ -29076,7 +29162,7 @@ Subject * Session & condition    # Same as: (Subject * Session) & condition
 
 ## Semantic Matching
 
-DataJoint uses **semantic matching** for joins and restrictions by query expression. Attributes match only if they have:
+DataJoint uses **semantic matching** for joins, restrictions and anti-restrictions by query expression, extensions, and aggregations. Attributes match only if they have:
 
 1. The same name
 2. The same origin (traced through foreign key lineage)
@@ -29087,7 +29173,7 @@ This prevents accidental matches on attributes that happen to share names but re
 # These match on subject_id because Session references Subject
 Subject * Session  # Correct: subject_id has same lineage
 
-# These would error if both have 'name' from different origins
+# A secondary attribute that a table declares has no origin to share
 Student * Course   # Error if both define their own 'name' attribute
 ```
 
@@ -35675,53 +35761,58 @@ In DataJoint, the result of each query operator produces a valid **entity set** 
 
 ## General Principle
 
-The primary key of a query result identifies unique entities in that result. For most operators, the primary key is preserved from the left operand. For joins, the primary key depends on the functional dependencies between the operands.
+The primary key of a query result identifies unique entities in that result. For most operators, the primary key is preserved from the left operand. For joins, the primary key depends on which operand determines the other.
 
 ## Integration with Semantic Matching
 
 Primary key determination is applied **after** [semantic compatibility](semantic-matching.md) is verified. The evaluation order is:
 
 1. **Semantic Check**: `assert_join_compatibility()` ensures all namesakes are homologous (same lineage)
-2. **PK Determination**: The functional dependency relationship is computed using attribute names
+2. **PK Determination**: Whether each operand determines the other is computed from attribute names
 3. **Left Join Validation**: If `left=True`, verify A → B
 
 This ordering is important because:
 
 - After semantic matching passes, namesakes represent semantically equivalent attributes
-- The name-based functional dependency check is therefore semantically valid
+- The name-based determination check is therefore semantically valid
 - Attribute names in the context of a semantically-valid join represent the same entity
 
-The functional dependency relationship is derived from the structure of primary keys and secondary attributes and their names in the two operands:
+Which operand determines the other is derived from the structure of primary keys and secondary attributes and their names in the two operands:
 
 - `A → B` holds when every attribute in PK(B) appears (by name) somewhere in A (either as a primary key or secondary attribute)
 - After semantic matching passes, namesakes represent semantically equivalent attributes, so checking by name is valid
-- Renamed attributes (same lineage, different names) don't participate in natural joins
+- Renamed attributes (same lineage, different names) are not namesakes and are not matched
 
 ## Notation
 
 In the examples below, `*` marks primary key attributes:
 
 - `A(x*, y*, z)` means A has primary key `{x, y}` and secondary attribute `z`
-- `A → B` means "A functionally determines B" (defined below)
+- `A → B` means "A determines B" (defined below)
 
 ### Rules by Operator
 
-| Operator | Primary Key Rule |
-|----------|------------------|
-| `A & B` (restriction) | PK(A) — preserved from left operand |
-| `A - B` (anti-restriction) | PK(A) — preserved from left operand |
-| `A.proj(...)` (projection) | PK(A) — preserved from left operand |
-| `A.aggr(B, ...)` (aggregation) | PK(A) — preserved from left operand |
-| `A.extend(B)` (extension) | PK(A) — requires A → B |
-| `A * B` (join) | Depends on functional dependencies (see below) |
+| Operator | Requires | Primary Key | Entity Type |
+|----------|----------|-------------|-------------|
+| `A & c` (restriction) | — | PK(A) | A's |
+| `A - c` (anti-restriction) | — | PK(A) | A's |
+| `A.proj(...)` (projection) | Keeps PK(A); its attributes may be renamed | PK(A), as renamed | A's |
+| `A * B` (join) | — | PK(A) if A → B; otherwise PK(B) if B → A; otherwise PK(A) ∪ PK(B) | A's if A → B; B's if only B → A; otherwise pairs of one A entity and one B entity |
+| `A.extend(B)` (extension) | A → B | PK(A) | A's |
+| `A.aggr(B, ...)` (aggregation) | B → A | PK(A) | A's |
+| `A + B` (union) | PK(A) = PK(B); no secondary attributes in common | PK(A) | The one that the shared primary key identifies |
+| `dj.U(X) & A` (universal set, restricted) | X among A's attributes | X | Combinations of values of X |
+| `dj.U(X).aggr(B, ...)` (universal set, aggregated) | X among B's attributes | X | Combinations of values of X |
+
+The condition `c` is a string, a dictionary, a query expression, or a collection of these. X stands for the attributes named in `dj.U(...)`.
 
 ### Join Primary Key Rule
 
-The join operator requires special handling because it combines two entity sets. The primary key of `A * B` depends on the **functional dependency relationship** between the operands.
+The join operator requires special handling because it combines two entity sets. The primary key of `A * B` depends on which operand **determines** the other.
 
 #### Definitions
 
-**A → B (A functionally determines B)**: Every attribute in PK(B) is in A.
+**A → B (A determines B)**: Every attribute in PK(B) is in A.
 
 ```
 A → B  iff  ∀b ∈ PK(B): b ∈ A
@@ -35729,9 +35820,9 @@ A → B  iff  ∀b ∈ PK(B): b ∈ A
 
 Since `PK(A) ∪ secondary(A) = all attributes in A`, this is equivalent to saying every attribute in B's primary key exists somewhere in A (as either a primary key or secondary attribute).
 
-Intuitively, `A → B` means that knowing A's primary key is sufficient to determine B's primary key through the functional dependencies implied by A's structure.
+Each entity of A then matches at most one entity of B, because A's attributes hold the primary key of its match. The test reads the operands' headings, never their contents.
 
-**B → A (B functionally determines A)**: Every attribute in PK(A) is in B.
+**B → A (B determines A)**: Every attribute in PK(A) is in B.
 
 ```
 B → A  iff  ∀a ∈ PK(A): a ∈ B
@@ -35751,10 +35842,12 @@ When both `A → B` and `B → A` hold, the left operand takes precedence (use P
 
 #### Examples
 
+In every example on this page, an attribute that both operands have is a copy of one declared primary key attribute: declared in one operand and inherited through a foreign key by the other, or inherited by both from a common parent. The two therefore share a lineage. A secondary attribute declared in the table itself has no lineage, and a join on it is rejected (see [Namesakes Without Lineage](semantic-matching.md#namesakes-without-lineage)).
+
 **Example 1: B → A**
 ```
 A: x*, y*
-B: x*, z*, y    (y is secondary in B, so z → y)
+B: x*, z*, y    (y is a secondary attribute of B, inherited through a foreign key)
 ```
 
 - A → B? PK(B) = {x, z}. Is z in PK(A) or secondary in A? No (z not in A). **No.**
@@ -35763,8 +35856,8 @@ B: x*, z*, y    (y is secondary in B, so z → y)
 
 **Example 2: Both directions (bijection-like)**
 ```
-A: x*, y*, z    (z is secondary in A)
-B: y*, z*, x    (x is secondary in B)
+A: x*, y*, z    (z is a secondary attribute of A, inherited through a foreign key)
+B: y*, z*, x    (x is a secondary attribute of B, inherited through a foreign key)
 ```
 
 - A → B? PK(B) = {y, z}. Is z in PK(A) or secondary in A? Yes (secondary). **Yes.**
@@ -35774,14 +35867,14 @@ B: y*, z*, x    (x is secondary in B)
 **Example 3: Neither direction**
 ```
 A: x*, y*
-B: z*, x    (x is secondary in B)
+B: z*, x    (x is a secondary attribute of B, inherited through a foreign key)
 ```
 
 - A → B? PK(B) = {z}. Is z in PK(A) or secondary in A? No. **No.**
 - B → A? PK(A) = {x, y}. Is y in PK(B) or secondary in B? No (y not in B). **No.**
 - Result: **PK(A * B) = {x, y, z}** (union) with A's attributes first.
 
-**Example 4: A → B (subordinate relationship)**
+**Example 4: B → A (each Trial belongs to one Session)**
 ```
 Session: session_id*
 Trial: session_id*, trial_num*    (references Session)
@@ -35802,18 +35895,18 @@ Trial: session_id*, trial_num*    (references Session)
 
 ### Design Tradeoff: Predictability vs. Minimality
 
-The join primary key rule prioritizes **predictability** over **minimality**. In some cases, the resulting primary key may not be minimal (i.e., it may contain functionally redundant attributes).
+The join primary key rule prioritizes **predictability** over **minimality**. In some cases, the resulting primary key may not be minimal (i.e., it may contain redundant attributes).
 
 **Example of non-minimal result:**
 ```
 A: x*, y*
-B: z*, x    (x is secondary in B, so z → x)
+B: z*, x    (x is a secondary attribute of B, inherited through a foreign key)
 ```
 
 The mathematically minimal primary key for `A * B` would be `{y, z}` because:
 
-- `z → x` (from B's structure)
-- `{y, z} → {x, y, z}` (z gives us x, and we have y)
+- each value of `z` has one value of `x` (from B's structure)
+- `{y, z}` therefore fixes `{x, y, z}` (z gives us x, and we have y)
 
 However, `{y, z}` is problematic:
 
@@ -35827,9 +35920,9 @@ This creates confusion: what kind of entity does `{y, z}` identify?
 
 - Is immediately recognizable as "one A entity paired with one B entity"
 - Contains A's full primary key and B's full primary key
-- May have redundancy (`x` is determined by `z`) but is semantically clear
+- May have redundancy (`z` fixes `x`) but is semantically clear
 
-**Rationale:** Users can always project away redundant attributes if they need the minimal key. But starting with a predictable, interpretable primary key reduces confusion and errors.
+**Rationale:** A predictable, interpretable primary key reduces confusion and errors. Projection keeps the whole primary key, so a query that needs the smaller key constructs it explicitly, as `dj.U('y', 'z') & (A * B)`.
 
 ### Attribute Ordering
 
@@ -35843,14 +35936,14 @@ The primary key attributes always appear **first** in the result's attribute lis
 
 With these rules, join is **not commutative** in terms of:
 
-1. **Primary key selection**: `A * B` may have a different PK than `B * A` when functional dependency holds in one direction but not the other
+1. **Primary key selection**: `A * B` and `B * A` have different primary keys only when both `A → B` and `B → A` hold and PK(A) ≠ PK(B): each order takes its left operand's key. When the dependency holds in one direction only, or in neither, both orders have the same primary key attributes
 2. **Attribute ordering**: The left operand's attributes appear first (unless B → A)
 
 The **result set** (the actual rows returned) remains the same regardless of order, but the **schema** (primary key and attribute order) may differ.
 
 ### Left Join Constraint
 
-For left joins (`A.join(B, left=True)`), the functional dependency **A → B is required**.
+For left joins (`A.join(B, left=True)`), the condition **A → B is required**.
 
 **Why this constraint exists:**
 
@@ -35876,15 +35969,17 @@ Left join attempt: FAILS because z could be NULL for unmatched A rows
 Session: session_id*, date
 Trial: session_id*, trial_num*, stimulus    (references Session)
 
-Session.join(Trial, left=True)  # OK: Session → Trial
-# PK = {session_id}, all sessions retained even without trials
+Trial.join(Session, left=True)  # OK: Trial → Session
+# PK = {session_id, trial_num}, every trial retained
+
+Session.join(Trial, left=True)  # Error: trial_num is not in Session
 ```
 
 **Error message:**
 ```
 DataJointError: Left join requires the left operand to determine the right operand (A → B).
-The following attributes from the right operand's primary key are not determined by
-the left operand: ['z']. Use an inner join or restructure the query.
+The following attributes from the right operand's primary key are not in the left
+operand: ['z']. Use an inner join or restructure the query.
 ```
 
 ### Conceptual Note: Left Join as Extension
@@ -35895,7 +35990,7 @@ When `A → B`, the left join `A.join(B, left=True)` is conceptually distinct fr
 |--------|---------------------|----------------------|
 | Conceptual model | Cartesian product restricted to matching rows | Extend A with attributes from B |
 | Row count | May increase, decrease, or stay same | Always equals len(A) |
-| Primary key | Depends on functional dependencies | Always PK(A) |
+| Primary key | Depends on which operand determines the other | Always PK(A) |
 | Relation to projection | Different operation | Variation of projection |
 
 **The extension perspective:**
@@ -35966,7 +36061,7 @@ A.join(B, left=True, allow_nullable_pk=True)  # PK = PK(A) ∪ PK(B)
 
 #### When to Use It
 
-This parameter is primarily **internal**. It exists because aggregation (`aggr`) needs a left join but has the opposite functional dependency requirement (`B → A` instead of `A → B`). The bypass is safe in aggregation because the `GROUP BY` clause resets the primary key to `PK(A)`.
+This parameter is primarily **internal**. It exists because aggregation (`aggr`) needs a left join but has the opposite requirement (`B → A` instead of `A → B`). The bypass is safe in aggregation because the `GROUP BY` clause resets the primary key to `PK(A)`.
 
 Users should generally avoid this parameter. If you need left join behavior without `A → B`:
 
@@ -36056,7 +36151,7 @@ restricted = original & "session_date > '2024-01-01'"  # New object
 
 ### 1.2 Primary Key Preservation
 
-For most binary operators, the primary key of the result is the primary key of the **left operand**:
+For every operator except join, the primary key of the result is the primary key of the **left operand**:
 
 - `A & condition` → PK(A)
 - `A - condition` → PK(A)
@@ -36066,14 +36161,16 @@ For most binary operators, the primary key of the result is the primary key of t
 - `A + B` → PK(A) = PK(B)
 - `dj.U('x', 'y') & table` → PK(U) = (x, y)
 
-The **only exception** is **Join** (`A * B`), where the result's primary key depends on functional dependencies between operands:
+The **only exception** is **Join** (`A * B`), where the result's primary key depends on which operand determines the other:
 
 | Condition | Result PK |
 |-----------|-----------|
 | A → B (A determines B) | PK(A) |
-| B → A (B determines A) | PK(B) |
+| B → A only (B determines A) | PK(B) |
 | Both directions | PK(A) |
 | Neither direction | PK(A) ∪ PK(B) |
+
+`A → B` holds when every primary key attribute of B is an attribute of A, primary or secondary. Trial contains Session's primary key, so Trial → Session, and `Session * Trial` has Trial's primary key.
 
 ### 1.3 Lazy Evaluation
 
@@ -36102,7 +36199,7 @@ result = expression.restrict(condition, semantic_check=True)
 |------|---------|----------|
 | String | `"x > 5"` | SQL WHERE condition |
 | Dict | `{"status": "active"}` | Equality on attributes |
-| QueryExpression | `OtherTable` | Rows with matching keys in other table |
+| QueryExpression | `OtherTable` | Rows that match a row of the other expression on every shared attribute |
 | List/Tuple/Set | `[cond1, cond2]` | OR of conditions |
 | Boolean | `True` / `False` | No effect / empty result |
 | pandas.DataFrame | `df` | OR of row conditions |
@@ -36159,7 +36256,7 @@ Session & "nonexistent = 'value'"
 
 ### 2.5 Restriction by Query Expression
 
-Restrict to rows with matching primary keys in another expression:
+Restrict to the rows that match at least one row of another expression. Two rows match when they agree on every attribute the expressions share, primary or secondary:
 
 ```python
 # Sessions that have at least one trial
@@ -36326,7 +36423,7 @@ Cannot exclude primary key attributes.
 ### 4.1 Syntax
 
 ```python
-result = A * B                                    # Inner join
+result = A * B                                    # Join
 result = A.join(B, semantic_check=True, left=False)
 ```
 
@@ -36359,12 +36456,12 @@ See [Section 9: Semantic Matching](#9-semantic-matching) for details on attribut
 
 ### 4.4 Primary Key Determination
 
-The result's primary key depends on functional dependencies:
+The result's primary key depends on which operand determines the other:
 
 | Condition | Result PK | Attribute Order |
 |-----------|-----------|-----------------|
 | A → B | PK(A) | A's attributes first |
-| B → A | PK(B) | B's attributes first |
+| B → A only | PK(B) | B's attributes first |
 | Both | PK(A) | A's attributes first |
 | Neither | PK(A) ∪ PK(B) | A's PK, then B's additional PK |
 
@@ -36373,25 +36470,28 @@ The result's primary key depends on functional dependencies:
 ### 4.5 Examples
 
 ```python
-# Session → Trial (Session's PK is subset of Trial's PK)
+# Trial → Session (Trial contains Session's primary key)
 Session * Trial
-# Result PK: (subject_id, session_id) — same as Session
+# Result PK: (subject_id, session_id, trial_id) — same as Trial
 
 # Neither determines the other
 Subject * Experimenter
 # Result PK: (subject_id, experimenter_id) — union of PKs
 ```
 
-### 4.6 Left Join
+### 4.6 Left Join (`.extend()`)
 
 Preserve all rows from left operand:
 
 ```python
-# All sessions, with trial data where available
-Session.join(Trial, left=True)
+# Every trial, with the attributes of its session
+Trial.join(Session, left=True)    # Same as Trial.extend(Session)
+
+# Rejected: trial_id is not an attribute of Session
+Session.join(Trial, left=True)    # DataJointError
 ```
 
-**Constraint**: Left join requires A → B to prevent NULL values in result's primary key.
+**Constraint**: Left join requires A → B to prevent NULL values in result's primary key. To keep every session and summarize its trials, use aggregation: `Session.aggr(Trial, ...)` (§5).
 
 ### 4.7 Semantic Matching
 
@@ -36409,7 +36509,7 @@ TableA.join(TableB, semantic_check=False)
 
 | Property | Value |
 |----------|-------|
-| Primary Key | Depends on functional dependencies |
+| Primary Key | PK(A) if A → B; otherwise PK(B) if B → A; otherwise PK(A) ∪ PK(B) |
 | Attributes | Union of both operands' attributes |
 | Commutativity | Result rows same, but PK/order may differ |
 
@@ -36430,7 +36530,7 @@ TableA.join(TableB, semantic_check=False)
 ```python
 result = A.aggr(B, ...)                           # All A attributes
 result = A.aggr(B, 'attr1', 'attr2')              # PK + specified from A
-result = A.aggr(B, ..., count='count(*)')         # With aggregate
+result = A.aggr(B, ..., mean_x='avg(x)')          # With aggregate
 result = A.aggr(B, ..., exclude_nonmatching=True) # Only rows with matches
 ```
 
@@ -36439,7 +36539,7 @@ result = A.aggr(B, ..., exclude_nonmatching=True) # Only rows with matches
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `*attributes` | — | Attributes from A to include |
-| `exclude_nonmatching` | `False` | If True, exclude rows from A that have no matches in B (INNER JOIN). Default keeps all rows (LEFT JOIN). |
+| `exclude_nonmatching` | `False` | If True, exclude rows from A that have no matches in B (INNER JOIN), which returns the same rows as `(A & B).aggr(B, ...)`. Default keeps all rows (LEFT JOIN). |
 | `**named_attributes` | — | Computed aggregates |
 
 ### 5.3 Requirement
@@ -36452,7 +36552,7 @@ Geometrically, aggregation **reduces the grain**: it projects the finer grain of
 
 ```python
 # Count
-Session.aggr(Trial, n_trials='count(*)')
+Session.aggr(Trial, n_trials='count(trial_id)')
 
 # Sum, average, min, max
 Session.aggr(Trial,
@@ -36474,11 +36574,13 @@ Session.aggr(Trial, n_correct='sum(correct = 1)')
 ```sql
 SELECT A.pk1, A.pk2, A.secondary, agg_func(B.col) AS new_attr
 FROM A
-[LEFT] JOIN B USING (pk1, pk2)
+[LEFT] JOIN B USING (<shared attributes>)
 WHERE <A restrictions>
 GROUP BY A.pk1, A.pk2
 HAVING <B restrictions>
 ```
+
+The join matches on every attribute that A and B share: A's primary key, which B must contain, and any other attribute of the same name.
 
 ### 5.6 Restriction Behavior
 
@@ -36487,10 +36589,10 @@ Restrictions on B attributes → HAVING clause (after GROUP BY)
 
 ```python
 # WHERE: only 2024 sessions, then count trials
-(Session & "YEAR(session_date) = 2024").aggr(Trial, n='count(*)')
+(Session & "YEAR(session_date) = 2024").aggr(Trial, n='count(trial_id)')
 
 # HAVING: sessions with more than 10 trials
-Session.aggr(Trial, n='count(*)') & "n > 10"
+Session.aggr(Trial, n='count(trial_id)') & "n > 10"
 ```
 
 ### 5.7 Default Behavior: Keep All Rows
@@ -36505,7 +36607,7 @@ Session.aggr(Trial, n='count(trial_id)')
 Session.aggr(Trial, n='count(trial_id)', exclude_nonmatching=True)
 ```
 
-Note: Use `count(pk_attr)` rather than `count(*)` to correctly count 0 for sessions without trials. `count(*)` counts all rows including the NULL-filled left join row.
+Note: To count matches, count a primary key attribute of B that is not an attribute of A, such as `trial_id`. `count(*)` returns 1 for a session without trials, because it counts the NULL-filled row of the left join. Counting an attribute that A and B share returns 1 as well: in that row the attribute holds A's value.
 
 ### 5.8 Algebraic Properties
 
@@ -36548,10 +36650,10 @@ A.join(B, left=True)
 
 ### 6.4 Use Case
 
-Add optional attributes without losing rows:
+Add the attributes of B to every row of A:
 
 ```python
-# Add experimenter info to sessions (some sessions may lack experimenter)
+# Add experimenter attributes to sessions; NULL where a session names no experimenter
 Session.extend(Experimenter)
 ```
 
@@ -36590,7 +36692,8 @@ result = A + B
 Combines entity sets from both operands:
 
 ```python
-# All subjects that are either mice or rats
+# Mouse and Rat both reference Subject and declare different secondary
+# attributes: one row per subject in either table
 Mouse + Rat
 ```
 
@@ -36601,15 +36704,16 @@ Mouse + Rat
 | PK only in both | Union of PKs |
 | A has secondary attrs | A's secondaries (NULL for B-only rows) |
 | B has secondary attrs | B's secondaries (NULL for A-only rows) |
-| Overlapping PKs | A's values take precedence |
+| Entity in both A and B | One row with the secondaries of both |
 
 ### 7.5 SQL Implementation
 
 ```sql
 -- With secondary attributes
-(SELECT A.* FROM A LEFT JOIN B USING (pk))
+(SELECT pk, a_secondary, b_secondary FROM A LEFT JOIN B USING (pk))
 UNION
-(SELECT B.* FROM B WHERE (B.pk) NOT IN (SELECT A.pk FROM A))
+(SELECT pk, NULL AS a_secondary, b_secondary FROM B
+ WHERE (pk) NOT IN (SELECT pk FROM A))
 ```
 
 ### 7.6 Algebraic Properties
@@ -36635,7 +36739,7 @@ UNION
 ### 8.1 Syntax
 
 ```python
-dj.U()                    # Singular entity (one row, no attributes)
+dj.U()                    # Singleton (one row, no attributes)
 dj.U('attr1', 'attr2')    # Set of all combinations
 ```
 
@@ -36670,6 +36774,16 @@ dj.U().aggr(Trial,
 )
 ```
 
+A restriction on an aggregated value keeps the single row when the condition holds and returns an empty result when it does not:
+
+```python
+# One row if there are more than 3 students, none otherwise
+dj.U().aggr(Student, n='count(*)') & 'n > 3'
+```
+
+!!! version-changed "Changed in 2.3.7"
+    Through release 2.3.6, restricting a `dj.U()` aggregation raises an `AssertionError`. From 2.3.7, the restriction keeps or removes the single row ([datajoint-python#1605](https://github.com/datajoint/datajoint-python/pull/1605)).
+
 ### 8.4 Arbitrary Grouping
 
 Group by attributes not in original PK:
@@ -36684,6 +36798,8 @@ dj.U('year', 'month').aggr(
     n='count(*)'
 )
 ```
+
+A universal set is for grouping attributes that are the primary key of no table. When a table has them as its primary key, aggregate over that table. `Experimenter.aggr(Session, n='count(session_id)')` returns every experimenter, including those without sessions. `dj.U('experimenter_id').aggr(Session, n='count(*)')` returns only the values of `experimenter_id` present in `Session`, including NULL as one group when the reference is nullable and some sessions have no experimenter.
 
 ### 8.5 Primary Key Behavior
 
@@ -36717,11 +36833,13 @@ dj.U('invalid') & Student     # Error: 'invalid' not found
 
 ### 9.1 Attribute Lineage
 
-Every attribute has a lineage tracing to its original definition:
+A primary key attribute declared in a table has a lineage that names the table and the attribute:
 
 ```
 schema.table.attribute
 ```
+
+An attribute inherited through a foreign key, into the primary key or as a secondary attribute, keeps the lineage of the parent's attribute. A secondary attribute declared in a table has no lineage, and neither does an attribute computed in a projection or an aggregation. Under the semantic check an attribute without lineage is never matched: operands that share one are rejected.
 
 Foreign key inheritance preserves lineage:
 
@@ -36742,10 +36860,10 @@ Two attributes are **homologous namesakes** if they have:
 
 ### 9.3 Non-Homologous Namesakes
 
-Attributes with same name but different lineage create semantic collisions:
+Attributes with the same name but different lineage, or with no lineage, create semantic collisions:
 
 ```python
-# Both have 'name' but from different origins
+# Both declare a secondary attribute 'name', which has no lineage
 Student * Course  # Error if both have 'name' attribute
 ```
 
@@ -36994,7 +37112,7 @@ Session.proj(year='YEAR(session_date)') & "year = 2024"
 **Aggregation special case**: Restrictions after aggregation go to HAVING (MySQL) or require subquery (PostgreSQL):
 
 ```python
-Session.aggr(Trial, n='count(*)') & "n > 10"
+Session.aggr(Trial, n='count(trial_id)') & "n > 10"
 # MySQL:      ... GROUP BY pk HAVING n > 10
 # PostgreSQL: SELECT * FROM (...GROUP BY pk) AS _s1 WHERE n > 10
 ```
@@ -37045,9 +37163,9 @@ Session * Trial
 # SQL: SELECT ... FROM session JOIN trial USING (pk)
 
 # Subquery required: aggregation as join operand
-Session * Session.aggr(Trial, n='count(*)')
+Session * Session.aggr(Trial, n='count(trial_id)')
 # SQL: SELECT ... FROM session JOIN (
-#        SELECT pk, count(*) as n FROM session
+#        SELECT pk, count(trial_id) as n FROM session
 #        LEFT JOIN trial USING (pk) GROUP BY pk
 #      ) AS _s1 USING (pk)
 ```
@@ -37058,7 +37176,7 @@ Aggregation produces a query with `GROUP BY`. The grouped expression is joined:
 
 ```sql
 SELECT A.pk, A.secondary, agg_func(B.col) AS computed
-FROM A LEFT JOIN B USING (pk)
+FROM A LEFT JOIN B USING (<shared attributes>)
 WHERE <restrictions on A attributes>
 GROUP BY A.pk
 HAVING <restrictions on B or computed attributes>
@@ -37159,10 +37277,10 @@ In PostgreSQL, double quotes denote identifiers, not string literals. Dictionary
 Union performs an outer join:
 
 ```sql
-(SELECT A.pk, A.secondary, NULL as B.secondary FROM A)
+(SELECT pk, a_secondary, b_secondary FROM A LEFT JOIN B USING (pk))
 UNION
-(SELECT B.pk, NULL as A.secondary, B.secondary FROM B
- WHERE B.pk NOT IN (SELECT pk FROM A))
+(SELECT pk, NULL AS a_secondary, b_secondary FROM B
+ WHERE (pk) NOT IN (SELECT pk FROM A))
 ```
 
 All union inputs become subqueries except unrestricted unions.
@@ -37209,7 +37327,7 @@ Before execution, `finalize()` recursively projects out unnecessary attributes f
 | Restrict | `A & cond` | PK(A) |
 | Anti-restrict | `A - cond` | PK(A) |
 | Project | `A.proj(...)` | PK(A) |
-| Join | `A * B` | Depends on A→B |
+| Join | `A * B` | PK(A) if A → B; otherwise PK(B) if B → A; otherwise PK(A) ∪ PK(B) |
 | Aggregate | `A.aggr(B, ...)` | PK(A) |
 | Extend | `A.extend(B)` | PK(A) |
 | Union | `A + B` | PK(A) = PK(B) |
@@ -37380,7 +37498,7 @@ result = A.join(B, semantic_check=False)  # bypass semantic check
 - `other`: Another query expression to join with
 - `semantic_check` (bool): If `True` (default), raise error on non-homologous namesakes. If `False`, perform natural join without lineage checking.
 
-**Raises**: `DataJointError` if `semantic_check=True` and namesake attributes have different lineages.
+**Raises**: `DataJointError` if `semantic_check=True` and namesake attributes have different lineages or no lineage.
 
 #### `expr.restrict(other, semantic_check=True)`
 
@@ -37396,7 +37514,7 @@ result = A.restrict(B, semantic_check=False)  # bypass semantic check
 - `other`: Restriction condition (expression, dict, string, etc.)
 - `semantic_check` (bool): If `True` (default), raise error on non-homologous namesakes when restricting by another expression. If `False`, no lineage checking.
 
-**Raises**: `DataJointError` if `semantic_check=True` and namesake attributes have different lineages.
+**Raises**: `DataJointError` if `semantic_check=True` and namesake attributes have different lineages or no lineage.
 
 ### Operators
 
@@ -37416,7 +37534,7 @@ To bypass semantic checking: `A.restrict(dj.Not(B), semantic_check=False)`
 
 #### `A + B` (Union)
 
-Union of expressions. Requires all namesake attributes to have matching lineage.
+Union of expressions. The operands must have the same primary key and no secondary attribute in common. When either operand has secondary attributes, the union is computed as `A.join(B, left=True)` combined with `B - A`, and both steps check the lineage of the primary key attributes. When neither operand has secondary attributes, the union is a plain SQL `UNION` of the primary keys and does not compare lineage.
 
 ### Universal Set (`dj.U`)
 
@@ -37507,6 +37625,37 @@ DataJointError: Cannot join on attribute `id`: different lineages
 (university.student.id vs university.course.id).
 Use .proj() to rename one of the attributes.
 ```
+
+### Namesakes Without Lineage
+
+A secondary attribute declared in a table and an attribute computed in a projection have no lineage. When both operands have such an attribute under one name:
+
+```text
+DataJointError: Cannot join on attribute `name`: neither side inherits it through
+a foreign key, so the two are unrelated. Use .proj() to rename or exclude it on
+one side.
+```
+
+When one operand's attribute has a lineage and the other's has none:
+
+```text
+DataJointError: Cannot join on attribute `image_id`: one side traces it to
+imaging.image.image_id, but the other does not inherit it through a foreign key,
+so the two are unrelated. Use .proj() to rename or exclude it on one side.
+```
+
+!!! version-changed "Changed in 2.3.7"
+    Through release 2.3.6, both conditions raise one message, which suggests rebuilding lineage:
+
+    ```text
+    DataJointError: Cannot join on attribute `name`: lineage missing on one side
+    (None vs ...). This usually indicates a stale `~lineage` entry from an older
+    DataJoint version or an incomplete declare. Run `schema.rebuild_lineage()` to
+    recompute lineage from current FK definitions. If the lineages are genuinely
+    different, use `.proj()` to rename one of the attributes.
+    ```
+
+    A rebuild gives a declared secondary attribute or a computed one no lineage. Rename or exclude it with `.proj()`.
 
 ### Missing Lineage Warning
 

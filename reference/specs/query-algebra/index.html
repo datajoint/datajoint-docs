@@ -4723,10 +4723,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#46-left-join" class="md-nav__link">
+  <a href="#46-left-join-extend" class="md-nav__link">
     <span class="md-ellipsis">
       
-        4.6 Left Join
+        4.6 Left Join (.extend())
       
     </span>
   </a>
@@ -7911,10 +7911,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#46-left-join" class="md-nav__link">
+  <a href="#46-left-join-extend" class="md-nav__link">
     <span class="md-ellipsis">
       
-        4.6 Left Join
+        4.6 Left Join (.extend())
       
     </span>
   </a>
@@ -8808,7 +8808,7 @@
 <span class="c1"># original is unchanged</span>
 </code></pre></div>
 <h3 id="12-primary-key-preservation">1.2 Primary Key Preservation<a class="headerlink" href="#12-primary-key-preservation" title="Permanent link">&para;</a></h3>
-<p>For most binary operators, the primary key of the result is the primary key of the <strong>left operand</strong>:</p>
+<p>For every operator except join, the primary key of the result is the primary key of the <strong>left operand</strong>:</p>
 <ul>
 <li><code>A &amp; condition</code> → PK(A)</li>
 <li><code>A - condition</code> → PK(A)</li>
@@ -8818,7 +8818,7 @@
 <li><code>A + B</code> → PK(A) = PK(B)</li>
 <li><code>dj.U('x', 'y') &amp; table</code> → PK(U) = (x, y)</li>
 </ul>
-<p>The <strong>only exception</strong> is <strong>Join</strong> (<code>A * B</code>), where the result's primary key depends on functional dependencies between operands:</p>
+<p>The <strong>only exception</strong> is <strong>Join</strong> (<code>A * B</code>), where the result's primary key depends on which operand determines the other:</p>
 <table>
 <thead>
 <tr>
@@ -8832,7 +8832,7 @@
 <td>PK(A)</td>
 </tr>
 <tr>
-<td>B → A (B determines A)</td>
+<td>B → A only (B determines A)</td>
 <td>PK(B)</td>
 </tr>
 <tr>
@@ -8845,6 +8845,7 @@
 </tr>
 </tbody>
 </table>
+<p><code>A → B</code> holds when every primary key attribute of B is an attribute of A, primary or secondary. Trial contains Session's primary key, so Trial → Session, and <code>Session * Trial</code> has Trial's primary key.</p>
 <h3 id="13-lazy-evaluation">1.3 Lazy Evaluation<a class="headerlink" href="#13-lazy-evaluation" title="Permanent link">&para;</a></h3>
 <p>Expressions are not executed until data is fetched:</p>
 <div class="highlight"><pre><span></span><code><span class="n">expr</span> <span class="o">=</span> <span class="p">(</span><span class="n">Session</span> <span class="o">*</span> <span class="n">Trial</span><span class="p">)</span> <span class="o">&amp;</span> <span class="s2">"trial_type = 'test'"</span>  <span class="c1"># No database query yet</span>
@@ -8880,7 +8881,7 @@
 <tr>
 <td>QueryExpression</td>
 <td><code>OtherTable</code></td>
-<td>Rows with matching keys in other table</td>
+<td>Rows that match a row of the other expression on every shared attribute</td>
 </tr>
 <tr>
 <td>List/Tuple/Set</td>
@@ -8938,7 +8939,7 @@
 <span class="n">Session</span> <span class="o">&amp;</span> <span class="s2">"nonexistent = 'value'"</span>
 </code></pre></div>
 <h3 id="25-restriction-by-query-expression">2.5 Restriction by Query Expression<a class="headerlink" href="#25-restriction-by-query-expression" title="Permanent link">&para;</a></h3>
-<p>Restrict to rows with matching primary keys in another expression:</p>
+<p>Restrict to the rows that match at least one row of another expression. Two rows match when they agree on every attribute the expressions share, primary or secondary:</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># Sessions that have at least one trial</span>
 <span class="n">Session</span> <span class="o">&amp;</span> <span class="n">Trial</span>
 
@@ -9132,7 +9133,7 @@
 <hr />
 <h2 id="4-join">4. Join (<code>*</code>)<a class="headerlink" href="#4-join" title="Permanent link">&para;</a></h2>
 <h3 id="41-syntax">4.1 Syntax<a class="headerlink" href="#41-syntax" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><span class="n">result</span> <span class="o">=</span> <span class="n">A</span> <span class="o">*</span> <span class="n">B</span>                                    <span class="c1"># Inner join</span>
+<div class="highlight"><pre><span></span><code><span class="n">result</span> <span class="o">=</span> <span class="n">A</span> <span class="o">*</span> <span class="n">B</span>                                    <span class="c1"># Join</span>
 <span class="n">result</span> <span class="o">=</span> <span class="n">A</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">B</span><span class="p">,</span> <span class="n">semantic_check</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">left</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </code></pre></div>
 <h3 id="42-parameters">4.2 Parameters<a class="headerlink" href="#42-parameters" title="Permanent link">&para;</a></h3>
@@ -9170,7 +9171,7 @@
 </code></pre></div>
 <p>See <a href="#9-semantic-matching">Section 9: Semantic Matching</a> for details on attribute lineage.</p>
 <h3 id="44-primary-key-determination">4.4 Primary Key Determination<a class="headerlink" href="#44-primary-key-determination" title="Permanent link">&para;</a></h3>
-<p>The result's primary key depends on functional dependencies:</p>
+<p>The result's primary key depends on which operand determines the other:</p>
 <table>
 <thead>
 <tr>
@@ -9186,7 +9187,7 @@
 <td>A's attributes first</td>
 </tr>
 <tr>
-<td>B → A</td>
+<td>B → A only</td>
 <td>PK(B)</td>
 <td>B's attributes first</td>
 </tr>
@@ -9204,20 +9205,23 @@
 </table>
 <p><strong>A → B</strong> means: All of B's primary key attributes exist in A (as PK or secondary).</p>
 <h3 id="45-examples">4.5 Examples<a class="headerlink" href="#45-examples" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><span class="c1"># Session → Trial (Session's PK is subset of Trial's PK)</span>
+<div class="highlight"><pre><span></span><code><span class="c1"># Trial → Session (Trial contains Session's primary key)</span>
 <span class="n">Session</span> <span class="o">*</span> <span class="n">Trial</span>
-<span class="c1"># Result PK: (subject_id, session_id) — same as Session</span>
+<span class="c1"># Result PK: (subject_id, session_id, trial_id) — same as Trial</span>
 
 <span class="c1"># Neither determines the other</span>
 <span class="n">Subject</span> <span class="o">*</span> <span class="n">Experimenter</span>
 <span class="c1"># Result PK: (subject_id, experimenter_id) — union of PKs</span>
 </code></pre></div>
-<h3 id="46-left-join">4.6 Left Join<a class="headerlink" href="#46-left-join" title="Permanent link">&para;</a></h3>
+<h3 id="46-left-join-extend">4.6 Left Join (<code>.extend()</code>)<a class="headerlink" href="#46-left-join-extend" title="Permanent link">&para;</a></h3>
 <p>Preserve all rows from left operand:</p>
-<div class="highlight"><pre><span></span><code><span class="c1"># All sessions, with trial data where available</span>
-<span class="n">Session</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">Trial</span><span class="p">,</span> <span class="n">left</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><span class="c1"># Every trial, with the attributes of its session</span>
+<span class="n">Trial</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">Session</span><span class="p">,</span> <span class="n">left</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>    <span class="c1"># Same as Trial.extend(Session)</span>
+
+<span class="c1"># Rejected: trial_id is not an attribute of Session</span>
+<span class="n">Session</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">Trial</span><span class="p">,</span> <span class="n">left</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>    <span class="c1"># DataJointError</span>
 </code></pre></div>
-<p><strong>Constraint</strong>: Left join requires A → B to prevent NULL values in result's primary key.</p>
+<p><strong>Constraint</strong>: Left join requires A → B to prevent NULL values in result's primary key. To keep every session and summarize its trials, use aggregation: <code>Session.aggr(Trial, ...)</code> (§5).</p>
 <h3 id="47-semantic-matching">4.7 Semantic Matching<a class="headerlink" href="#47-semantic-matching" title="Permanent link">&para;</a></h3>
 <p>With <code>semantic_check=True</code>, only homologous namesakes are matched:</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># Semantic join (default)</span>
@@ -9237,7 +9241,7 @@
 <tbody>
 <tr>
 <td>Primary Key</td>
-<td>Depends on functional dependencies</td>
+<td>PK(A) if A → B; otherwise PK(B) if B → A; otherwise PK(A) ∪ PK(B)</td>
 </tr>
 <tr>
 <td>Attributes</td>
@@ -9277,7 +9281,7 @@
 <h3 id="51-syntax">5.1 Syntax<a class="headerlink" href="#51-syntax" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><span class="n">result</span> <span class="o">=</span> <span class="n">A</span><span class="o">.</span><span class="n">aggr</span><span class="p">(</span><span class="n">B</span><span class="p">,</span> <span class="o">...</span><span class="p">)</span>                           <span class="c1"># All A attributes</span>
 <span class="n">result</span> <span class="o">=</span> <span class="n">A</span><span class="o">.</span><span class="n">aggr</span><span class="p">(</span><span class="n">B</span><span class="p">,</span> <span class="s1">'attr1'</span><span class="p">,</span> <span class="s1">'attr2'</span><span class="p">)</span>              <span class="c1"># PK + specified from A</span>
-<span class="n">result</span> <span class="o">=</span> <span class="n">A</span><span class="o">.</span><span class="n">aggr</span><span class="p">(</span><span class="n">B</span><span class="p">,</span> <span class="o">...</span><span class="p">,</span> <span class="n">count</span><span class="o">=</span><span class="s1">'count(*)'</span><span class="p">)</span>         <span class="c1"># With aggregate</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">A</span><span class="o">.</span><span class="n">aggr</span><span class="p">(</span><span class="n">B</span><span class="p">,</span> <span class="o">...</span><span class="p">,</span> <span class="n">mean_x</span><span class="o">=</span><span class="s1">'avg(x)'</span><span class="p">)</span>          <span class="c1"># With aggregate</span>
 <span class="n">result</span> <span class="o">=</span> <span class="n">A</span><span class="o">.</span><span class="n">aggr</span><span class="p">(</span><span class="n">B</span><span class="p">,</span> <span class="o">...</span><span class="p">,</span> <span class="n">exclude_nonmatching</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span> <span class="c1"># Only rows with matches</span>
 </code></pre></div>
 <h3 id="52-parameters">5.2 Parameters<a class="headerlink" href="#52-parameters" title="Permanent link">&para;</a></h3>
@@ -9298,7 +9302,7 @@
 <tr>
 <td><code>exclude_nonmatching</code></td>
 <td><code>False</code></td>
-<td>If True, exclude rows from A that have no matches in B (INNER JOIN). Default keeps all rows (LEFT JOIN).</td>
+<td>If True, exclude rows from A that have no matches in B (INNER JOIN), which returns the same rows as <code>(A &amp; B).aggr(B, ...)</code>. Default keeps all rows (LEFT JOIN).</td>
 </tr>
 <tr>
 <td><code>**named_attributes</code></td>
@@ -9312,7 +9316,7 @@
 <p>Geometrically, aggregation <strong>reduces the grain</strong>: it projects the finer grain of <code>B</code> onto the coarser grain of <code>A</code> it contains, folding each group of B-rows into summary values. Requiring <code>B</code> to contain all of A's primary key is exactly what makes every B-row fall into one A-group. Note that <code>.proj</code> does <em>not</em> reduce the grain—it always retains the primary key (§3.2)—so aggregation, not projection, is the grain-reducing operator.</p>
 <h3 id="54-aggregate-functions">5.4 Aggregate Functions<a class="headerlink" href="#54-aggregate-functions" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><span class="c1"># Count</span>
-<span class="n">Session</span><span class="o">.</span><span class="n">aggr</span><span class="p">(</span><span class="n">Trial</span><span class="p">,</span> <span class="n">n_trials</span><span class="o">=</span><span class="s1">'count(*)'</span><span class="p">)</span>
+<span class="n">Session</span><span class="o">.</span><span class="n">aggr</span><span class="p">(</span><span class="n">Trial</span><span class="p">,</span> <span class="n">n_trials</span><span class="o">=</span><span class="s1">'count(trial_id)'</span><span class="p">)</span>
 
 <span class="c1"># Sum, average, min, max</span>
 <span class="n">Session</span><span class="o">.</span><span class="n">aggr</span><span class="p">(</span><span class="n">Trial</span><span class="p">,</span>
@@ -9331,19 +9335,20 @@
 <h3 id="55-sql-equivalent">5.5 SQL Equivalent<a class="headerlink" href="#55-sql-equivalent" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><span class="k">SELECT</span><span class="w"> </span><span class="n">A</span><span class="p">.</span><span class="n">pk1</span><span class="p">,</span><span class="w"> </span><span class="n">A</span><span class="p">.</span><span class="n">pk2</span><span class="p">,</span><span class="w"> </span><span class="n">A</span><span class="p">.</span><span class="n">secondary</span><span class="p">,</span><span class="w"> </span><span class="n">agg_func</span><span class="p">(</span><span class="n">B</span><span class="p">.</span><span class="n">col</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">new_attr</span>
 <span class="k">FROM</span><span class="w"> </span><span class="n">A</span>
-<span class="p">[</span><span class="k">LEFT</span><span class="p">]</span><span class="w"> </span><span class="k">JOIN</span><span class="w"> </span><span class="n">B</span><span class="w"> </span><span class="k">USING</span><span class="w"> </span><span class="p">(</span><span class="n">pk1</span><span class="p">,</span><span class="w"> </span><span class="n">pk2</span><span class="p">)</span>
+<span class="p">[</span><span class="k">LEFT</span><span class="p">]</span><span class="w"> </span><span class="k">JOIN</span><span class="w"> </span><span class="n">B</span><span class="w"> </span><span class="k">USING</span><span class="w"> </span><span class="p">(</span><span class="o">&lt;</span><span class="n">shared</span><span class="w"> </span><span class="n">attributes</span><span class="o">&gt;</span><span class="p">)</span>
 <span class="k">WHERE</span><span class="w"> </span><span class="o">&lt;</span><span class="n">A</span><span class="w"> </span><span class="n">restrictions</span><span class="o">&gt;</span>
 <span class="k">GROUP</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">A</span><span class="p">.</span><span class="n">pk1</span><span class="p">,</span><span class="w"> </span><span class="n">A</span><span class="p">.</span><span class="n">pk2</span>
 <span class="k">HAVING</span><span class="w"> </span><span class="o">&lt;</span><span class="n">B</span><span class="w"> </span><span class="n">restrictions</span><span class="o">&gt;</span>
 </code></pre></div>
+<p>The join matches on every attribute that A and B share: A's primary key, which B must contain, and any other attribute of the same name.</p>
 <h3 id="56-restriction-behavior">5.6 Restriction Behavior<a class="headerlink" href="#56-restriction-behavior" title="Permanent link">&para;</a></h3>
 <p>Restrictions on A attributes → WHERE clause (before GROUP BY)
 Restrictions on B attributes → HAVING clause (after GROUP BY)</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># WHERE: only 2024 sessions, then count trials</span>
-<span class="p">(</span><span class="n">Session</span> <span class="o">&amp;</span> <span class="s2">"YEAR(session_date) = 2024"</span><span class="p">)</span><span class="o">.</span><span class="n">aggr</span><span class="p">(</span><span class="n">Trial</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="s1">'count(*)'</span><span class="p">)</span>
+<span class="p">(</span><span class="n">Session</span> <span class="o">&amp;</span> <span class="s2">"YEAR(session_date) = 2024"</span><span class="p">)</span><span class="o">.</span><span class="n">aggr</span><span class="p">(</span><span class="n">Trial</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="s1">'count(trial_id)'</span><span class="p">)</span>
 
 <span class="c1"># HAVING: sessions with more than 10 trials</span>
-<span class="n">Session</span><span class="o">.</span><span class="n">aggr</span><span class="p">(</span><span class="n">Trial</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="s1">'count(*)'</span><span class="p">)</span> <span class="o">&amp;</span> <span class="s2">"n &gt; 10"</span>
+<span class="n">Session</span><span class="o">.</span><span class="n">aggr</span><span class="p">(</span><span class="n">Trial</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="s1">'count(trial_id)'</span><span class="p">)</span> <span class="o">&amp;</span> <span class="s2">"n &gt; 10"</span>
 </code></pre></div>
 <h3 id="57-default-behavior-keep-all-rows">5.7 Default Behavior: Keep All Rows<a class="headerlink" href="#57-default-behavior-keep-all-rows" title="Permanent link">&para;</a></h3>
 <p>By default (<code>exclude_nonmatching=False</code>), aggregation keeps all rows from A, even those without matches in B:</p>
@@ -9353,7 +9358,7 @@ Restrictions on B attributes → HAVING clause (after GROUP BY)</p>
 <span class="c1"># Only sessions that have at least one trial</span>
 <span class="n">Session</span><span class="o">.</span><span class="n">aggr</span><span class="p">(</span><span class="n">Trial</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="s1">'count(trial_id)'</span><span class="p">,</span> <span class="n">exclude_nonmatching</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </code></pre></div>
-<p>Note: Use <code>count(pk_attr)</code> rather than <code>count(*)</code> to correctly count 0 for sessions without trials. <code>count(*)</code> counts all rows including the NULL-filled left join row.</p>
+<p>Note: To count matches, count a primary key attribute of B that is not an attribute of A, such as <code>trial_id</code>. <code>count(*)</code> returns 1 for a session without trials, because it counts the NULL-filled row of the left join. Counting an attribute that A and B share returns 1 as well: in that row the attribute holds A's value.</p>
 <h3 id="58-algebraic-properties">5.8 Algebraic Properties<a class="headerlink" href="#58-algebraic-properties" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -9407,8 +9412,8 @@ Restrictions on B attributes → HAVING clause (after GROUP BY)</p>
 <h3 id="63-requirement">6.3 Requirement<a class="headerlink" href="#63-requirement" title="Permanent link">&para;</a></h3>
 <p><strong>A must determine B</strong> (A → B). All of B's primary key attributes must exist in A.</p>
 <h3 id="64-use-case">6.4 Use Case<a class="headerlink" href="#64-use-case" title="Permanent link">&para;</a></h3>
-<p>Add optional attributes without losing rows:</p>
-<div class="highlight"><pre><span></span><code><span class="c1"># Add experimenter info to sessions (some sessions may lack experimenter)</span>
+<p>Add the attributes of B to every row of A:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># Add experimenter attributes to sessions; NULL where a session names no experimenter</span>
 <span class="n">Session</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">Experimenter</span><span class="p">)</span>
 </code></pre></div>
 <h3 id="65-algebraic-properties">6.5 Algebraic Properties<a class="headerlink" href="#65-algebraic-properties" title="Permanent link">&para;</a></h3>
@@ -9462,7 +9467,8 @@ Restrictions on B attributes → HAVING clause (after GROUP BY)</p>
 </ol>
 <h3 id="73-semantics">7.3 Semantics<a class="headerlink" href="#73-semantics" title="Permanent link">&para;</a></h3>
 <p>Combines entity sets from both operands:</p>
-<div class="highlight"><pre><span></span><code><span class="c1"># All subjects that are either mice or rats</span>
+<div class="highlight"><pre><span></span><code><span class="c1"># Mouse and Rat both reference Subject and declare different secondary</span>
+<span class="c1"># attributes: one row per subject in either table</span>
 <span class="n">Mouse</span> <span class="o">+</span> <span class="n">Rat</span>
 </code></pre></div>
 <h3 id="74-attribute-handling">7.4 Attribute Handling<a class="headerlink" href="#74-attribute-handling" title="Permanent link">&para;</a></h3>
@@ -9487,16 +9493,17 @@ Restrictions on B attributes → HAVING clause (after GROUP BY)</p>
 <td>B's secondaries (NULL for A-only rows)</td>
 </tr>
 <tr>
-<td>Overlapping PKs</td>
-<td>A's values take precedence</td>
+<td>Entity in both A and B</td>
+<td>One row with the secondaries of both</td>
 </tr>
 </tbody>
 </table>
 <h3 id="75-sql-implementation">7.5 SQL Implementation<a class="headerlink" href="#75-sql-implementation" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><span class="c1">-- With secondary attributes</span>
-<span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="n">A</span><span class="p">.</span><span class="o">*</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">A</span><span class="w"> </span><span class="k">LEFT</span><span class="w"> </span><span class="k">JOIN</span><span class="w"> </span><span class="n">B</span><span class="w"> </span><span class="k">USING</span><span class="w"> </span><span class="p">(</span><span class="n">pk</span><span class="p">))</span>
+<span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="n">pk</span><span class="p">,</span><span class="w"> </span><span class="n">a_secondary</span><span class="p">,</span><span class="w"> </span><span class="n">b_secondary</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">A</span><span class="w"> </span><span class="k">LEFT</span><span class="w"> </span><span class="k">JOIN</span><span class="w"> </span><span class="n">B</span><span class="w"> </span><span class="k">USING</span><span class="w"> </span><span class="p">(</span><span class="n">pk</span><span class="p">))</span>
 <span class="k">UNION</span>
-<span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="n">B</span><span class="p">.</span><span class="o">*</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">B</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="p">(</span><span class="n">B</span><span class="p">.</span><span class="n">pk</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">IN</span><span class="w"> </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="n">A</span><span class="p">.</span><span class="n">pk</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">A</span><span class="p">))</span>
+<span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="n">pk</span><span class="p">,</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">a_secondary</span><span class="p">,</span><span class="w"> </span><span class="n">b_secondary</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">B</span>
+<span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="p">(</span><span class="n">pk</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">IN</span><span class="w"> </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="n">pk</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">A</span><span class="p">))</span>
 </code></pre></div>
 <h3 id="76-algebraic-properties">7.6 Algebraic Properties<a class="headerlink" href="#76-algebraic-properties" title="Permanent link">&para;</a></h3>
 <table>
@@ -9547,7 +9554,7 @@ Restrictions on B attributes → HAVING clause (after GROUP BY)</p>
 <hr />
 <h2 id="8-universal-sets-dju">8. Universal Sets (<code>dj.U()</code>)<a class="headerlink" href="#8-universal-sets-dju" title="Permanent link">&para;</a></h2>
 <h3 id="81-syntax">8.1 Syntax<a class="headerlink" href="#81-syntax" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><span class="n">dj</span><span class="o">.</span><span class="n">U</span><span class="p">()</span>                    <span class="c1"># Singular entity (one row, no attributes)</span>
+<div class="highlight"><pre><span></span><code><span class="n">dj</span><span class="o">.</span><span class="n">U</span><span class="p">()</span>                    <span class="c1"># Singleton (one row, no attributes)</span>
 <span class="n">dj</span><span class="o">.</span><span class="n">U</span><span class="p">(</span><span class="s1">'attr1'</span><span class="p">,</span> <span class="s1">'attr2'</span><span class="p">)</span>    <span class="c1"># Set of all combinations</span>
 </code></pre></div>
 <h3 id="82-unique-value-enumeration">8.2 Unique Value Enumeration<a class="headerlink" href="#82-unique-value-enumeration" title="Permanent link">&para;</a></h3>
@@ -9572,6 +9579,14 @@ Restrictions on B attributes → HAVING clause (after GROUP BY)</p>
     <span class="n">std_score</span><span class="o">=</span><span class="s1">'std(score)'</span>
 <span class="p">)</span>
 </code></pre></div>
+<p>A restriction on an aggregated value keeps the single row when the condition holds and returns an empty result when it does not:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># One row if there are more than 3 students, none otherwise</span>
+<span class="n">dj</span><span class="o">.</span><span class="n">U</span><span class="p">()</span><span class="o">.</span><span class="n">aggr</span><span class="p">(</span><span class="n">Student</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="s1">'count(*)'</span><span class="p">)</span> <span class="o">&amp;</span> <span class="s1">'n &gt; 3'</span>
+</code></pre></div>
+<div class="admonition version-changed">
+<p class="admonition-title">Changed in 2.3.7</p>
+<p>Through release 2.3.6, restricting a <code>dj.U()</code> aggregation raises an <code>AssertionError</code>. From 2.3.7, the restriction keeps or removes the single row (<a href="https://github.com/datajoint/datajoint-python/pull/1605">datajoint-python#1605</a>).</p>
+</div>
 <h3 id="84-arbitrary-grouping">8.4 Arbitrary Grouping<a class="headerlink" href="#84-arbitrary-grouping" title="Permanent link">&para;</a></h3>
 <p>Group by attributes not in original PK:</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># Count students by graduation year</span>
@@ -9583,6 +9598,7 @@ Restrictions on B attributes → HAVING clause (after GROUP BY)</p>
     <span class="n">n</span><span class="o">=</span><span class="s1">'count(*)'</span>
 <span class="p">)</span>
 </code></pre></div>
+<p>A universal set is for grouping attributes that are the primary key of no table. When a table has them as its primary key, aggregate over that table. <code>Experimenter.aggr(Session, n='count(session_id)')</code> returns every experimenter, including those without sessions. <code>dj.U('experimenter_id').aggr(Session, n='count(*)')</code> returns only the values of <code>experimenter_id</code> present in <code>Session</code>, including NULL as one group when the reference is nullable and some sessions have no experimenter.</p>
 <h3 id="85-primary-key-behavior">8.5 Primary Key Behavior<a class="headerlink" href="#85-primary-key-behavior" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -9645,9 +9661,10 @@ Restrictions on B attributes → HAVING clause (after GROUP BY)</p>
 <hr />
 <h2 id="9-semantic-matching">9. Semantic Matching<a class="headerlink" href="#9-semantic-matching" title="Permanent link">&para;</a></h2>
 <h3 id="91-attribute-lineage">9.1 Attribute Lineage<a class="headerlink" href="#91-attribute-lineage" title="Permanent link">&para;</a></h3>
-<p>Every attribute has a lineage tracing to its original definition:</p>
+<p>A primary key attribute declared in a table has a lineage that names the table and the attribute:</p>
 <div class="highlight"><pre><span></span><code>schema.table.attribute
 </code></pre></div>
+<p>An attribute inherited through a foreign key, into the primary key or as a secondary attribute, keeps the lineage of the parent's attribute. A secondary attribute declared in a table has no lineage, and neither does an attribute computed in a projection or an aggregation. Under the semantic check an attribute without lineage is never matched: operands that share one are rejected.</p>
 <p>Foreign key inheritance preserves lineage:</p>
 <div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Session</span><span class="p">(</span><span class="n">dj</span><span class="o">.</span><span class="n">Manual</span><span class="p">):</span>
     <span class="n">definition</span> <span class="o">=</span> <span class="s2">"""</span>
@@ -9662,8 +9679,8 @@ Restrictions on B attributes → HAVING clause (after GROUP BY)</p>
 <li>Same lineage (trace to same original definition)</li>
 </ol>
 <h3 id="93-non-homologous-namesakes">9.3 Non-Homologous Namesakes<a class="headerlink" href="#93-non-homologous-namesakes" title="Permanent link">&para;</a></h3>
-<p>Attributes with same name but different lineage create semantic collisions:</p>
-<div class="highlight"><pre><span></span><code><span class="c1"># Both have 'name' but from different origins</span>
+<p>Attributes with the same name but different lineage, or with no lineage, create semantic collisions:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># Both declare a secondary attribute 'name', which has no lineage</span>
 <span class="n">Student</span> <span class="o">*</span> <span class="n">Course</span>  <span class="c1"># Error if both have 'name' attribute</span>
 </code></pre></div>
 <h3 id="94-resolution">9.4 Resolution<a class="headerlink" href="#94-resolution" title="Permanent link">&para;</a></h3>
@@ -10039,7 +10056,7 @@ MySQL:        FROM → WHERE → SELECT → GROUP BY → HAVING
 <span class="c1">#      ) AS _s1 WHERE year = 2024</span>
 </code></pre></div>
 <p><strong>Aggregation special case</strong>: Restrictions after aggregation go to HAVING (MySQL) or require subquery (PostgreSQL):</p>
-<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">aggr</span><span class="p">(</span><span class="n">Trial</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="s1">'count(*)'</span><span class="p">)</span> <span class="o">&amp;</span> <span class="s2">"n &gt; 10"</span>
+<div class="highlight"><pre><span></span><code><span class="n">Session</span><span class="o">.</span><span class="n">aggr</span><span class="p">(</span><span class="n">Trial</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="s1">'count(trial_id)'</span><span class="p">)</span> <span class="o">&amp;</span> <span class="s2">"n &gt; 10"</span>
 <span class="c1"># MySQL:      ... GROUP BY pk HAVING n &gt; 10</span>
 <span class="c1"># PostgreSQL: SELECT * FROM (...GROUP BY pk) AS _s1 WHERE n &gt; 10</span>
 </code></pre></div>
@@ -10084,16 +10101,16 @@ MySQL:        FROM → WHERE → SELECT → GROUP BY → HAVING
 <span class="c1"># SQL: SELECT ... FROM session JOIN trial USING (pk)</span>
 
 <span class="c1"># Subquery required: aggregation as join operand</span>
-<span class="n">Session</span> <span class="o">*</span> <span class="n">Session</span><span class="o">.</span><span class="n">aggr</span><span class="p">(</span><span class="n">Trial</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="s1">'count(*)'</span><span class="p">)</span>
+<span class="n">Session</span> <span class="o">*</span> <span class="n">Session</span><span class="o">.</span><span class="n">aggr</span><span class="p">(</span><span class="n">Trial</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="s1">'count(trial_id)'</span><span class="p">)</span>
 <span class="c1"># SQL: SELECT ... FROM session JOIN (</span>
-<span class="c1">#        SELECT pk, count(*) as n FROM session</span>
+<span class="c1">#        SELECT pk, count(trial_id) as n FROM session</span>
 <span class="c1">#        LEFT JOIN trial USING (pk) GROUP BY pk</span>
 <span class="c1">#      ) AS _s1 USING (pk)</span>
 </code></pre></div>
 <h3 id="1352-aggregation-rules-aggr">13.5.2 Aggregation Rules (<code>.aggr()</code>)<a class="headerlink" href="#1352-aggregation-rules-aggr" title="Permanent link">&para;</a></h3>
 <p>Aggregation produces a query with <code>GROUP BY</code>. The grouped expression is joined:</p>
 <div class="highlight"><pre><span></span><code><span class="k">SELECT</span><span class="w"> </span><span class="n">A</span><span class="p">.</span><span class="n">pk</span><span class="p">,</span><span class="w"> </span><span class="n">A</span><span class="p">.</span><span class="n">secondary</span><span class="p">,</span><span class="w"> </span><span class="n">agg_func</span><span class="p">(</span><span class="n">B</span><span class="p">.</span><span class="n">col</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">computed</span>
-<span class="k">FROM</span><span class="w"> </span><span class="n">A</span><span class="w"> </span><span class="k">LEFT</span><span class="w"> </span><span class="k">JOIN</span><span class="w"> </span><span class="n">B</span><span class="w"> </span><span class="k">USING</span><span class="w"> </span><span class="p">(</span><span class="n">pk</span><span class="p">)</span>
+<span class="k">FROM</span><span class="w"> </span><span class="n">A</span><span class="w"> </span><span class="k">LEFT</span><span class="w"> </span><span class="k">JOIN</span><span class="w"> </span><span class="n">B</span><span class="w"> </span><span class="k">USING</span><span class="w"> </span><span class="p">(</span><span class="o">&lt;</span><span class="n">shared</span><span class="w"> </span><span class="n">attributes</span><span class="o">&gt;</span><span class="p">)</span>
 <span class="k">WHERE</span><span class="w"> </span><span class="o">&lt;</span><span class="n">restrictions</span><span class="w"> </span><span class="k">on</span><span class="w"> </span><span class="n">A</span><span class="w"> </span><span class="n">attributes</span><span class="o">&gt;</span>
 <span class="k">GROUP</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">A</span><span class="p">.</span><span class="n">pk</span>
 <span class="k">HAVING</span><span class="w"> </span><span class="o">&lt;</span><span class="n">restrictions</span><span class="w"> </span><span class="k">on</span><span class="w"> </span><span class="n">B</span><span class="w"> </span><span class="k">or</span><span class="w"> </span><span class="n">computed</span><span class="w"> </span><span class="n">attributes</span><span class="o">&gt;</span>
@@ -10232,10 +10249,10 @@ MySQL:        FROM → WHERE → SELECT → GROUP BY → HAVING
 <p>In PostgreSQL, double quotes denote identifiers, not string literals. Dictionary restrictions handle this automatically; string restrictions must use single quotes for values.</p>
 <h3 id="137-union-sql">13.7 Union SQL<a class="headerlink" href="#137-union-sql" title="Permanent link">&para;</a></h3>
 <p>Union performs an outer join:</p>
-<div class="highlight"><pre><span></span><code><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="n">A</span><span class="p">.</span><span class="n">pk</span><span class="p">,</span><span class="w"> </span><span class="n">A</span><span class="p">.</span><span class="n">secondary</span><span class="p">,</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="n">B</span><span class="p">.</span><span class="n">secondary</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">A</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="n">pk</span><span class="p">,</span><span class="w"> </span><span class="n">a_secondary</span><span class="p">,</span><span class="w"> </span><span class="n">b_secondary</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">A</span><span class="w"> </span><span class="k">LEFT</span><span class="w"> </span><span class="k">JOIN</span><span class="w"> </span><span class="n">B</span><span class="w"> </span><span class="k">USING</span><span class="w"> </span><span class="p">(</span><span class="n">pk</span><span class="p">))</span>
 <span class="k">UNION</span>
-<span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="n">B</span><span class="p">.</span><span class="n">pk</span><span class="p">,</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="n">A</span><span class="p">.</span><span class="n">secondary</span><span class="p">,</span><span class="w"> </span><span class="n">B</span><span class="p">.</span><span class="n">secondary</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">B</span>
-<span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">B</span><span class="p">.</span><span class="n">pk</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">IN</span><span class="w"> </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="n">pk</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">A</span><span class="p">))</span>
+<span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="n">pk</span><span class="p">,</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">a_secondary</span><span class="p">,</span><span class="w"> </span><span class="n">b_secondary</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">B</span>
+<span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="p">(</span><span class="n">pk</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">IN</span><span class="w"> </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="n">pk</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">A</span><span class="p">))</span>
 </code></pre></div>
 <p>All union inputs become subqueries except unrestricted unions.</p>
 <h3 id="138-query-backprojection">13.8 Query Backprojection<a class="headerlink" href="#138-query-backprojection" title="Permanent link">&para;</a></h3>
@@ -10358,7 +10375,7 @@ MySQL:        FROM → WHERE → SELECT → GROUP BY → HAVING
 <tr>
 <td>Join</td>
 <td><code>A * B</code></td>
-<td>Depends on A→B</td>
+<td>PK(A) if A → B; otherwise PK(B) if B → A; otherwise PK(A) ∪ PK(B)</td>
 </tr>
 <tr>
 <td>Aggregate</td>

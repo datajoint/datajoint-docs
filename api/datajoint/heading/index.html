@@ -7436,7 +7436,8 @@ core type on columns copied by a foreign key.</p>
 
         <p>Generate SQL clause for this attribute in CREATE TABLE.</p>
 <p>Used for declaring foreign keys in referencing tables.
-Default values are not included.</p>
+Default values are not included. The clause uses MySQL syntax, and the
+comment is quoted with <code>MySQLAdapter.quote_comment</code>.</p>
 
 
     <p><span class="doc-section-title">Returns:</span></p>

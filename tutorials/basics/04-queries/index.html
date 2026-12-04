@@ -7304,7 +7304,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 <li><strong>Top</strong> (<code>dj.Top</code>) — Limiting and ordering results</li>
 <li><strong>Projection</strong> (<code>.proj()</code>) — Selecting and computing columns</li>
 <li><strong>Join</strong> (<code>*</code>) — Combining tables</li>
-<li><strong>Extension</strong> (<code>.extend()</code>) — Adding optional attributes</li>
+<li><strong>Extension</strong> (<code>.extend()</code>) — Adding the attributes of a related table</li>
 <li><strong>Aggregation</strong> (<code>.aggr()</code>) — Grouping and summarizing</li>
 <li><strong>Fetching</strong> — Retrieving data in various formats</li>
 </ul>
@@ -9955,7 +9955,7 @@ Session.proj('session_date', year='YEAR(session_date)', month='MONTH(session_dat
 <p>The <code>*</code> operator:</p>
 <ul>
 <li>Matches only <strong>semantically compatible</strong> attributes (same name AND same origin via foreign key lineage)</li>
-<li>Produces a result with a <strong>valid primary key</strong> determined by functional dependencies</li>
+<li>Gives the result the primary key of the operand that determines the other; when neither does, the result's primary key combines both primary keys</li>
 <li>Follows clear algebraic properties</li>
 </ul>
 <p>This simplicity makes DataJoint queries unambiguous and composable.</p>
@@ -10482,7 +10482,7 @@ Subject * Session</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h3 id="primary-keys-in-join-results">Primary Keys in Join Results<a class="anchor-link" href="#primary-keys-in-join-results">¶</a></h3><p>Every query result has a valid primary key. For joins, the result's primary key depends on <strong>functional dependencies</strong> between the operands:</p>
+<h3 id="primary-keys-in-join-results">Primary Keys in Join Results<a class="anchor-link" href="#primary-keys-in-join-results">¶</a></h3><p>Every query result has a valid primary key. For joins, the result's primary key depends on which operand <strong>determines</strong> the other:</p>
 <table>
 <thead>
 <tr>
@@ -10496,7 +10496,7 @@ Subject * Session</div>
 <td>PK(A)</td>
 </tr>
 <tr>
-<td><code>B → A</code> (B determines A)</td>
+<td><code>B → A</code> only (B determines A)</td>
 <td>PK(B)</td>
 </tr>
 <tr>
@@ -10515,8 +10515,8 @@ Subject * Session</div>
 <li><code>Session</code> has PK: <code>(subject_id, session_idx)</code></li>
 <li><code>Trial</code> has PK: <code>(subject_id, session_idx, trial_idx)</code></li>
 </ul>
-<p>Since Session's PK is a subset of Trial's PK, <code>Session → Trial</code>. The join <code>Session * Trial</code> has the same primary key as Session.</p>
-<p>See the <a href="../../../reference/specs/query-algebra/">Query Algebra Specification</a> for the complete functional dependency rules.</p>
+<p>Session's primary key is contained in Trial, so <code>Trial → Session</code>. The join <code>Session * Trial</code> has the same primary key as Trial: one row per trial.</p>
+<p>See the <a href="../../../reference/specs/query-algebra/">Query Algebra Specification</a> for the complete rules.</p>
 </div>
 </div>
 </div>
@@ -10670,7 +10670,7 @@ Session.extend(Experimenter)</div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <p><strong>Why extend instead of join?</strong></p>
-<p>A regular join (<code>*</code>) would exclude sessions if their experimenter wasn't in the Experimenter table. Extend preserves all sessions, filling in NULL for missing experimenter data. This is essential when you want to add optional attributes without filtering your results.</p>
+<p>Here every session references an experimenter, and the foreign key guarantees that the experimenter exists, so <code>Session.extend(Experimenter)</code> returns the same rows as <code>Session * Experimenter</code>. The two differ when the reference is optional (<code>-&gt; [nullable] Experimenter</code>) or the right operand is restricted: the join drops the sessions that have no match, and the extension keeps them, with NULL in the added attributes. Through release 2.3.6, a restriction on the right operand drops those sessions from the extension as well; from 2.3.7, the extension keeps them.</p>
 </div>
 </div>
 </div>
@@ -10683,13 +10683,13 @@ Session.extend(Experimenter)</div>
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h2 id="aggregation-aggr">Aggregation (<code>.aggr()</code>)<a class="anchor-link" href="#aggregation-aggr">¶</a></h2><p>DataJoint aggregation operates <strong>entity-to-entity</strong>: you aggregate one entity type with respect to another. This differs fundamentally from SQL's <code>GROUP BY</code>, which groups by arbitrary attribute sets.</p>
 <p>In DataJoint:</p>
-<div class="highlight"><pre><span></span><span class="n">Session</span><span class="o">.</span><span class="n">aggr</span><span class="p">(</span><span class="n">Trial</span><span class="p">,</span> <span class="n">n_trials</span><span class="o">=</span><span class="s1">'count(*)'</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><span class="n">Session</span><span class="o">.</span><span class="n">aggr</span><span class="p">(</span><span class="n">Trial</span><span class="p">,</span> <span class="n">n_trials</span><span class="o">=</span><span class="s1">'count(trial_idx)'</span><span class="p">)</span>
 </pre></div>
 <p>This reads: "For each <strong>Session entity</strong>, aggregate its associated <strong>Trial entities</strong>."</p>
 <p>The equivalent SQL would be:</p>
-<div class="highlight"><pre><span></span><span class="k">SELECT</span><span class="w"> </span><span class="k">session</span><span class="p">.</span><span class="o">*</span><span class="p">,</span><span class="w"> </span><span class="k">COUNT</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="n">n_trials</span>
+<div class="highlight"><pre><span></span><span class="k">SELECT</span><span class="w"> </span><span class="k">session</span><span class="p">.</span><span class="o">*</span><span class="p">,</span><span class="w"> </span><span class="k">COUNT</span><span class="p">(</span><span class="n">trial</span><span class="p">.</span><span class="n">trial_idx</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="n">n_trials</span>
 <span class="k">FROM</span><span class="w"> </span><span class="k">session</span>
-<span class="k">JOIN</span><span class="w"> </span><span class="n">trial</span><span class="w"> </span><span class="k">USING</span><span class="w"> </span><span class="p">(</span><span class="n">subject_id</span><span class="p">,</span><span class="w"> </span><span class="n">session_idx</span><span class="p">)</span>
+<span class="k">LEFT</span><span class="w"> </span><span class="k">JOIN</span><span class="w"> </span><span class="n">trial</span><span class="w"> </span><span class="k">USING</span><span class="w"> </span><span class="p">(</span><span class="n">subject_id</span><span class="p">,</span><span class="w"> </span><span class="n">session_idx</span><span class="p">)</span>
 <span class="k">GROUP</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="k">session</span><span class="p">.</span><span class="n">subject_id</span><span class="p">,</span><span class="w"> </span><span class="k">session</span><span class="p">.</span><span class="n">session_idx</span>
 </pre></div>
 <p>The key insight: aggregation always groups by the <strong>primary key of the left operand</strong>. This enforces meaningful groupings—you aggregate over well-defined entities, not arbitrary attribute combinations.</p>
@@ -11052,7 +11052,7 @@ Subject.aggr(Session, n_sessions='count(*)')</div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h3 id="the-exclude_nonmatching-parameter">The <code>exclude_nonmatching</code> Parameter<a class="anchor-link" href="#the-exclude_nonmatching-parameter">¶</a></h3><p>By default, aggregation keeps all entities from the grouping table, even those without matches. This ensures you see zeros rather than missing rows.</p>
-<p>However, <code>count(*)</code> counts the NULL-joined row as 1. To correctly count 0 for entities without matches, use <code>count(pk_attribute)</code> which excludes NULLs:</p>
+<p>However, <code>count(*)</code> counts the NULL-joined row as 1, as the result above shows for subject R001. To count 0 for entities without matches, count a primary key attribute of the right operand that the left operand does not have, such as <code>session_idx</code>:</p>
 </div>
 </div>
 </div>
@@ -11513,13 +11513,15 @@ dj.U().aggr(Session, total_sessions='count(*)', avg_duration='avg(duration)')</d
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="c1"># Group by experimenter_id (a foreign key in Session, not part of Session's PK)</span>
-<span class="c1"># Without dj.U(), we couldn't aggregate sessions by experimenter</span>
-<span class="n">dj</span><span class="o">.</span><span class="n">U</span><span class="p">(</span><span class="s1">'experimenter_id'</span><span class="p">)</span><span class="o">.</span><span class="n">aggr</span><span class="p">(</span><span class="n">Session</span><span class="p">,</span> <span class="n">n_sessions</span><span class="o">=</span><span class="s1">'count(*)'</span><span class="p">)</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="c1"># Group sessions by experimenter. Experimenter has experimenter_id as its primary key,</span>
+<span class="c1"># so aggregate over Experimenter itself; dj.U() is not needed here.</span>
+<span class="c1"># Every experimenter appears; one with no sessions would get a count of 0.</span>
+<span class="n">Experimenter</span><span class="o">.</span><span class="n">aggr</span><span class="p">(</span><span class="n">Session</span><span class="p">,</span> <span class="n">n_sessions</span><span class="o">=</span><span class="s1">'count(session_idx)'</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-36"># Group by experimenter_id (a foreign key in Session, not part of Session's PK)
-# Without dj.U(), we couldn't aggregate sessions by experimenter
-dj.U('experimenter_id').aggr(Session, n_sessions='count(*)')</div>
+<div class="clipboard-copy-txt" id="cell-36"># Group sessions by experimenter. Experimenter has experimenter_id as its primary key,
+# so aggregate over Experimenter itself; dj.U() is not needed here.
+# Every experimenter appears; one with no sessions would get a count of 0.
+Experimenter.aggr(Session, n_sessions='count(session_idx)')</div>
 </div>
 </div>
 </div>
@@ -11588,7 +11590,7 @@ dj.U('experimenter_id').aggr(Session, n_sessions='count(*)')</div>
     </style>
 <div style="max-height:1000px;max-width:1500px;overflow:auto;">
 <table border="1" class="Table">
-<thead> <tr> <th> <span id="primary" title="None">experimenter_id</span></th><th><span id="nonprimary" title="calculated attribute">n_sessions</span> </th> </tr> </thead>
+<thead> <tr> <th> <span id="primary" title="">experimenter_id</span></th><th><span id="nonprimary" title="calculated attribute">n_sessions</span> </th> </tr> </thead>
 <tbody> <tr> <td>alice</td>
 <td>3</td></tr><tr><td>bob</td>
 <td>2</td> </tr> </tbody>
@@ -12712,7 +12714,7 @@ Result 2: 3 rows
 <tr>
 <td>Union</td>
 <td><code>A + B</code></td>
-<td>Combine entity sets</td>
+<td>Combine entity sets that have the same primary key</td>
 </tr>
 </tbody>
 </table>

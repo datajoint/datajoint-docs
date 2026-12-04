@@ -6771,7 +6771,7 @@
 <p>In other words: <strong>semantic matching is a natural join that rejects common pitfalls of joining on unrelated attributes.</strong></p>
 <p>Two attributes are <strong>homologous</strong> if they share the same lineage—that is, they trace back to the same original definition. Attributes with the same name are called <strong>namesakes</strong>. Semantic matching requires that all namesakes be homologous.</p>
 <h3 id="all-binary-operators-use-semantic-matching">All Binary Operators Use Semantic Matching<a class="headerlink" href="#all-binary-operators-use-semantic-matching" title="Permanent link">&para;</a></h3>
-<p>Semantic matching applies to <strong>all binary operators</strong> that combine two query expressions, not just join:</p>
+<p>Semantic matching applies to the binary operators that combine two query expressions, not just join. Union checks lineage only in part, as described below the table:</p>
 <table>
 <thead>
 <tr>
@@ -6809,11 +6809,11 @@
 <tr>
 <td>Union</td>
 <td><code>A + B</code></td>
-<td>Namesakes must be homologous</td>
+<td>Same primary key; no secondary attribute in common</td>
 </tr>
 </tbody>
 </table>
-<p>In each case, DataJoint verifies that any common attribute names between the two operands share the same lineage before proceeding with the operation.</p>
+<p>For join, restriction, anti-restriction, aggregation, and extension, DataJoint verifies that any common attribute names between the two operands share the same lineage before proceeding with the operation. Union requires the same primary key and no secondary attribute in common. It compares the lineage of the primary key only when an operand has secondary attributes, because it then combines a left join with an anti-restriction, and both check lineage. A union of two operands that have only primary key attributes does not compare lineage.</p>
 <p>These concepts were first introduced in Yatsenko et al., 2018<sup id="fnref:1"><a class="footnote-ref" href="#fn:1">1</a></sup>.</p>
 <h2 id="why-semantic-matching">Why Semantic Matching?<a class="headerlink" href="#why-semantic-matching" title="Permanent link">&para;</a></h2>
 <p>The natural join is elegant and powerful, but it has a well-known weakness: it relies entirely on naming conventions. If two tables happen to have columns with the same name but different meanings, a natural join silently produces a Cartesian product filtered on unrelated values—a subtle bug that can go undetected.</p>
@@ -6868,6 +6868,7 @@
 </tr>
 </tbody>
 </table>
+<p>Only attributes with a lineage can be matched. A secondary attribute declared in a table describes that table's entities and has no lineage, so two operands that share one are rejected until it is renamed or projected away on one side. The rule holds even when both operands are restrictions of the same table.</p>
 <h3 id="example">Example<a class="headerlink" href="#example" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">Session</span><span class="p">(</span><span class="n">dj</span><span class="o">.</span><span class="n">Manual</span><span class="p">):</span>         <span class="c1"># table: session</span>
     <span class="n">definition</span> <span class="o">=</span> <span class="s2">"""</span>
@@ -6920,7 +6921,7 @@
 </tr>
 <tr>
 <td><strong>Non-homologous namesakes</strong></td>
-<td>Same name BUT different lineage — cause join errors</td>
+<td>Same name BUT different lineage, or no lineage — cause join errors</td>
 </tr>
 </tbody>
 </table>
@@ -6943,8 +6944,8 @@
 <td><strong>Error</strong> — non-homologous namesakes</td>
 </tr>
 <tr>
-<td>Same name, either lineage is null</td>
-<td><strong>Error</strong> — cannot verify homology</td>
+<td>Same name, either attribute has no lineage</td>
+<td><strong>Error</strong> — an attribute without lineage is never matched</td>
 </tr>
 <tr>
 <td>Different names</td>
@@ -7003,11 +7004,20 @@ Use .proj() to rename one of the attributes.
 <span class="n">migrate</span><span class="o">.</span><span class="n">rebuild_lineage</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">dry_run</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>   <span class="c1"># show what would change</span>
 <span class="n">migrate</span><span class="o">.</span><span class="n">rebuild_lineage</span><span class="p">(</span><span class="n">schema</span><span class="p">,</span> <span class="n">dry_run</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>  <span class="c1"># apply</span>
 </code></pre></div>
-<p>This is also the recovery path when a join fails with:</p>
-<div class="highlight"><pre><span></span><code>DataJointError: Cannot join on attribute `X`: lineage missing on one side
-(None vs ...). This usually indicates a stale `~lineage` entry from an older
-DataJoint version or an incomplete declare. Run `schema.rebuild_lineage()` ...
+<p>Two errors report a namesake without lineage:</p>
+<div class="highlight"><pre><span></span><code>DataJointError: Cannot join on attribute `X`: neither side inherits it through
+a foreign key, so the two are unrelated. Use .proj() to rename or exclude it on
+one side.
+
+DataJointError: Cannot join on attribute `X`: one side traces it to
+schema.table.X, but the other does not inherit it through a foreign key, so the
+two are unrelated. Use .proj() to rename or exclude it on one side.
 </code></pre></div>
+<p>The attribute named is usually a secondary attribute declared in the table, or one computed in a projection. Such an attribute has no lineage, and a rebuild gives it none: rename or exclude it with <code>.proj()</code>, as the message says. A rebuild is the remedy only for a primary key attribute, or an attribute inherited through a foreign key, whose <code>~lineage</code> row is missing.</p>
+<div class="admonition version-changed">
+<p class="admonition-title">Changed in 2.3.7</p>
+<p>Through release 2.3.6, both conditions raise <code>Cannot join on attribute `X`: lineage missing on one side (None vs ...)</code>, and the message suggests <code>schema.rebuild_lineage()</code>. For a declared secondary attribute or a computed one, the remedy on those releases is the same: rename or exclude it with <code>.proj()</code>.</p>
+</div>
 <p><code>rebuild_lineage()</code> is safe to run on a healthy schema — it's idempotent and produces the same end state regardless of starting condition.</p>
 <h2 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">&para;</a></h2>
 <h3 id="valid-join-shared-lineage">Valid Join (Shared Lineage)<a class="headerlink" href="#valid-join-shared-lineage" title="Permanent link">&para;</a></h3>
