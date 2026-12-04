@@ -6004,6 +6004,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#changes-in-237" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changes in 2.3.7
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#changes-in-236" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6491,6 +6502,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#changes-in-237" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changes in 2.3.7
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#changes-in-236" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6705,7 +6727,7 @@
 
 <h1 id="whats-new-in-datajoint-library-23">What's New in DataJoint Library 2.3<a class="headerlink" href="#whats-new-in-datajoint-library-23" title="Permanent link">&para;</a></h1>
 <p>DataJoint 2.3 adds a first-class <strong>upstream read surface</strong> — <code>Diagram.trace</code> and <code>self.upstream</code> — which make "a computed row derives only from its declared upstream inputs" easy to follow inside <code>make()</code> and easy to query afterward. It also ships the <strong>SparkAdapter Codec Protocol</strong> for typed rendering to Spark-native types, <strong><code>dj.deploy.set_replica_identity</code></strong> for PostgreSQL change-data-capture, and a <strong>cascade fix</strong> for Part-of-Part and renamed-foreign-key chains.</p>
-<p>Later releases on the line added <strong>redesigned diagram rendering</strong> on the DataJoint brand palette, with a light/dark <a href="../../reference/configuration/#display-settings"><code>display.diagram_theme</code></a> setting, <strong>S3 stores that resolve an ambient AWS identity</strong> instead of requiring static keys, and <strong>extrinsic provenance at the pipeline's entry points</strong> — a hidden <code>_prov</code> attribute the framework records on every row arriving from outside. 2.3.5 fixes <strong>cascade deletes that removed rows outside the delete</strong>, and a restricted distributed <code>populate</code> that removed other workers' jobs. 2.3.6 is a <strong>security release</strong>.</p>
+<p>Later releases on the line added <strong>redesigned diagram rendering</strong> on the DataJoint brand palette, with a light/dark <a href="../../reference/configuration/#display-settings"><code>display.diagram_theme</code></a> setting, <strong>S3 stores that resolve an ambient AWS identity</strong> instead of requiring static keys, and <strong>extrinsic provenance at the pipeline's entry points</strong> — a hidden <code>_prov</code> attribute the framework records on every row arriving from outside. 2.3.5 fixes <strong>cascade deletes that removed rows outside the delete</strong>, and a restricted distributed <code>populate</code> that removed other workers' jobs. 2.3.6 is a <strong>security release</strong>. 2.3.7, the <strong>last 2.3 release</strong>, fixes queries, deletes, table definitions, storage and PostgreSQL support.</p>
 <blockquote>
 <p><strong>Upgrading from 2.0, 2.1, or 2.2?</strong> No API breaks — every feature on the 2.3 line is additive.
 Two fixes in 2.3.3 do, however, reject input that previously passed silently: a misspelled native
@@ -6713,8 +6735,209 @@ type is now caught at declaration, and inserting a NumPy array into a <strong>na
 now raises. Both cases were already broken — the first produced invalid DDL at the server, the
 second stored the array's text representation — so anything affected was losing data rather than
 working. See <a href="#changes-in-233">Changes in 2.3.3</a>. The security fixes in 2.3.6 also refuse some
-input and settings that earlier releases accepted. See <a href="#changes-in-236">Changes in 2.3.6</a>.</p>
+input and settings that earlier releases accepted. See <a href="#changes-in-236">Changes in 2.3.6</a>.
+Several fixes in 2.3.7 change results that earlier releases returned without an error. See
+<a href="#changes-in-237">Changes in 2.3.7</a>.</p>
 </blockquote>
+<h2 id="changes-in-237">Changes in 2.3.7<a class="headerlink" href="#changes-in-237" title="Permanent link">&para;</a></h2>
+<p>2.3.7 is the last release on the 2.3 line. It contains 2.3.6 and the fixes merged since 2.3.5, in queries, deletes, table definitions, jobs, storage, connections and configuration. The 2.3 line gets no further releases except possible security fixes. Several fixes change results that earlier releases returned without an error, so read the changes below before upgrading. If you are upgrading from <strong>2.3.6</strong>:</p>
+<ul>
+<li><strong>A delete restricted by another query deletes the rows it selects.</strong> <code>(Subject &amp; (Session &amp; "quality = 0")).delete()</code> and <code>(Subject &amp; Session).delete()</code> raised <code>Attribute ... is not found in query</code> or deleted nothing. A delete whose restriction contains <code>%</code>, such as <code>(Label &amp; "name = '50%'").delete()</code> or <code>{"name": "50%"}</code>, returned 0. Both now delete the matching rows (<a href="https://github.com/datajoint/datajoint-python/issues/1610">#1610</a>, <a href="https://github.com/datajoint/datajoint-python/issues/1636">#1636</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1611">#1611</a>).
+    - Deletes that removed no rows under 2.3.6 now delete them. Before running a delete that relied on the old behavior, preview it with <code>dj.Diagram.cascade(restricted).counts()</code>.
+    - The 2.3.5 workaround <code>(T &amp; (T &amp; cond).keys()).delete()</code> still works and can stay.<p>See <a href="../../how-to/delete-data/#inspecting-cascade-before-deleting">Inspecting Cascade Before Deleting</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong>The default <code>part_integrity="enforce"</code> checks rows, before anything is deleted.</strong> <code>delete()</code> refuses a delete that would keep a master row but remove some of its part rows, and a <code>dj.Diagram.cascade()</code> preview raises the same error. Before, the check compared whole tables after the deletes, so it missed a cascade that also deleted other rows of the master table (<a href="https://github.com/datajoint/datajoint-python/issues/1760">#1760</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1764">#1764</a>).
+    - Such a delete or preview now raises <code>DataJointError</code> naming the part table and its master.
+    - Pass <code>part_integrity="cascade"</code> to delete those masters with all their parts, or <code>part_integrity="ignore"</code> to delete only the part rows reached.<p>See <a href="../../how-to/delete-data/#production-deletes">Production Deletes</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong>Part tables are recognized in schemas whose names contain hyphens, <code>$</code> or spaces.</strong> In such schemas, <code>delete()</code> and <code>drop()</code> now enforce the master-part rule, <code>part_integrity="cascade"</code> reaches the master, and diagrams and <code>topo_sort</code> place each part after its master. Before, all of these were skipped without a warning. Schema names containing a dot remain unsupported (<a href="https://github.com/datajoint/datajoint-python/issues/1719">#1719</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1728">#1728</a>).
+    - In such a schema, deleting or dropping a part table without its master now raises. Delete or drop from the master instead.
+    - For <code>delete()</code>, pass <code>part_integrity="cascade"</code> to include the masters. For either call, <code>part_integrity="ignore"</code> keeps the old behavior.<p>See <a href="../../reference/specs/master-part/#42-part-integrity-parameter">Part Integrity Parameter</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong><code>aggr</code> keeps every row of its left operand when the right operand is restricted.</strong> <code>Parent.aggr(Child &amp; "color='red'", n="count(child_id)")</code> returned only parents with a red child; now the other parents come back with <code>n = 0</code>, as documented. <code>Child.extend(Parent &amp; cond)</code> and a union whose second operand is restricted also keep unmatched rows, with NULLs (<a href="https://github.com/datajoint/datajoint-python/issues/1650">#1650</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1655">#1655</a>).
+    - To keep only matching rows, pass <code>exclude_nonmatching=True</code> to <code>aggr</code>, use a join (<code>*</code>) instead of <code>extend</code>, or restrict the result (for example <code>&amp; "n &gt; 0"</code>).<p>See <a href="../../reference/operators/#aggregation-aggr">Aggregation</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong><code>dj.Top</code> keeps its limit inside other queries.</strong> An expression limited by <code>dj.Top</code> stays limited in joins, <code>aggr</code>, <code>extend</code>, <code>dj.U</code>, unions, <code>proj()</code> and as a restriction. Before, such queries returned every matching row without a warning, or failed with an SQL error. Chained <code>dj.Top</code> limits and <code>to_dicts(limit=..., offset=...)</code> stay within the first limit, and <code>Diagram.restrict()</code> honors a <code>dj.Top</code> seed (<a href="https://github.com/datajoint/datajoint-python/issues/1656">#1656</a>, <a href="https://github.com/datajoint/datajoint-python/issues/1666">#1666</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1657">#1657</a>).
+    - Queries that returned the full set now return the limited rows.
+    - <code>dj.U(attrs) &amp; (expr &amp; dj.Top(n, ...))</code> now limits <code>expr</code> first. For the first <code>n</code> distinct values, write <code>(dj.U(attrs) &amp; expr) &amp; dj.Top(n, ...)</code>.
+    - A negated <code>dj.Top</code>, or one inside a list or <code>AndList</code>, now raises <code>DataJointError</code>. Replace <code>T - dj.Top(n)</code> with <code>T &amp; dj.Top(None, order_by=..., offset=n)</code>.<p>See <a href="../../reference/operators/#top-n-rows-djtop">Top N Rows</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong><code>dj.U(...) &amp; expr</code> returns no repeated rows inside other queries.</strong> <code>Parent * (dj.U("parent_id") &amp; Child)</code> returns one row per parent instead of one per child, <code>aggr</code> over such an operand counts each key once, and <code>dj.U(...) &amp; union</code> returns distinct rows. <code>len()</code> now counts the rows <code>to_dicts()</code> returns. Queries that cannot return repeated rows no longer add a <code>DISTINCT</code>, which makes some queries on PostgreSQL much faster (<a href="https://github.com/datajoint/datajoint-python/issues/1660">#1660</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1662">#1662</a>).
+    - Counts and joins that included repeated rows now return one row per key. Check code that compensated for the repeats.
+    - <code>len()</code> of a join with a table that has no primary key now equals the number of fetched rows, not the number of distinct primary keys.<p>See <a href="../../reference/operators/#universal-set-dju">Universal Set</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong><code>dj.U(...).aggr(group, ...)</code> aggregates the rows that <code>group</code> returns</strong> when <code>group</code> is a union, an aggregation, or has computed or renamed attributes. Before, a union's second operand was dropped, an inner aggregation's grouping and restrictions were lost, and grouping by a renamed attribute grouped by the original column. <code>dj.U().aggr(Parent.aggr(Child, n="count(child_id)"), k="count(*)")</code> now counts parents, not parent-child pairs (<a href="https://github.com/datajoint/datajoint-python/issues/1661">#1661</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1733">#1733</a>).
+    - An aggregate that names a column the group does not have now raises <code>UnknownAttributeError</code>. Such a column is a column's name before a rename, a column the projection dropped, or a column of an inner aggregation's table.
+    - Name the group's own attribute (<code>max(pid)</code>), or keep the column in the projection (<code>Child.proj("color", score="child_id * 10")</code>).<p>See <a href="../../reference/operators/#aggregation-by-non-primary-key-attributes">Aggregation by Non-Primary-Key Attributes</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong>Restrictions on JSON text and <code>uuid</code> values.</strong> A dict restriction on a JSON path whose value holds non-ASCII text, such as <code>{"data.sub": {"name": "Zoë"}}</code>, now matches the rows that hold it; in 2.3.6 it matched none. A <code>bytes</code> value for a <code>uuid</code> attribute, in a restriction or an insert, now raises <code>DataJointError</code> instead of <code>TypeError</code> (<a href="https://github.com/datajoint/datajoint-python/issues/1715">#1715</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1735">#1735</a>).
+    - Code that caught <code>TypeError</code> when passing <code>bytes</code> for a <code>uuid</code> attribute should catch <code>DataJointError</code>.<p>See <a href="../../reference/operators/#restriction">Restriction</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong><code>proj()</code> checks the attributes it renames or copies.</strong> <code>T.proj(c="nonexistent")</code> now raises <code>DataJointError</code>, saying that the attribute is not found. Before, the new attribute was left out without a warning (<a href="https://github.com/datajoint/datajoint-python/issues/1677">#1677</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1681">#1681</a>).
+    - Fix the attribute name passed to <code>proj()</code>.<p>See <a href="../../reference/operators/#projection-proj">Projection</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong>String restrictions with a backslash before a quote now run.</strong> A string restriction whose literal has a backslash right before a quote, or ends in a backslash, raised <code>Attribute ... is not found in query</code>. This became more common after 2.3.6 changed how quotes in MySQL literals are written. The SQL sent was already correct (<a href="https://github.com/datajoint/datajoint-python/issues/1697">#1697</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1722">#1722</a>).
+    - On PostgreSQL, column names written in double quotes in a string restriction, as in <code>"name" = 'x'</code>, are now checked against the query. A double-quoted name the query does not have now raises; fix the name.<p>See <a href="../../reference/operators/#restriction">Restriction</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong>Type markers in column comments are read only when they are known types.</strong> DataJoint stores an attribute's declared type at the start of its column comment (<code>:int32:</code>, <code>:&lt;blob&gt;:</code>). It now reads that marker back only when it is a known core or codec type on one line. A jobs table refuses an inherited key attribute whose name or type contains a line break (<a href="https://github.com/datajoint/datajoint-python/issues/1711">#1711</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1721">#1721</a>).
+    - Only tables whose column comments were edited outside DataJoint to start with an unrecognized <code>:word:</code> marker are affected. <code>describe()</code> and the heading now show that text as part of the comment, and the attribute shows its database type.
+    - Remove such markers, or move them later in the comment.<p>See <a href="../../reference/definition-syntax/#comments">Comments</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong>Indexes in <code>describe()</code> and <code>alter()</code>.</strong> On PostgreSQL, <code>describe()</code> now shows secondary indexes and the <code>[unique]</code> option of foreign keys, and <code>alter()</code> with an unchanged definition no longer raises <code>NotImplementedError</code> on tables with secondary indexes. On both backends, <code>alter()</code> compares indexes regardless of their order (<a href="https://github.com/datajoint/datajoint-python/issues/1699">#1699</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1751">#1751</a>).
+    - An index that contains an expression, such as a JSON path or <code>lower(b)</code>, is now left out of <code>heading.indexes</code> and <code>describe()</code> on both backends. Before, it was shown by its plain columns alone: a unique index on <code>(a, lower(b))</code> appeared as <code>UNIQUE INDEX (a)</code>.
+    - If you regenerate definitions from <code>describe()</code>, add such indexes back by hand.<p>See <a href="../../reference/definition-syntax/#indexes">Indexes</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong><code>alter()</code> on PostgreSQL changes attributes and comments, and renames attributes, as on MySQL.</strong> It changes an attribute's type, nullability, default and comment, and the table comment. The changes run in one transaction, so a failure leaves the table as it was, and a conversion with no meaning, such as a date to a number, raises before anything runs. <code>describe()</code> on PostgreSQL writes defaults without the server's type cast (<code>1.5</code> instead of <code>'1.5'::real</code>) (<a href="https://github.com/datajoint/datajoint-python/issues/1625">#1625</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1639">#1639</a>).
+    - Before, these changes on PostgreSQL failed with a syntax error, were ignored (comment-only changes) or were refused (renames). <code>Table.alter()</code> keeps its signature, and MySQL statements are unchanged.
+    - Code that calls the internal <code>datajoint.declare.alter</code> directly must pass <code>full_table_name</code> instead of <code>schema_name</code> and expect a 3-tuple.<p>See <a href="../../how-to/alter-tables/#what-can-be-altered">Alter Tables</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong>An optional size limit for compressed blobs.</strong> The new setting <a href="../../reference/configuration/#blob-settings"><code>blob.max_decompressed_size</code></a> (environment variable <code>DJ_BLOB_MAX_DECOMPRESSED_SIZE</code>) refuses to expand a compressed blob whose recorded size exceeds it. It is unset by default, so nothing changes unless you set it. In the same fix, foreign-key references again accept any Python identifier as a name, as in 2.3.5 and earlier, and <code>dj.Diagram</code> draws a schema whose column names contain quotes or backslashes, or whose tables cannot be described (<a href="https://github.com/datajoint/datajoint-python/issues/1717">#1717</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1738">#1738</a>).
+    - With the setting on, fetching a larger compressed blob raises <code>DataJointError</code>.
+    - If a projected foreign-key attribute has a name that is not a Python identifier, such as a column renamed in SQL to <code>a-b</code>, <code>describe()</code> now warns and <code>alter()</code> raises. Rename the column first.<p>See <a href="../../reference/configuration/">Configuration Reference</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong><code>_job_start_time</code> is recorded on the database server's clock</strong>, so it lines up with the job table's <code>reserved_time</code> and <code>completed_time</code>, and workers in different time zones record the same value for the same moment. Before, it was the worker's local time with no zone (<a href="https://github.com/datajoint/datajoint-python/issues/1584">#1584</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1622">#1622</a>).
+    - Rows written before 2.3.7 keep the worker's local time and cannot be corrected, because the zone was never recorded.
+    - Code that compares <code>_job_start_time</code> with a local clock, or across old and new rows, should expect new rows in the server's time.<p>See <a href="../../reference/specs/autopopulate/#14-hidden-job-metadata">Hidden Job Metadata</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong><code>stale_timeout=0</code> removes stale jobs at once.</strong> <code>refresh(stale_timeout=0)</code>, and <code>populate()</code> with <code>config.jobs.stale_timeout = 0</code>, now remove every job whose key has left <code>key_source</code>, whatever its age, except jobs marked <code>ignore</code>. Before, 0 skipped the check and left all such jobs in place. Leaving <code>stale_timeout</code> unset still uses the configured grace period, 3600 seconds by default (<a href="https://github.com/datajoint/datajoint-python/issues/1577">#1577</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1623">#1623</a>).
+    - If you set <code>stale_timeout</code> to 0 to keep such jobs, set a long timeout instead, for example <code>config.jobs.stale_timeout = 10**9</code>. 0 now removes them, including reserved jobs.<p>See <a href="../../how-to/distributed-computing/#configuration">Distributed Computing</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong>Store attributes declared with a bare <code>@</code> use the default stores.</strong> <code>&lt;npy@&gt;</code>, <code>&lt;object@&gt;</code>, <code>&lt;blob@&gt;</code>, <code>&lt;attach@&gt;</code> and <code>&lt;hash@&gt;</code> use <code>stores.default</code>, and <code>&lt;filepath@&gt;</code> uses <code>stores.filepath_default</code>, as documented. Before, every insert, fetch or garbage collection on such a column raised "Storage '' is requested but not configured in stores". Garbage collection of the default store also counts these columns' files as referenced (<a href="https://github.com/datajoint/datajoint-python/issues/1574">#1574</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1575">#1575</a>).
+    - Before inserting, make sure <code>stores.default</code> and <code>stores.filepath_default</code> name the stores these columns should use.<p>See <a href="../../reference/specs/object-store-configuration/#default-store">Default Store</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong>Garbage collection deletes nothing when it cannot read a table.</strong> A failure to read a table or attribute for references is now a scan error. <code>collect(dry_run=False)</code> raises <code>DataJointError("Refusing to delete: ...")</code> without deleting anything, and <code>collect(dry_run=True)</code> returns its report with the failures under <code>scan_errors</code>. Before, the failing table was skipped, and the files only it referenced were deleted as unreferenced (<a href="https://github.com/datajoint/datajoint-python/pull/1689">#1689</a>).
+    - A table whose heading cannot be loaded, such as one with a pre-2.0 <code>external</code> column or an invalid codec type, now blocks <code>collect(dry_run=False)</code>. Run a dry run to see the <code>scan_errors</code>, then migrate or drop that table before collecting.<p>See <a href="../../how-to/garbage-collection/#scan-before-collecting">Scan Before Collecting</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong>Garbage collection keeps the stored objects of custom codecs</strong> that store through <code>&lt;hash@&gt;</code>, <code>&lt;blob@&gt;</code>, <code>&lt;attach@&gt;</code>, <code>&lt;object@&gt;</code> or <code>&lt;npy@&gt;</code>. Before, <code>collect(dry_run=False)</code> did not scan such columns and deleted their objects, and fetching those rows then raised <code>MissingExternalFile</code> (<a href="https://github.com/datajoint/datajoint-python/issues/1700">#1700</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1752">#1752</a>).
+    - A column whose codec plugin is not installed is now scanned instead of skipped, and its failed scan blocks deletion. Install the codec package, or drop the column, and collect again. A dry run lists the column under <code>scan_errors</code>.<p>See <a href="../../how-to/garbage-collection/">Clean Up Object Storage</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong><code>staged_insert1</code> stores <code>&lt;object@&gt;</code> values the way <code>insert1</code> does.</strong> The object's path uses the table name instead of the Python class name, and the row records the resolved store name instead of <code>""</code> for the default store. Objects inserted this way stay readable after <code>stores.default</code> changes, and garbage collection no longer counts them as unreferenced (<a href="https://github.com/datajoint/datajoint-python/issues/1701">#1701</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1741">#1741</a>).
+    - Rows staged earlier keep their class-name folders. On a case-insensitive file store, run <code>collect(dry_run=True)</code> first and review its report before collecting.<p>See <a href="../../how-to/staged-insert/">Staged Insert</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong><code>ObjectRef.full_path</code> includes the store's <code>location</code></strong> on s3, gcs and azure stores, so <code>ref.fs.exists(ref.full_path)</code> and <code>ref.fs.open(ref.full_path)</code> find the object that <code>ref.read()</code> opens. Local file stores are unchanged (<a href="https://github.com/datajoint/datajoint-python/issues/1646">#1646</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1648">#1648</a>).
+    - Stop adding the store location to <code>full_path</code> by hand on these stores.<p>See <a href="../../how-to/use-object-storage/#lazy-loading-with-objectref">Lazy Loading with ObjectRef</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong>A <code>&lt;filepath@&gt;</code> insert with no store named checks the path in <code>stores.filepath_default</code></strong>, the store it records, instead of <code>stores.default</code>. Other follow-ups to the 2.3.6 file-store changes: folder downloads work on fsspec older than 2023.9 for keys containing <code>[</code>, <code>*</code> or <code>?</code>, empty folder objects download on fsspec older than 2024.3.1, and fetching an <code>&lt;attach&gt;</code> value can no longer hang on the check for an existing file of the same name (<a href="https://github.com/datajoint/datajoint-python/issues/1713">#1713</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1731">#1731</a>).
+    - When <code>stores.filepath_default</code> and <code>stores.default</code> name different stores, place <code>&lt;filepath@&gt;</code> files in <code>stores.filepath_default</code>.<p>See <a href="../../how-to/configure-storage/#user-managed-filepath-storage">User-Managed Filepath Storage</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong>Columns from 0.14 external storage can be fetched after migration.</strong> Columns declared <code>blob@store</code>, <code>attach@store</code> or <code>filepath@store</code> in a 0.14 schema can be fetched in 2.x after the documented migration, whether the schema is copied into a 2.x schema or migrated in place. A rerun repairs columns that an earlier 2.x migration left unreadable, <code>create_parallel_schema</code> copies schemas whose foreign keys reference tables that sort after them, and garbage collection keeps migrated 0.14 files in stores that use the root-level layout (<a href="https://github.com/datajoint/datajoint-python/issues/1698">#1698</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1753">#1753</a>).
+    - When migrating a copy of a 0.14 schema, such as one made with <code>create_parallel_schema(..., copy_data=True)</code>, pass <code>legacy_database="&lt;original database&gt;"</code> to <code>migrate_external</code>, <code>migrate_external_pointers_v2</code>, <code>copy_table_data</code> and <code>verify_external_integrity</code>. Without it, these calls refuse and change nothing.
+    - Columns repaired from an earlier 2.x migration stay nullable. Restore <code>NOT NULL</code> in SQL where needed.<p>See <a href="../../how-to/migrate-to-v20/#4-migrate-in-store-metadata">Migrate In-Store Metadata</a> in the Migration Guide.</p>
+</li>
+</ul>
+<ul>
+<li><strong>Character matrices in blobs are written in column-major order</strong>, as MATLAB writes them, so they round-trip through <code>&lt;blob&gt;</code> unchanged (<a href="https://github.com/datajoint/datajoint-python/issues/1702">#1702</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1743">#1743</a>).
+    - Values with two or more dimensions larger than 1 that earlier Python versions of DataJoint wrote still read back with their elements rearranged, not transposed. For example, <code>np.array([[b"a", b"b", b"c"], [b"d", b"e", b"f"]])</code>, written by 2.3.6, comes back as <code>[['a','c','e'], ['b','d','f']]</code>.
+    - Restore such a fetched value <code>v</code> with <code>v.flatten(order='F').reshape(v.shape)</code>. Never apply this to values MATLAB wrote.
+    - Single rows, strings and values MATLAB wrote are unchanged. In hash-addressed storage, such matrices get new hashes.<p>See <a href="../../reference/specs/type-system/#blob-blob-serialized-python-objects"><code>&lt;blob&gt;</code></a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong>An unknown key in a <code>use_tls</code> dict raises.</strong> A key such as <code>ssl_ca</code> for <code>ca</code> now raises <code>DataJointError</code> naming the key and listing the accepted ones, on MySQL and PostgreSQL. Before, MySQL ignored it and connected without the intended certificate check. On MySQL, an unknown <code>verify_mode</code> value raises, and an <code>ssl.VerifyMode</code> such as <code>ssl.CERT_REQUIRED</code> is now applied, verifying against the system's trusted CAs when no <code>ca</code> is given. On PostgreSQL, <code>use_tls=None</code> falls back to a connection without TLS when the server has no SSL, whatever language the server's messages are in (<a href="https://github.com/datajoint/datajoint-python/issues/1714">#1714</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1732">#1732</a>).
+    - Use only the keys <code>ca</code>, <code>capath</code>, <code>cert</code>, <code>key</code>, <code>password</code>, <code>cipher</code>, <code>check_hostname</code> and <code>verify_mode</code>. On PostgreSQL, only <code>ca</code>, <code>cert</code>, <code>key</code>, <code>password</code> and, with <code>ca</code>, <code>check_hostname</code> take effect; the others log a warning and are ignored.
+    - Give <code>verify_mode</code> as a boolean, one of <code>'none'</code>, <code>'optional'</code> or <code>'required'</code>, or an <code>ssl.VerifyMode</code>.
+    - With <code>verify_mode=ssl.CERT_REQUIRED</code> and no <code>ca</code>, a server with a self-signed certificate now fails verification. Pass the server's CA as <code>ca</code>.<p>See <a href="../../how-to/configure-database/#tls-configuration">TLS Configuration</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong>A dropped connection is reported as disconnected.</strong> Once the server has dropped the connection, <code>conn.is_connected</code> is <code>False</code> and <code>repr(conn)</code> says "disconnected", as in 2.0, and <code>conn.ping()</code> raises <code>LostConnectionError</code> for a dropped or closed connection. Releases 2.1 through 2.3.6 reported such a connection as connected. On PostgreSQL, a connection inside a failed transaction still counts as connected (<a href="https://github.com/datajoint/datajoint-python/issues/1775">#1775</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1777">#1777</a>).
+    - Code that calls <code>conn.ping()</code> directly should catch <code>dj.errors.LostConnectionError</code>, or check <code>conn.is_connected</code>.
+    - Changing <code>use_tls</code> is refused while a transaction is recorded, even one lost with its connection.<p>See <a href="../../reference/errors/#lostconnectionerror">LostConnectionError</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong>PostgreSQL reconnects after the server drops the connection</strong>, for example after an idle-session timeout on a managed database, and runs the query again, as DataJoint already did on MySQL. Inside a transaction, it raises <code>LostConnectionError("Connection was lost during a transaction.")</code> instead of the driver's own error (<a href="https://github.com/datajoint/datajoint-python/issues/1776">#1776</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1778">#1778</a>).
+    - Catch <code>dj.errors.LostConnectionError</code> instead of <code>psycopg2.OperationalError</code> or <code>psycopg2.InterfaceError</code>. With <code>database.reconnect</code> on (the default), queries outside a transaction no longer raise.<p>See <a href="../../how-to/configure-database/#connection-lifecycle">Connection Lifecycle</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong>Environment variables take precedence over <code>datajoint.json</code> for every setting that reads one</strong>, as documented. Before, the file won for <code>jobs.*</code> (<code>DJ_JOBS_*</code>), <code>provenance.*</code>, <code>database.use_tls</code> (<code>DJ_USE_TLS</code>), <code>database.reconnect</code>, <code>safemode</code>, <code>query_cache</code>, <code>download_path</code>, <code>ignore_config_file</code> and <code>allow_filepath_outside_store</code> (<a href="https://github.com/datajoint/datajoint-python/issues/1585">#1585</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1603">#1603</a>).
+    - If a deployment sets one of these environment variables and relied on <code>datajoint.json</code> to override it, unset the variable or set it to the value you want.<p>See <a href="../../reference/configuration/#configuration-sources">Configuration Sources</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong>The log level and configuration messages.</strong> <code>DJ_LOG_LEVEL</code> accepts any case, so <code>DJ_LOG_LEVEL=error</code> no longer fails at import, and a <code>loglevel</code> set in <code>datajoint.json</code> takes effect from import on instead of being reset to <code>INFO</code>. <code>Loading configuration from &lt;path&gt;</code> is logged at <code>DEBUG</code> for the file found at import and by <code>dj.Instance(...)</code>, and still at <code>INFO</code> for <code>dj.config.load(path)</code>. A configuration or secrets file skipped because another user owns it in a folder every user can write now also issues a <code>UserWarning</code>, and using another user's file from a protected folder logs one <code>INFO</code> line naming it (<a href="https://github.com/datajoint/datajoint-python/issues/1718">#1718</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1736">#1736</a>).
+    - Set <code>DJ_LOG_LEVEL=debug</code> to see which configuration file was loaded. <code>DJ_LOG_LEVEL</code> still overrides <code>loglevel</code> from <code>datajoint.json</code>.
+    - Filter the new <code>UserWarning</code> if a skipped file is intentional.<p>See <a href="../../reference/configuration/#top-level-settings">Top-Level Settings</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong>Every core dependency declares a tested minimum version:</strong> <code>numpy&gt;=1.22.4</code>, <code>pandas&gt;=2.2.2</code>, <code>deepdiff&gt;=6.6.0</code>, <code>pyparsing&gt;=3.1.1</code>, <code>tqdm&gt;=4.66.3</code>, <code>networkx&gt;=3.0</code>, <code>pydot&gt;=3.0.0</code> and <code>packaging&gt;=22.0</code>. These rule out combinations that installed but failed: pandas older than 2.2.2 with numpy 2 fails on import, pyparsing 3.1.0 drops the quotes from <code>= ""</code> defaults, declaring the attribute with no default, and pydot 2.x produces diagrams that Graphviz rejects (<a href="https://github.com/datajoint/datajoint-python/pull/1653">#1653</a>).
+    - pip upgrades older installed versions of these packages. Environments that pin a version below these minimums must raise the pin.<p>See <a href="../../how-to/installation/#requirements">Installation</a>.</p>
+</li>
+</ul>
+<ul>
+<li><strong>PyMySQL 1.2.4 or later and <code>cryptography</code> are required</strong> (<code>pymysql[rsa]&gt;=1.2.4</code>). Since 2.3.6, <code>use_tls=False</code> turns TLS off on MySQL. Without TLS, a MySQL 8 login with <code>caching_sha2_password</code> or <code>sha256_password</code> needs <code>cryptography</code> and PyMySQL 1.2.4 or later. It failed with "'cryptography' package is required" whenever the server had no cached login for the account, such as after creating the account, restarting the server or changing the password (<a href="https://github.com/datajoint/datajoint-python/issues/1750">#1750</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1756">#1756</a>).
+    - Allow PyMySQL to upgrade and <code>cryptography</code> to install. Conda environments need <code>pymysql&gt;=1.2.4</code> and <code>cryptography</code> listed directly.<p>See <a href="../../how-to/installation/#requirements">Installation</a>.</p>
+</li>
+</ul>
+<p>Other fixes:</p>
+<ul>
+<li><code>len()</code> works on queries with no primary key, such as <code>len(dj.U() &amp; T)</code> or a table created in plain SQL and opened with <code>dj.FreeTable</code>. Restricting a <code>dj.U()</code> aggregation filters rows, and restricting any aggregation by <code>False</code> returns an empty result (<a href="https://github.com/datajoint/datajoint-python/issues/1580">#1580</a>, <a href="https://github.com/datajoint/datajoint-python/issues/1581">#1581</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1605">#1605</a>).</li>
+<li>A join or restriction on two same-named attributes that are not linked through a foreign key now reports that they are unrelated and suggests renaming or excluding one with <code>.proj()</code>, instead of suggesting <code>schema.rebuild_lineage()</code>. The join is still refused (<a href="https://github.com/datajoint/datajoint-python/issues/1640">#1640</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1642">#1642</a>).</li>
+<li>Restricting by a union, as in <code>A &amp; (B + C)</code> or <code>A - (B + C)</code>, works instead of raising <code>TypeError</code>. A union whose left operand is itself a union of operands with secondary attributes no longer fails on fetch and <code>len()</code> (<a href="https://github.com/datajoint/datajoint-python/issues/1739">#1739</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1755">#1755</a>).</li>
+<li>On MySQL, a key fetched from a table with a <code>time</code> attribute restricts its own table, so deleting by it and populating below it work. <code>numpy.timedelta64</code> values also restrict, with <code>NaT</code> matching NULL (<a href="https://github.com/datajoint/datajoint-python/issues/1762">#1762</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1765">#1765</a>).</li>
+<li>On PostgreSQL, renaming an attribute in a projection of a <code>dj.U</code> restriction, such as <code>(dj.U("b") &amp; T).proj(c="b")</code>, no longer fails with a quoting error (<a href="https://github.com/datajoint/datajoint-python/issues/1638">#1638</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1643">#1643</a>).</li>
+<li>A cascade delete, <code>Diagram.restrict()</code> and <code>Diagram.trace()</code> no longer copy a string restriction to related tables; they reach those tables through the rows the restriction selects. Dict, key and query restrictions are handled as before (<a href="https://github.com/datajoint/datajoint-python/issues/1757">#1757</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1758">#1758</a>).</li>
+<li>A delete or <code>Diagram.cascade()</code> preview whose seed is a projection that renames primary-key attributes, restricted by <code>dj.Top</code> or by a subquery, now covers only the rows the seed selects. Before, it covered every row of the table and its descendants (<a href="https://github.com/datajoint/datajoint-python/issues/1784">#1784</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1786">#1786</a>).</li>
+<li>Pressing Ctrl-C at the <code>delete()</code> confirmation prompt or between its delete statements, or reaching end of input at the prompt, rolls back the delete and leaves the connection usable (<a href="https://github.com/datajoint/datajoint-python/issues/1691">#1691</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1734">#1734</a>).</li>
+<li>The <code>delete()</code> docstring now says that <code>prompt=True</code> is for development and interactive work; in production, preview the delete, then call <code>delete(prompt=False)</code>. See <a href="../../how-to/delete-data/#interactive-and-production-deletes">Interactive and Production Deletes</a> (<a href="https://github.com/datajoint/datajoint-python/issues/1682">#1682</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1690">#1690</a>).</li>
+<li>A column that a foreign key copies from its parent keeps the parent's core type, such as <code>int32</code>, <code>uuid</code> or <code>float64</code>, on both backends, in tables declared from 2.3.7 on. The "Native type 'int' is used" warnings when a jobs table is created are gone (<a href="https://github.com/datajoint/datajoint-python/issues/1578">#1578</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1579">#1579</a>).</li>
+<li>Attribute and table comments containing double quotes, single quotes or backslashes are stored exactly as declared on both backends, except that on MySQL with the <code>NO_BACKSLASH_ESCAPES</code> SQL mode, each backslash is stored doubled. Comments already stored are not rewritten; to correct one, fix it in the class definition and run <code>alter()</code> (<a href="https://github.com/datajoint/datajoint-python/issues/1729">#1729</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1754">#1754</a>).</li>
+<li>On PostgreSQL, a table with an index on a JSON path, such as <code>index(data.size:int32)</code>, now declares (<a href="https://github.com/datajoint/datajoint-python/issues/1672">#1672</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1684">#1684</a>).</li>
+<li><code>describe()</code> reads an enum whose values contain a colon, such as <code>enum('10:00','11:00')</code>, correctly, and <code>alter()</code> on such a table runs (<a href="https://github.com/datajoint/datajoint-python/issues/1724">#1724</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1730">#1730</a>).</li>
+<li>On MySQL, <code>refresh()</code> of the job table stays fast when <code>key_source</code> is restricted by part tables (<a href="https://github.com/datajoint/datajoint-python/issues/1673">#1673</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1674">#1674</a>).</li>
+<li>The deprecation warning for <code>database.database_prefix</code> no longer says the setting will be removed in 2.3. It says it will be removed in a future release, and that the prefix is not applied to schema names (<a href="https://github.com/datajoint/datajoint-python/issues/1675">#1675</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1727">#1727</a>).</li>
+<li><code>dj.Diagram</code> produces the same SVG, dot source and Mermaid text in every run, so a committed figure changes only when the pipeline does. A diagram may lay out differently from earlier releases, once (<a href="https://github.com/datajoint/datajoint-python/issues/1551">#1551</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1606">#1606</a>).</li>
+<li>The new setting <code>display.diagram_fontname</code> (environment variable <code>DJ_DIAGRAM_FONTNAME</code>) sets the typeface of table and schema labels in Graphviz diagrams. It defaults to Helvetica, so diagrams look the same unless you set it (<a href="https://github.com/datajoint/datajoint-python/issues/1539">#1539</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1624">#1624</a>).</li>
+<li>On Windows, writing a file into a <code>file</code> store overwrites an existing file instead of raising <code>FileExistsError</code>. On every OS, each write uses its own temporary file, and a failed write leaves no temporary file behind (<a href="https://github.com/datajoint/datajoint-python/issues/1744">#1744</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1746">#1746</a>).</li>
+<li>On PostgreSQL, a login with only <code>SELECT</code> privileges sees primary and foreign keys, so <code>primary_key</code>, <code>key_source</code> and <code>len()</code> work for it (<a href="https://github.com/datajoint/datajoint-python/issues/1554">#1554</a>, <a href="https://github.com/datajoint/datajoint-python/pull/1604">#1604</a>).</li>
+</ul>
+<p>Upgrade with <code>pip install --upgrade "datajoint&gt;=2.3.7"</code>. The conda-forge package follows within about an hour of PyPI.</p>
 <h2 id="changes-in-236">Changes in 2.3.6<a class="headerlink" href="#changes-in-236" title="Permanent link">&para;</a></h2>
 <p>2.3.6 is a security release on the 2.3 line: it fixes five security issues, described in the <a href="https://github.com/datajoint/datajoint-python/security/advisories">security advisories</a>, and every earlier release has at least one of them. If you are upgrading from <strong>2.3.5</strong>:</p>
 <ul>
@@ -6790,7 +7013,7 @@ input and settings that earlier releases accepted. See <a href="#changes-in-236"
 </ul>
 <ul>
 <li><strong>On PostgreSQL, dropping a table no longer drops other tables' columns.</strong> An enum attribute is declared with a PostgreSQL enum type named by its values, so tables whose enum attributes have the same values share one type. Dropping a table dropped its enum types with <code>CASCADE</code>, which also dropped every other column of that type, with its data. Every jobs table has the same <code>status</code> enum, so dropping one jobs table removed <code>status</code> from all the others in the schema. An enum type is now dropped only when no column uses it (<a href="https://github.com/datajoint/datajoint-python/issues/1630">#1630</a>).</li>
-<li><strong><code>alter()</code> keeps an attribute's values when it renames it.</strong> A comment that opens with <code>{old_name}</code> renames that attribute. For a core-type attribute (<code>float32</code>, <code>int32</code>, and the like), <code>alter()</code> missed the marker and dropped the old attribute before adding the new one: on MySQL every value became <code>0.0</code>, or NULL for a nullable attribute; on PostgreSQL a nullable attribute lost its values. MySQL now renames with <code>CHANGE</code>. PostgreSQL refuses the rename before changing anything; renaming there comes in 2.4 (<a href="https://github.com/datajoint/datajoint-python/issues/1631">#1631</a>). See <a href="../../how-to/alter-tables/">Alter Tables</a>.</li>
+<li><strong><code>alter()</code> keeps an attribute's values when it renames it.</strong> A comment that opens with <code>{old_name}</code> renames that attribute. For a core-type attribute (<code>float32</code>, <code>int32</code>, and the like), <code>alter()</code> missed the marker and dropped the old attribute before adding the new one: on MySQL every value became <code>0.0</code>, or NULL for a nullable attribute; on PostgreSQL a nullable attribute lost its values. MySQL now renames with <code>CHANGE</code>. PostgreSQL refuses the rename before changing anything; 2.3.7 adds renaming there (<a href="https://github.com/datajoint/datajoint-python/issues/1631">#1631</a>). See <a href="../../how-to/alter-tables/">Alter Tables</a>.</li>
 <li><strong>A restricted <code>populate(reserve_jobs=True)</code> keeps other workers' jobs.</strong> <code>populate(*restrictions, reserve_jobs=True)</code> refreshed the jobs table against the restricted <code>key_source</code>, so every job outside the restriction looked obsolete. Reservations held by other workers and error records were deleted once they were older than <code>stale_timeout</code>. Cleanup now checks keys against the full <code>key_source</code>; the restrictions only limit which jobs are added. Success and error records of rows that were deleted upstream are now removed on every refresh instead of lingering for up to <code>stale_timeout</code> (<a href="https://github.com/datajoint/datajoint-python/issues/1594">#1594</a>; part of <a href="https://github.com/datajoint/datajoint-python/issues/1577">#1577</a>). See <a href="../../how-to/distributed-computing/">Distributed Computing</a>.</li>
 <li><strong>Jobs record <code>completed_time</code> to the millisecond.</strong> <code>reserved_time</code> was recorded with milliseconds but <code>completed_time</code> was truncated to the second on MySQL, so a job finishing within the second it was reserved appeared to complete before it started. Both are now taken from the server clock at the column's precision (<a href="https://github.com/datajoint/datajoint-python/issues/1600">#1600</a>).</li>
 <li><strong><code>alter()</code> resolves foreign keys in the table's own module.</strong> Called from another module (a migration script, or a notebook that imports the pipeline), <code>Table.alter()</code> looked up foreign-key references in the caller's namespace and failed with <code>Foreign key reference ... could not be resolved</code>. It now uses the namespace the table was declared in, as <code>Part.alter()</code> already did. Pass <code>context=</code> to override (<a href="https://github.com/datajoint/datajoint-python/issues/1602">#1602</a>). See <a href="../../how-to/alter-tables/">Alter Tables</a>.</li>
