@@ -270,7 +270,7 @@ Deleting from master cascades to parts:
 
 ### 4.2 Part Integrity Parameter
 
-Direct deletion from Part tables is controlled by `part_integrity`:
+`part_integrity` decides how a delete treats master-part groups. It applies to the delete of every table, not only of Part tables, since a cascade from any table can reach part rows:
 
 ```python
 def delete(self, part_integrity: str = "enforce", ...) -> int
@@ -279,7 +279,7 @@ def delete(self, part_integrity: str = "enforce", ...) -> int
 | Value | Behavior |
 |-------|----------|
 | `"enforce"` | (default) Error if parts deleted without masters |
-| `"ignore"` | Allow deleting parts without masters (breaks integrity) |
+| `"ignore"` | Follow foreign keys only, and allow deleting parts without their masters. Can split entity instances; never leaves a row that references a deleted one |
 | `"cascade"` | Also delete masters when parts are deleted |
 
 ### 4.3 Default Behavior (enforce)

@@ -321,7 +321,7 @@ def delete(
 | Value | Behavior |
 |-------|----------|
 | `"enforce"` | Error if parts would be deleted without masters |
-| `"ignore"` | Allow deleting parts without masters (breaks integrity) |
+| `"ignore"` | Allow deleting parts without masters (can split entity instances; foreign keys still hold) |
 | `"cascade"` | Also delete masters when parts are deleted |
 
 **Returns:** Number of deleted rows from the primary table.
@@ -416,7 +416,7 @@ Session.Recording.delete(part_integrity="cascade")
 | Value | Behavior |
 |-------|----------|
 | `"enforce"` | (default) Error if parts would be deleted without masters |
-| `"ignore"` | Allow deleting parts without masters (breaks integrity) |
+| `"ignore"` | Allow deleting parts without masters (can split entity instances; foreign keys still hold) |
 | `"cascade"` | Also delete masters when parts are deleted (maintains integrity) |
 
 ### 4.7 `delete_quick()` Method

@@ -412,6 +412,16 @@ class Master(dj.Manual):
 
 **Why.** Downward, `Ext` 1 reaches Q (1, 10) and P (2, 200), which lift to masters 1 and 2; each master brings its whole instance, and master 3 is untouched. The lift is one step on `master_id`, which every part row carries, so the second chain needs no separate walk. Upward, the instance of P (1, 100) includes Q (1, 10), and the two parts reference `Ext` 1 and 2.
 
+The same seeds in each `part_integrity` mode:
+
+| `part_integrity` | *down* from `Ext & {"ext_id": 1}` | *up* from `Master.P & {"master_id": 1, "p_id": 100}` |
+|---|---|---|
+| `"cascade"` | The *down* rows above | The *up* rows above |
+| `"enforce"` | Raises: `D1` holds Q (1, 10), reached through `ext_id`, without master 1, which is not a node | The *up* rows above. Does not raise: P (1, 100) reaches Q (1, 10) and master 1 by foreign keys, and they are all of master 1's part rows |
+| `"ignore"` | `Ext`: 1<br>`Master.Q`: (1, 10)<br>`Master.P`: (1, 100), (2, 200) | The *up* rows above |
+
+Downward with `"ignore"`, `Ext` 1 reaches Q (1, 10) and P (2, 200), and Q (1, 10) reaches P (1, 100); `Master` is not a node, since it is not a descendant of `Ext`.
+
 ### G3. A second, renamed foreign key to its own master
 
 ```python
@@ -792,7 +802,7 @@ The anti-restriction in the last row selects the subjects with no session of qua
 | `Session & (dj.U("subject_id") & (Session & "quality = 0"))` | down | `Session`: (1, 1), (1, 2), (2, 1), (2, 2)<br>`Trial`: (1, 1, 1), (1, 2, 1), (2, 1, 1), (2, 2, 1) |
 | `Session & (dj.U("subject_id") & (Session & "quality = 0"))` | up | `Session`: (1, 1), (1, 2), (2, 1), (2, 2)<br>`Subject`: 1, 2 |
 
-**Why.** The seed selects every session of a subject that has a session of quality 0, and its condition reads `Session` itself, which is deleted no later than the seed. It is materialized before the first DELETE; this also avoids MySQL's refusal of a DELETE whose subquery reads the table being deleted (error 1093).
+**Why.** The seed selects every session of a subject that has a session of quality 0, and its condition reads `Session` itself, which is not a proper ancestor of `Session`. It is materialized before the first DELETE. On MySQL, a DELETE whose condition has a subquery on the table being deleted is refused (error 1093); PostgreSQL would evaluate it against the statement's snapshot, but the engine materializes it on both backends.
 
 ### K3. Seed kinds give the same rows
 
@@ -816,6 +826,8 @@ Each seed below selects sessions (2, 1) and (2, 2), the sessions of subject 2:
 | `Session & dj.Not(Flag)` after inserting `Flag` (3; NULL) | up | `Session`: (2, 1), (2, 2)<br>`Subject`: 2 |
 
 **Why.** Literal keys are copied across `Trial`'s foreign key, which is neither renamed nor nullable, and the other kinds cross by restriction; both give the same rows. Upward, only subject 2 is reached, though subject 4 is also a rat, because no selected session references it. In the last two rows, `Flag` holds a row whose `subject_id` is NULL. The complement `Session & dj.Not(Flag)` compiles to `NOT EXISTS` ([#1663](https://github.com/datajoint/datajoint-python/issues/1663)), under which a NULL matches nothing, so the NULL excludes no session and the seed still selects the sessions of subject 2. `expand` takes the rows the database selects for the seed and does not rewrite its condition.
+
+For a delete, the string with a subquery is [materialized](diagram.md#materialization-at-delete-time), because the engine does not parse the tables raw SQL names, although this one reads only `Subject`, an ancestor. The query expression `Session & (Subject & {"species": "rat"})` reads only `Subject` and stays a subquery. `Session - Flag` reads `Flag`, which is neither an ancestor nor a descendant of `Session`. Alone, its cascade does not delete from `Flag`, and the condition stays a subquery. In `dj.Diagram.cascade(Session - Flag) + dj.Diagram.cascade(Flag & {"flag_id": 1})`, which holds sessions (2, 1) and (2, 2), their trials, and flag 1, one valid order deletes `Flag` first. Evaluated live after that, `Session - Flag` would also select the sessions of subject 1, and `Trial`, which inherits from it, their trials: all would be deleted, with no foreign-key error to stop it. So the condition is materialized to the keys of sessions (2, 1) and (2, 2).
 
 ### K4. `dj.Top` seed
 
