@@ -121,6 +121,8 @@ Requesting a table that is not a node of the trace raises `DataJointError`. A no
 | `trace.prune()` | Remove nodes with zero rows (from 2.4; through 2.3.7 it raised on traces). |
 | `trace1 + trace2` | The union of their rows, table by table: the trace of both seeds ([T2](diagram.md#derived-results)). Any two diagrams combine this way ([Union and intersection](diagram.md#union-and-intersection)). Through 2.3.7, the right operand's rows were dropped. |
 | `trace1 * trace2` | The intersection of their rows, table by table, over the tables both reach: the rows both seeds depend on. Through 2.3.7, the right operand's rows were dropped. |
+| `trace1 - trace2` | The difference of their rows, table by table ([Difference](diagram.md#difference)). Through 2.3.7, it removed every table of `trace2`, whatever rows it held. |
+| `cascade - trace` | What depends on the cascade's seed, except what the trace's seed depends on. A trace is [closed upward](diagram.md#closed-upward), so this difference is closed downward and can be deleted: no row that stays references a deleted one ([T10](diagram.md#derived-results)). |
 | `trace.delete()` | Raises `DataJointError`: a trace is not [closed downward](diagram.md#closed-downward), so it cannot be deleted. |
 
 All `QueryExpression` operators (`join`, `aggr`, `proj`, `restrict`, `&`, `*`) work on the values returned by `trace[T]`. The trace is a *view* into the graph; the returned `QueryExpression`s are first-class.

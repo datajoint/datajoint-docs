@@ -40,6 +40,7 @@ Each shape has a tiny schema, a few rows, one or more seeds, and the exact rows 
 | [K5](#k5-empty-seeds) | Empty seeds | Nothing in, nothing out |
 | [K6](#k6-unrestricted-seed) | Unrestricted seed | All rows, and a warning for a dict that names no attribute |
 | [K7](#k7-diagram-seeds) | Diagram seeds | Every node's rows are seeds; `dj.Diagram(T & cond)` keeps its rows; a downward expansion closes a diagram again |
+| [K8](#k8-diagram-difference) | Diagram difference | `d1 - d2` removes rows by primary key; a cascade minus a trace can be deleted, a cascade minus a cascade or a restricted table cannot |
 | [B1](#b1-bounded-expansions-on-a-diamond) | Bounded expansions on a diamond | `max_steps` is a distance from the seed; with `"both"`, along each down-then-up path, unlike two expansions in turn |
 | [B2](#b2-a-bounded-expansion-through-a-group) | A bounded expansion through a group | Master-part foreign keys cost no step, in every mode |
 | [X1](#x1-unloaded-downstream-schema) | Unloaded downstream schema | Schemas are discovered through foreign keys |
@@ -737,7 +738,7 @@ In each `part_integrity` mode:
 
 ## Seed shapes
 
-K1 to K7 share one schema:
+K1 to K8 share one schema:
 
 ```python
 @schema
@@ -878,6 +879,27 @@ For a delete, the string with a subquery is [materialized](diagram.md#materializ
 | `dj.Diagram(Session & {"subject_id": 2}) + (Session & {"subject_id": 3})` | down | `Session`: (2, 1), (2, 2), (3, 1)<br>`Trial`: (2, 1, 1), (2, 2, 1), (3, 1, 1) |
 
 **Why.** A diagram's nodes are all seeds, and a node of a plain diagram holds all rows of its table. Upward from every flag, only the subjects the flags reference are reached, 1 and 3: through 2.3.7, `dj.Diagram(Flag) - 1` drew `Subject` whole. Downward with one step, `Trial` is not a node, and a flag whose `subject_id` is NULL references no subject, so it is not reached. The last seed is a cascade with `Trial` removed, which is not closed downward; expanding it downward again restores the trials of the sessions it holds, and the result is closed downward and can be deleted. `dj.Diagram(Session & {"subject_id": 2})` is a diagram of one node holding the two sessions of subject 2, not the whole table; expanded downward, it gives the rows of `dj.Diagram.cascade(Session & {"subject_id": 2})`. Adding `Session & {"subject_id": 3}` with `+` adds session (3, 1) to the same node, by the OR rule, before the expansion. Through 2.3.7, `dj.Diagram(Session & {"subject_id": 2})` held all five sessions.
+
+### K8. Diagram difference
+
+| Diagram | Rows returned | Closed downward |
+|---|---|---|
+| `dj.Diagram.cascade(Subject & {"subject_id": 1}) - dj.Diagram.trace(Trial & {"subject_id": 1, "session_id": 2, "trial_id": 1})` | `Subject`: none<br>`Session`: (1, 1)<br>`Trial`: (1, 1, 1)<br>`Flag`: 1 | Yes |
+| `dj.Diagram.cascade(Subject & {"subject_id": 1}) - dj.Diagram.cascade(Session & {"subject_id": 1, "session_id": 2})` | `Subject`: 1<br>`Session`: (1, 1)<br>`Trial`: (1, 1, 1)<br>`Flag`: 1 | No |
+| `dj.Diagram.cascade(Subject & {"subject_id": 1}) - (Session & {"subject_id": 1, "session_id": 2})` | `Subject`: 1<br>`Session`: (1, 1)<br>`Trial`: (1, 1, 1), (1, 2, 1)<br>`Flag`: 1 | No |
+| `dj.Diagram.cascade(Subject) - dj.Diagram.trace(Subject & (Session & "quality = 0"))` | `Subject`: 3, 4<br>`Session`: all five rows<br>`Trial`: all five rows<br>`Flag`: 1, 2 | Yes |
+| `dj.Diagram(Flag) - (Flag & "subject_id = 1")`, after inserting `Flag` (3; NULL) | `Flag`: 2, 3 | No |
+| `dj.Diagram(schema) - Trial` | `Subject`, `Session`, `Flag`: all rows. `Trial` is not a node | No |
+
+**Why.** In the first row, the trace holds trial (1, 2, 1), session (1, 2), and subject 1, the rows the trial depends on. The difference keeps the rest of the cascade: session (1, 1), its trial, and flag 1. `Subject` stays a node, with no rows, because the trace holds it with a restriction. A trace is closed upward: the rows it holds reference only rows it holds, so none of them references a row the difference deletes, and no row outside the cascade references one either. Deleting the difference removes session (1, 1), trial (1, 1, 1), and flag 1, and keeps subject 1 for session (1, 2).
+
+The second and third rows remove rows that a row of the cascade depends on, and leave subject 1 without its session (1, 2). Neither is closed downward: deleting either would delete subject 1, which session (1, 2) references, so `delete()` raises. A cascade is not closed upward, and neither is a restricted table.
+
+In the fourth row, the trace is the seed alone, subjects 1 and 2, since `Subject` has no parents. The difference deletes every session, trial, and flag, and subjects 3 and 4. Its restriction of `Subject` reads `Session`, through the trace's seed, and is [materialized](diagram.md#materialization-at-delete-time): every session is deleted before `Subject`, and evaluated live after that, the trace's condition would select no subject, so the DELETE on `Subject` would remove subjects 1 and 2 as well.
+
+In the fifth row, flag 3's `subject_id` is NULL. The difference removes the rows the restricted table holds, flag 1, matched by primary key, so flag 3 stays. Negated as text, `NOT (subject_id = 1)` would be NULL on flag 3, and would drop it.
+
+In the last row, `dj.Diagram(Trial)` holds `Trial` with no restriction, so the difference removes the node, as through 2.3.7.
 
 ---
 
