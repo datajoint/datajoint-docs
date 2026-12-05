@@ -78,7 +78,7 @@ The `-> master` reference:
 
 A part must reference its master **in its primary key**, directly (`-> master`, possibly renamed, as `-> master.proj(m_id="session_idx")`) or through another part of the same master that does. The master then **owns** the part. A part that references its master only through a secondary or nullable foreign key, or not at all, is refused at declaration with `DataJointError`, before any table is created.
 
-The part's attributes that carry the master's key are its **owning attributes**. A master row and the part rows whose owning attributes equal its key form one **entity instance**: they are inserted together and deleted together. When a part references its master in its primary key more than once, the unrenamed `-> master` decides the owning attributes. The [Diagram specification](diagram.md#owned-parts-and-entity-instances) gives the full rule, and the references a part may make to other rows of its own master or of a sibling part.
+The part's attributes that carry the master's key are its **owning attributes**. A master row and the part rows whose owning attributes equal its key form one **entity instance**: they are inserted together and deleted together. When a part references its master in its primary key more than once, an owning chain with no renamed reference (`-> master`, or a reference to a part owned that way) decides the owning attributes. The [Diagram specification](diagram.md#owned-parts-and-entity-instances) gives the full rule, and the references a part may make to other rows of its own master or of a sibling part.
 
 ```python
 @schema
@@ -326,9 +326,9 @@ A delete that starts at another table can also reach a Part table through the ca
 (Session.Trial & condition).delete(part_integrity="cascade")
 ```
 
-**Behavior:** The restriction propagates **upward** from the part to its master. Specifically, the restricted part rows identify which master rows are affected, and those masters receive a restriction. The master restriction then propagates back **downstream** through the normal cascade, reaching all sibling parts. The result is that the entire compositional unit — master plus all its parts — is deleted, not just the originally restricted part rows.
+**Behavior:** The restricted part rows identify their master rows, through the part's owning attributes ([§1.5](#15-ownership)), and those masters join the delete. Every part row of those masters is then deleted with them, so the entire entity instance (master plus all its part rows) is deleted, not just the originally restricted part rows. A master joins only if at least one of its part rows was reached.
 
-This upward propagation may trigger further rounds: if the master itself is a part of a higher-level master, the restriction continues upward. The cascade engine iterates until no new restrictions are produced.
+A master is never itself a part ([§7.4](#74-avoiding-deep-nesting)), so the step does not continue upward. From 2.4, each master's group is handled once, in one pass over the diagram. Groups whose parts reference other entity instances of the same master are repeated until no new master rows are added ([iterating groups](diagram.md#iterating-groups)). The [Cascade Specification](cascade.md#part_integrity-modes) gives the exact rows.
 
 ### 4.6 Behavior Matrix
 
