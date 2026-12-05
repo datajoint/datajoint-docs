@@ -413,7 +413,7 @@ the upward closure of the primary-key parents' rows. By T2 it is the union of `e
 `self.upstream[X]` is defined for every table `X` in the table-level reach of `U(S_k)`: the upward [node set](#the-table-level-node-set) of the parents' tables. Other tables raise `DataJointError`, including:
 
 - `T`'s own table and parts, which `make()` writes and does not read;
-- tables that `T`, or one of its parts, references only through foreign keys outside `T`'s primary key, and the tables above them. These are *made references*: `make()` chooses their values. Such a table is read by its declared key, `(X & {...}).fetch1()`, and the row it returns is the row the new row references. The error message says so.
+- tables reached only through `T`'s secondary foreign keys, or through its parts' references to tables other than `T` and its parts, and the tables above them. These are *made references*: `make()` chooses their values. Such a table is read by its declared key, `(X & {...}).fetch1()`, and the row it returns is the row the new row references. The error message says so.
 
 !!! version-changed "Changed in 2.4"
     In 2.3, `self.upstream` was `Diagram.trace(self & key)`. It returned the parents only because the engine copied the key's condition upward, which is not sound for other seeds (see [R1](#r1-the-edge-rule)). In 2.4 it also serves the parts of ancestor masters and the tables reached through them.

@@ -10,7 +10,7 @@ The two are designed as a unit. `trace` is the underlying graph operation; `self
 !!! version-added "New in DataJoint 2.3"
     Introduced together. Existing code that does not use these features is unaffected.
 
-A trace is the `up` case of `Diagram.expand`: `Diagram.trace(seed)` equals `Diagram.expand(seed, "up")`. The rows it selects are defined once, in the [Diagram specification's Operations](diagram.md#operations); this page specifies the upstream-specific behavior and the `self.upstream` surface. For the downstream case, see the [Cascade Specification](cascade.md). For `make()` itself, see the [AutoPopulate Specification](autopopulate.md).
+A trace is the `up` case of `Diagram.expand`: `Diagram.trace(seed)` equals `Diagram.expand(seed, "up")`. The rows it selects are defined once, in the [Diagram specification](diagram.md#closures); this page specifies the upstream-specific behavior and the `self.upstream` surface. For the downstream case, see the [Cascade Specification](cascade.md). For `make()` itself, see the [AutoPopulate Specification](autopopulate.md).
 
 ## Why this exists
 
@@ -32,7 +32,7 @@ Without (1), downstream tools that need row-level lineage (data-lineage viewers,
 | `Diagram.cascade(expr, part_integrity="cascade")` | `down` | `D(S)` | What's affected if these rows are deleted? |
 | `Diagram.trace(expr)` | `up` | `U(S)` | What contributed to these rows? |
 
-`U(S)` is the smallest set of rows that contains the seed rows `S`, the rows each of its rows references through a foreign key, and the whole master-part instance of each of its rows. It is consistent on its own: every foreign key of its rows resolves inside it, and every instance in it is whole ([T5](diagram.md#derived-results)).
+`U(S)` is the upward closure of the seed rows `S`: the smallest set of rows that contains `S` and, with each of its rows, the rows it references through a foreign key and its whole entity instance (a master row with its part rows). It stands on its own: every foreign key of its rows resolves inside it, and every entity instance in it is whole ([T5](diagram.md#derived-results)).
 
 The two directions are exact mirrors ([T3](diagram.md#derived-results)): a row `y` depends on a row `x` exactly when deleting `x` would delete `y`. Results combine by union: an ancestor contributes if it is reachable through *any* foreign-key path, and there is no intersection.
 
@@ -40,7 +40,7 @@ The two directions are exact mirrors ([T3](diagram.md#derived-results)): a row `
 
 `trace` crosses each foreign key upward by **restriction**: the parent is restricted to the rows referenced by at least one restricted child row, `parent & child_restricted.proj(...)`, with renamed attributes mapped back through the foreign key's `attr_map`. A condition on the child is never copied to the parent, because it describes child rows ([R1](diagram.md#r1-the-edge-rule)). A child row whose foreign key has a NULL column references nothing through it.
 
-The group rule ([R2](diagram.md#r2-the-group-rule)) applies upward as it does downward: a row of an owned part brings its master and the master's owned part rows, and a master row brings its owned part rows. A part that its master does not own is a plain table ([A1](diagram.md#model-and-assumptions)). Parallel foreign keys are each crossed on their own.
+The master lift ([R2](diagram.md#r2-the-master-lift)) applies upward as it does downward: a row of an owned part brings its master and the master's owned part rows, and a master row brings its owned part rows. A part that its master does not own, declared before 2.4, is a plain table ([owned parts](diagram.md#owned-parts-and-entity-instances)). Parallel foreign keys are each crossed on their own. A group whose references can leave the entity instance is closed by a local fixpoint ([iterating groups](diagram.md#iterating-groups)).
 
 ### The `make()` read/write boundary
 
@@ -79,14 +79,14 @@ Returns an expanded `Diagram` in the `up` direction. Its nodes are the seed's ta
 2. Compute `U(S)` in one pass over the tables in reverse topological order: each table is restricted by its seed and by the restricted rows of its children; each master-part group by the masters its members reach, after which each part takes all part rows of those masters ([Computation](diagram.md#computation)).
 3. Keep the seed's table and the tables reachable upward, with groups taken whole. Descendants of the seed and unrelated tables are not included.
 
-The trace stays symbolic: no rows are read until a node is indexed, counted, or fetched. The one exception is a group where a foreign key between members does not map owning attributes onto owning attributes; its master keys are evaluated while the trace is built ([groups that iterate](diagram.md#groups-that-iterate)).
+The trace stays symbolic: no rows are read until a node is indexed, counted, or fetched. The exceptions are the master keys of an [iterating group](diagram.md#iterating-groups) and the keys of a `dj.Top` seed, which are read while the trace is built.
 
 !!! version-changed "Changed in 2.4"
     A trace includes all owned parts of every master it reaches, and the ancestors of those parts ([#1481](https://github.com/datajoint/datajoint-python/issues/1481)). In 2.3 it included a part only if the part lay on a foreign-key path to the seed. Upward crossings are always restrictions; 2.3 copied some conditions upward, which is correct only for keys of existing child rows.
 
 ### Indexing: `trace[T]`
 
-The primary user-facing operation. Returns the table pre-restricted to its rows in the trace.
+The primary user-facing operation. Returns the table pre-restricted to its rows in the trace. For a class, the result is an instance of that class, so its methods and part-table attributes keep working.
 
 ```python
 trace = dj.Diagram.trace(MyChild & key)
@@ -98,7 +98,7 @@ trace[ExtractTraces].to_arrays("trace")
 The argument may be:
 
 - **A Table subclass** (e.g. `Session`) — convenient when the class is in scope.
-- **A string** giving a table's fully-qualified or class name (e.g. `"experiment.Session"` or `"Session"`) — for when it isn't.
+- **A string** giving a table's fully-qualified or class name (e.g. `"experiment.Session"` or `"Session"`) — for when it isn't. The result is the user's class when the name resolves to one, and otherwise a `FreeTable`.
 
 In both cases the result is a full `QueryExpression`, so every query operator and the fetch API apply.
 
@@ -194,31 +194,39 @@ trace[EphysSource]         # the source that produced recording 1
 
 Before invoking `make(self, key)`, the framework records the current key but defers constructing the trace. The trace is built the first time `make()` accesses `self.upstream`, and memoized for the rest of the call; `make()` implementations that never read `self.upstream` never build it. Both the key and the memoized trace are cleared after `make()` returns (including when it raises).
 
-The row for `key` does not exist yet while `make()` runs, so `self.upstream` cannot be a trace of `self & key`, which selects nothing. It is built from the parents that row will have: for each foreign key `e` in the table's primary key, the parent row `P_e & relabel_e(key)` (the key's values renamed onto `P_e`'s primary key), and
+The row for `key` does not exist yet while `make()` runs, so `self.upstream` cannot be a trace of `self & key`, which selects nothing. It is built from the rows that the new row will reference through its primary key. Let `S_k` be, for each foreign key `e` in the table's primary key, the parent row `P_e & relabel_e(key)` (the key's values renamed onto `P_e`'s primary key). Then
 
 ```
-self.upstream = ⋃ over primary foreign keys e of  Diagram.trace(P_e & relabel_e(key))
+self.upstream = U(S_k) = ⋃ over primary foreign keys e of  Diagram.trace(P_e & relabel_e(key))
 ```
 
-the table-by-table union of those traces. Foreign keys outside the primary key are not included, because their values are not known before the insert. See [`self.upstream`](diagram.md#operations) in the Diagram specification.
+the upward closure of the parents' rows, which by additivity is the table-by-table union of their traces. It is computed as one `up` plan with several seeds. See [`self.upstream`](diagram.md#selfupstream) in the Diagram specification.
 
 !!! version-changed "Changed in 2.4"
-    In 2.3, `self.upstream` was `Diagram.trace(self & key)`, which returned the parents only because the engine copied the key's condition upward. The 2.4 construction starts from the parent rows directly, and adds the parts of ancestor masters and their ancestors.
+    In 2.3, `self.upstream` was `Diagram.trace(self & key)`, which returned the parents only because the engine copied the key's condition upward. The 2.4 construction starts from the parent rows directly. It serves the parts of ancestor masters and the tables reached through them ([#1481](https://github.com/datajoint/datajoint-python/issues/1481)).
+
+If a row of `S_k` no longer exists when `make()` runs, because another session deleted it after the key was reserved, the key has left the key source. `populate()` skips it and does not record an error.
 
 Once built, the trace is reused for the remainder of the call. The underlying SQL is not issued until the user indexes into an ancestor: `self.upstream[Session]` builds a `QueryExpression`, and `.fetch1()` on that expression triggers a SELECT. Fetch results are not cached — each `self.upstream[T]` access returns a fresh `QueryExpression`, so reading the same ancestor twice issues two SELECTs.
 
 ### What it returns
 
-`self.upstream[T]` returns the ancestor table `T` pre-restricted to the rows that the current `key` depends on. All `QueryExpression` operators work; the standard fetch API (`fetch`, `fetch1`, `to_arrays`, `to_dicts`, `to_pandas`) is fully supported.
+`self.upstream[T]` returns table `T` pre-restricted to its rows in `U(S_k)`: the rows that the current `key` depends on. All `QueryExpression` operators work; the standard fetch API (`fetch`, `fetch1`, `to_arrays`, `to_dicts`, `to_pandas`) is fully supported.
+
+An entity instance in `U(S_k)` is whole. If a primary-key parent is a part row, for example `-> Segmentation.Cell`, then `self.upstream[Segmentation.Cell]` returns every cell of that segmentation, not only the referenced one, because the new row depends on the segmentation as a whole. Read the referenced row as `self.upstream[Segmentation.Cell] & key`.
 
 ### Allowed table set
 
-`self.upstream` exposes:
+`self.upstream[T]` is defined for every table that `U(S_k)` can reach, the upward [node set](diagram.md#the-table-level-node-set) of the parents' tables:
 
-- all ancestors of `self` reached through its primary foreign keys (transitively, including renamed foreign keys);
-- **all owned parts of every ancestor master**, and their ancestors. By the group rule, a master-part group is one entity: once an ancestor master is in the trace, its whole group comes with it, not only those parts that happen to lie on a foreign-key path to `self`. This is the upstream mirror of `part_integrity="cascade"` treating the group as one.
+- the tables of the primary-key parents and all their ancestors, reached through foreign keys of any kind, including renamed ones;
+- **all owned parts of every ancestor master**, and the tables reached upward through those parts. A master-part group is one entity: once an ancestor master is in the trace, its whole group comes with it, not only those parts that happen to lie on a foreign-key path to `self`. This is the upstream mirror of `part_integrity="cascade"` treating the group as one.
 
-Requesting any table outside this set raises `DataJointError` — including tables that exist in the schema but are not ancestors of `self`. A table's own parts are descendants, not ancestors; read them directly as `self.PartName`.
+A table in this set can hold zero rows for a key; indexing it returns an empty expression. Requesting any other table raises `DataJointError`:
+
+- tables that are not ancestors of `self`;
+- `self`'s own table and parts, which `make()` writes. Read nothing from them in `make()`;
+- tables reached only through `self`'s secondary foreign keys, or through its parts' references to tables other than `self` and its parts, and the tables above them. These are **made references**: `make()` chooses their values, so they are not known before it runs. Read such a table by its declared key, `(Model & {"model_id": model_id}).fetch1()`, and store that key in the new row, which then references the row it read. The error message says so.
 
 ### Examples
 
@@ -308,7 +316,7 @@ Teams adopt the read surface incrementally:
 2. **Start using `self.upstream` in new `make()` implementations.** Reads become ergonomic; nothing else changes.
 3. **Migrate existing `make()` implementations** as opportunity allows. Replace `(Upstream & key).fetch(...)` with `self.upstream[Upstream].fetch(...)`. No semantic difference — but the read is now visibly confined to the declared upstream.
 
-In 2.4, traces and `self.upstream` also include the parts of ancestor masters and their ancestors. Code that relied on `trace[T]` raising for such a table now receives its rows.
+In 2.4, traces and `self.upstream` also include the parts of ancestor masters and the tables reached through them. Code that relied on `trace[T]` raising for such a table now receives its rows. Code that read a table above a made reference through `self.upstream` now gets an error that points to a read by declared key.
 
 ## What is not in this specification
 
