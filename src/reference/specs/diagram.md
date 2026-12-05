@@ -177,12 +177,15 @@ The preview of `(table_expr).delete(part_integrity=...)`. It loads every schema 
 |---|---|
 | `"cascade"` | `D(S)`, the same rows as `expand(table_expr, "down")` |
 | `"ignore"` | `D1(S)`: the rows reached through foreign keys alone, with part tables treated as plain tables |
-| `"enforce"` (default) | `D1(S)`. `Table.delete()` deletes these rows only if they include the master of every part row among them, and otherwise raises before deleting anything |
+| `"enforce"` (default) | `D1(S)`, if it includes the master of every part row among it. Otherwise `Diagram.cascade()` and `Table.delete()` raise `DataJointError` before anything is deleted |
 
-With `"enforce"`, the preview holds `D1(S)` and does not raise; the check runs in `Table.delete()`. `part_integrity` accepts only `"enforce"`, `"ignore"`, or `"cascade"`; any other value raises `ValueError`. The [Cascade Specification](cascade.md) covers the delete itself.
+`part_integrity` accepts only `"enforce"`, `"ignore"`, or `"cascade"`; any other value raises `ValueError`. The [Cascade Specification](cascade.md) covers the delete itself.
+
+!!! version-changed "Changed in 2.3.7"
+    `Diagram.cascade()` checks `part_integrity="enforce"` itself. Through 2.3.6, the preview never raised this error; only `Table.delete()` checked, after deleting.
 
 !!! version-changed "Changed in 2.4"
-    `"enforce"` checks each part row's own master, before any row is deleted. In 2.3 it was a table-level check run after the delete. With `"cascade"`, a master joins the delete only if one of its part rows did ([#1591](https://github.com/datajoint/datajoint-python/issues/1591)).
+    With `"cascade"`, a master joins the delete only if one of its part rows did ([#1591](https://github.com/datajoint/datajoint-python/issues/1591)).
 
 ```python
 # Preview the impact of a delete across all loaded schemas

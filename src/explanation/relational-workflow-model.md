@@ -204,9 +204,9 @@ enforcing transactional semantics without application code.
 
 ## Workflow normalization
 
-> "Every table represents an entity type created at a specific workflow
-> step, and all attributes describe that entity as it exists at that
-> step."
+> "Every table represents the facts about one entity type that come into
+> being at one step of a workflow, and all of its attributes describe that
+> entity as it exists at that step."
 
 Classical normalization theory decomposes tables to eliminate redundancy
 through normal forms based on functional dependencies. Entity normalization

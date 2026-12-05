@@ -31,12 +31,14 @@ DataJoint loads its foreign-key structure into a directed acyclic graph (`Connec
 |---|---|
 | `"cascade"` | `D(S)`. Whichever member of a master's group the cascade reaches, the whole instance goes: a reached row of an owned part lifts to its master, and the master brings all its owned part rows. |
 | `"ignore"` | `D1(S)`. Masters and parts are treated as plain tables, so a part row can be deleted while its master and sibling part rows stay. The caller is responsible for the consequences. |
-| `"enforce"` (default) | `D1(S)`, if it contains the master of every part row in it. Otherwise `delete()` raises `DataJointError` **before deleting anything**, naming a part row and its master. |
+| `"enforce"` (default) | `D1(S)`, if it contains the master of every part row in it. Otherwise `Diagram.cascade()` and `delete()` raise `DataJointError` ("Attempt to delete part table ... before its master ...") **before deleting anything**. |
 
 By [T7](diagram.md#derived-results), `enforce` deletes exactly when `D1(S) = D(S)`, that is, when the group rule would add nothing; in that case `"enforce"` and `"cascade"` delete the same rows.
 
+!!! version-changed "Changed in 2.3.7"
+    Through 2.3.6, the `"enforce"` check ran after the deletes and compared tables, not rows: it raised an error when part rows were deleted from a Part table but no rows were deleted from its Master table. A cascade that removed part rows of one master row while also removing other rows of the master table passed the check and left the first master row without some of its parts. With `transaction=False`, rows were already deleted when the error was raised. The preview did not run the check. From 2.3.7, the check compares rows, runs before any row is deleted, and runs in the preview too.
+
 !!! version-changed "Changed in 2.4"
-    - `"enforce"` is checked per part row, before the delete. In 2.3 it was a table-level check after the delete, which could miss an orphaned part row when an unrelated master row was deleted in the same cascade. The 2.4 check is stricter.
     - With `"cascade"`, a master joins the delete only if one of its part rows did. In 2.3 the part's condition was copied to the master, which could delete masters that had no matching part row ([#1591](https://github.com/datajoint/datajoint-python/issues/1591); [G1](traversal-shapes.md#g1-part-to-master-lift)).
     - A downward copy of a condition across a nullable foreign key could delete rows whose foreign key references nothing, and in a diamond it could miss rows ([#1590](https://github.com/datajoint/datajoint-python/issues/1590); [S3](traversal-shapes.md#s3-nullable-foreign-key-sharing-a-primary-key-column), [S7](traversal-shapes.md#s7-diamond-reached-through-a-secondary-foreign-key)).
     - Parts belong to a master's group by ownership rather than by table name ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)). A part-of-part chain with renamed attributes lifts; a part that references its master only through a secondary or nullable foreign key is a plain table.
@@ -49,7 +51,7 @@ By [T7](diagram.md#derived-results), `enforce` deletes exactly when `D1(S) = D(S
 
 ## Preview
 
-`Diagram.cascade(...)` is symbolic. It holds restrictions, not rows, and reads nothing from the database until `counts()`, iteration, or `d[T]` evaluates them. It never materializes keys, with one exception: in a group where a foreign key between members does not map owning attributes onto owning attributes, the master keys are evaluated while the diagram is built ([groups that iterate](diagram.md#groups-that-iterate)). With `"enforce"`, the preview holds `D1(S)` and does not raise; the check runs when `delete()` starts.
+`Diagram.cascade(...)` is symbolic. It holds restrictions, not rows, and reads nothing from the database until `counts()`, iteration, or `d[T]` evaluates them. It never materializes keys, with one exception: in a group where a foreign key between members does not map owning attributes onto owning attributes, the master keys are evaluated while the diagram is built ([groups that iterate](diagram.md#groups-that-iterate)). With `"enforce"`, the preview runs the same check as `delete()` and raises the same error.
 
 Its nodes are every table the cascade can reach, including tables with zero matching rows, and `prune()` refuses to remove them: a table empty when the preview is built can gain rows before the delete runs. The counts of a preview equal the counts the delete then removes, unless the data change in between.
 
