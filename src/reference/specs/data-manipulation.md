@@ -321,7 +321,7 @@ def delete(
 | Value | Behavior |
 |-------|----------|
 | `"enforce"` | Error if parts would be deleted without masters |
-| `"ignore"` | Allow deleting parts without masters (can split entity instances; foreign keys still hold) |
+| `"ignore"` | Allow deleting parts without masters: breaks entity integrity on purpose, and logs a warning when it splits an entity instance (foreign keys still hold) |
 | `"cascade"` | Also delete masters when parts are deleted |
 
 `"ignore"` breaks entity integrity on purpose. Use it only when you intend to split a master from its parts ([Master-Part](master-part.md#44-breaking-integrity-ignore)). It belongs with the other operations on this page that bypass the pipeline's integrity rules: inserting directly into an auto-populated table with `allow_direct_insert=True` ([2.6](#26-auto-populated-tables)), `update1()` ([3](#3-update-operations)), and `delete_quick()` on a part table ([4.7](#47-delete_quick-method)). Each is a deliberate exception to those rules, for the pipeline's overall QA process to review. A delete with `"ignore"` that splits an entity instance logs a warning naming the part tables and their masters ([Diagram](diagram.md#delete)).
@@ -547,7 +547,7 @@ Cannot delete parts independently (by default):
 # Error
 Session.Recording.delete()
 
-# Allow breaking master-part integrity
+# Split master-part integrity on purpose (logs a warning)
 Session.Recording.delete(part_integrity="ignore")
 
 # Or cascade up to also delete master

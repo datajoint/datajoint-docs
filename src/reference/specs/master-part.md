@@ -318,7 +318,7 @@ Going down, a master row always brings all its part rows, so a part row without 
 (Session.Trial & {'trial_idx': 1}).delete(part_integrity="ignore")
 ```
 
-`"ignore"` breaks entity integrity on purpose: each master row stays with only some of its part rows. Use it only when you intend to split a master from its parts, for example to remove a few invalid part rows from an entity you keep. Like inserting directly into an auto-populated table with `allow_direct_insert=True`, changing a row with `update1()`, or `delete_quick()` on a part table, it bypasses the pipeline's integrity rules: each such delete is a deliberate exception, for the pipeline's overall QA process to review ([Data Manipulation](data-manipulation.md#41-delete-method)).
+`"ignore"` breaks entity integrity on purpose: a master row can stay with only some, or none, of its part rows. Use it only when you intend to split a master from its parts, for example to remove a few invalid part rows from an entity you keep. Like inserting directly into an auto-populated table with `allow_direct_insert=True`, changing a row with `update1()`, or `delete_quick()` on a part table, it bypasses the pipeline's integrity rules: each such delete is a deliberate exception, for the pipeline's overall QA process to review ([Data Manipulation](data-manipulation.md#41-delete-method)).
 
 When the delete does split an entity instance, it logs a warning before it deletes any row, naming each part table it splits, its master table, and the number of master rows that stay while losing part rows ([The `"ignore"` warning](diagram.md#delete)).
 
@@ -371,6 +371,8 @@ Session.Trial.drop()
 # Override with part_integrity="ignore"
 Session.Trial.drop(part_integrity="ignore")
 ```
+
+Dropping a part table with `"ignore"` removes every row of the part and keeps every master row, so it too breaks entity integrity on purpose. Use it only when you intend to remove the part from its master's entities; like a delete with `"ignore"` ([§4.4](#44-breaking-integrity-ignore)), it is a deliberate exception to the pipeline's integrity rules, for the pipeline's overall QA process to review.
 
 **Note:** `part_integrity="cascade"` is not supported for drop (too destructive).
 
