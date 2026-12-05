@@ -77,8 +77,8 @@ Diagrams support set algebra for combining and filtering. Each operator applies 
 
 | Operator | Nodes of the result | Rows of each node | Example |
 |----------|---------------------|-------------------|---------|
-| `diag + n` (deprecated) | `diag.expand("down", max_steps=n)`: the tables reached in at most `n` steps downstream, and the masters and sibling parts that complete each group reached | The rows reached in at most `n` steps, with `diag`'s rows as the seed ([`max_steps`](#bounded-expansions-max_steps)) | `dj.Diagram(Mouse) + 2` |
-| `diag - n` (deprecated) | `diag.expand("up", max_steps=n)`: the tables reached in at most `n` steps upstream, and the parts that complete each group reached | The same, upward | `dj.Diagram(Neuron) - 2` |
+| `diag + n` (deprecated) | `dj.Diagram.expand(diag, "down", max_steps=n)`: the tables reached in at most `n` steps downstream, and the masters and sibling parts that complete each group reached | The rows reached in at most `n` steps, with `diag`'s rows as the seed ([`max_steps`](#bounded-expansions-max_steps)) | `dj.Diagram(Mouse) + 2` |
+| `diag - n` (deprecated) | `dj.Diagram.expand(diag, "up", max_steps=n)`: the tables reached in at most `n` steps upstream, and the parts that complete each group reached | The same, upward | `dj.Diagram(Neuron) - 2` |
 | `diag + Table` | Adds `Table`, the same as `diag + dj.Diagram(Table)` | `Table`'s node holds all rows, also if it was already a node that held fewer (the OR rule of `+`) | `dj.Diagram(Mouse) + Session` |
 | `diag + (Table & cond)` | Adds `Table`, the same as `diag + dj.Diagram(Table & cond)` | `Table`'s node holds the rows it already held, if any, or the rows `cond` selects (OR) | `dj.Diagram(Mouse) + (Session & key)` |
 | `diag - Table` | Removes `Table` | The others keep theirs | `dj.Diagram(schema) - Session` |
@@ -94,19 +94,19 @@ For diagrams whose nodes hold all rows, such as schema diagrams, the row columns
 
 ```python
 # Show a table with its immediate parents and children
-dj.Diagram(MyTable).expand("both", max_steps=1)
+dj.Diagram.expand(MyTable, "both", max_steps=1)
 
 # Show entire schema
 dj.Diagram(schema)
 
 # Show everything downstream of a source
-dj.Diagram(SourceTable).expand("down")
+dj.Diagram.expand(SourceTable, "down")
 
 # Show the ancestry of a computed table
-dj.Diagram(ComputedTable).expand("up")
+dj.Diagram.expand(ComputedTable, "up")
 ```
 
-**Note:** Order matters. `d.expand("down", max_steps=1).expand("up", max_steps=1)` may differ from `d.expand("up", max_steps=1).expand("down", max_steps=1)`, and both may differ from `d.expand("both", max_steps=1)` ([`max_steps` with `"both"`](#bounded-expansions-max_steps)).
+**Note:** Order matters. `dj.Diagram.expand(dj.Diagram.expand(d, "down", max_steps=1), "up", max_steps=1)` may differ from `dj.Diagram.expand(dj.Diagram.expand(d, "up", max_steps=1), "down", max_steps=1)`, and both may differ from `dj.Diagram.expand(d, "both", max_steps=1)` ([`max_steps` with `"both"`](#bounded-expansions-max_steps)).
 
 !!! version-changed "Changed in 2.4"
     - `d1 + d2` and `d1 * d2` combine the rows of each node, with OR and with AND. Through 2.3.7, both combined only the nodes, and the result kept the left operand's restrictions and dropped the right operand's. See [Union and intersection](#union-and-intersection).
@@ -152,7 +152,6 @@ A diagram can compute, for a restricted table, the rows a delete must remove, th
 
 ```python
 dj.Diagram.expand(seed, direction, part_integrity="cascade", max_steps=None)
-d.expand(direction, part_integrity="cascade", max_steps=None)
 ```
 
 | Parameter | Type | Default | Description |
@@ -164,7 +163,7 @@ d.expand(direction, part_integrity="cascade", max_steps=None)
 
 **Returns:** a `Diagram` whose nodes are the tables the expansion can reach, each holding the rows of that table in the expansion.
 
-The second form is the same call on a diagram: `d.expand(direction, ...)` is `dj.Diagram.expand(d, direction, ...)`, so expansions chain, as in `dj.Diagram(T).expand("up", max_steps=1).expand("down", max_steps=1)`. `expand` therefore works both on the class, where the first argument is the seed, and on a diagram, which is then the seed. A plain Python `classmethod` would not do this: called on a diagram, it would bind the class and take the direction for the seed. The library defines `expand` so that it binds the diagram when it is called on one.
+`expand` is called on the class only, with the seed as its first argument. To expand a diagram `d`, pass it as the seed: `dj.Diagram.expand(d, direction, ...)`. Calling `expand` on a diagram, as in `d.expand("down")`, raises `DataJointError`, with a message that points to `dj.Diagram.expand(d, ...)`. Two expansions in turn are written as nested calls, as in `dj.Diagram.expand(dj.Diagram.expand(T, "up", max_steps=1), "down", max_steps=1)`.
 
 `expand()` is a constructor. The direction decides which rows it collects, and the diagram it returns keeps no direction: like any diagram, it is a set of nodes each holding rows, and every [operator](#operators) applies to it. Besides its nodes and rows, the diagram keeps what is listed under [What a diagram carries](#what-a-diagram-carries), including whether it is [closed downward](#closed-downward), which decides whether it can be deleted. Every `expand(seed, "down")` with `max_steps=None` that returns, in every `part_integrity` mode and from every seed, returns a diagram that is closed downward. An expansion with `max_steps` is never closed downward.
 
@@ -181,7 +180,7 @@ The second form is the same call on a diagram: `d.expand(direction, ...)` is `dj
 A diagram can be the seed. Then `S` is the set of all rows its nodes hold, and every node's rows are seeds: a node with no restriction contributes all rows of its table. The expansion is one expansion of `S`. By additivity ([T2](#derived-results)), its rows are the union of the expansions of each node's rows taken alone, so the result does not depend on how the seed's rows are spread over its nodes. The `"enforce"` and `"ignore"` comparisons are made once, on the rows of the whole expansion. The seed diagram's rows enter the expansion as the restrictions that define them: the seed diagram's [plan](#the-plan) becomes the seed terms of the new plan, so its restrictions stay symbolic, and the [materialization rule](#materialization-at-delete-time) applies to them as to every other restriction, for example to a master lifted in the seed diagram, or to the keys of a `dj.Top` seed read when the seed diagram was built. The result also keeps the seed diagram's [collapse](#collapsing-schemas) marks. The seed diagram's other state, such as whether it is closed downward and its last `counts()`, does not carry over: whether the result is closed downward depends only on the call.
 
 - `dj.Diagram.expand(dj.Diagram(schema), "down")` holds every row of the schema and every row, in any loaded schema, that depends on one of them.
-- `dj.Diagram.expand(d, "down")` with `max_steps=None` is closed downward whatever `d` is. It closes `d` again after an operation that lost the property: for a `Table` other than the seed's own table, `(dj.Diagram.cascade(seed) - Table).expand("down")` holds the cascade's rows again, `Table`'s included, and can be deleted.
+- `dj.Diagram.expand(d, "down")` with `max_steps=None` is closed downward whatever `d` is. It closes `d` again after an operation that lost the property: for a `Table` other than the seed's own table, `dj.Diagram.expand(dj.Diagram.cascade(seed) - Table, "down")` holds the cascade's rows again, `Table`'s included, and can be deleted.
 - A table, or a restricted table, as the seed is the same as the diagram of one node that holds its rows, which the [constructor](#constructor) builds: `dj.Diagram.expand(dj.Diagram(Session & key), "down")` is `dj.Diagram.cascade(Session & key)`.
 - `cascade()` and `trace()` accept the same seeds, diagrams included. They take no `max_steps`: they are the closures.
 
@@ -200,22 +199,20 @@ The formal definition is under [Bounded closures](#bounded-closures). A bounded 
 **`"both"` with one step is not one step down and then one step up.** Take tables `Subject`, `Session` (child of `Subject`), `Implant` (child of `Subject`), and `Recording` (child of both `Session` and `Implant`), as in [S6](traversal-shapes.md#s6-diamond-with-a-shared-key).
 
 ```python
-d = dj.Diagram(Session)
-
 # Rows within one step of the seed, down or up: Session, its children
 # (Recording), and its parents (Subject): nodes Session, Recording, Subject.
-d.expand("both", max_steps=1)
+dj.Diagram.expand(Session, "both", max_steps=1)
 
 # Down one step, then up one step from everything reached: also the other
 # parents of the children: nodes Session, Recording, Subject, Implant.
-# This is what the deprecated d + 1 - 1 computes in 2.4.
-d.expand("down", max_steps=1).expand("up", max_steps=1)
+# This is what the deprecated dj.Diagram(Session) + 1 - 1 computes in 2.4.
+dj.Diagram.expand(dj.Diagram.expand(Session, "down", max_steps=1), "up", max_steps=1)
 ```
 
-In the first, a path that reaches `Implant` goes down to `Recording` and up to `Implant`: two steps from the seed, beyond the bound. In the second, each call has its own bound, counted from its own seed, so the up step starts from the recordings the down step reached. With a restricted seed, the rows differ the same way: [B1](traversal-shapes.md#b1-bounded-expansions-on-a-diamond) gives them. Without `max_steps`, the two hold the same rows: `expand(seed, "both")` and `expand(seed, "down").expand("up")` both hold `U(D(S))`. `max_steps` takes one integer; to bound the two stages separately, chain two expansions, as in the second call.
+In the first, a path that reaches `Implant` goes down to `Recording` and up to `Implant`: two steps from the seed, beyond the bound. In the second, each call has its own bound, counted from its own seed, so the up step of the outer call starts from the recordings the inner call reached. With a restricted seed, the rows differ the same way: [B1](traversal-shapes.md#b1-bounded-expansions-on-a-diamond) gives them. Without `max_steps`, the two hold the same rows: `expand(seed, "both")` and `expand(expand(seed, "down"), "up")` both hold `U(D(S))`. `max_steps` takes one integer; to bound the two stages separately, nest two expansions, as in the second call.
 
 !!! version-added "New in 2.4"
-    `max_steps`, diagram seeds, and the form `d.expand(...)`.
+    `max_steps` and diagram seeds.
 
 #### `part_integrity` in each direction
 
@@ -579,7 +576,7 @@ and likewise `B1ⁿ(S)` from `D1` and `U1`.
 | `expand(seed, "up", max_steps=n)` | `Uⁿ(S)` | `U1ⁿ(S)` |
 | `expand(seed, "both", max_steps=n)` | `Bⁿ(S)` | `B1ⁿ(S)` |
 
-The bounded expansions are extensive and monotone, like the closures (T1), and additive (T2), but not idempotent: expanding a bounded result again takes further steps. Two bounded expansions in turn are not one bounded `"both"`. `d.expand("down", max_steps=1).expand("up", max_steps=1)` is `U¹(D¹(S))`: each call counts its steps from its own seed, so it allows one step down and then one step up, and includes the other parents of the children. `d.expand("both", max_steps=1)` is `B¹(S) = D¹(S) ∪ U¹(S)`: it holds the rows within one step of `S`, down or up. In general, `Bⁿ(S) ⊆ Uⁿ(Dⁿ(S))`, and the two can differ for every `n ≥ 1`; without a bound, both are `U(D(S))`.
+The bounded expansions are extensive and monotone, like the closures (T1), and additive (T2), but not idempotent: expanding a bounded result again takes further steps. Two bounded expansions in turn are not one bounded `"both"`. `dj.Diagram.expand(dj.Diagram.expand(d, "down", max_steps=1), "up", max_steps=1)` is `U¹(D¹(S))`: each call counts its steps from its own seed, so it allows one step down and then one step up, and includes the other parents of the children. `dj.Diagram.expand(d, "both", max_steps=1)` is `B¹(S) = D¹(S) ∪ U¹(S)`: it holds the rows within one step of `S`, down or up. In general, `Bⁿ(S) ⊆ Uⁿ(Dⁿ(S))`, and the two can differ for every `n ≥ 1`; without a bound, both are `U(D(S))`.
 
 ### Operations
 
@@ -870,7 +867,7 @@ The rows deleted are the rows the preview holds, unless the data change in betwe
 
 ### Expanded diagrams
 
-A diagram returned by `expand()`, `cascade()`, or `trace()` is an **expanded diagram**. `cascade(seed, part_integrity="cascade")` is an alias of `expand(seed, "down", part_integrity=part_integrity)`, with the same default, so `cascade(seed)` is `expand(seed, "down")`. `trace(seed, part_integrity="cascade")` is an alias of `expand(seed, "up", part_integrity=part_integrity)`. So are `d + n` and `d - n`, deprecated, which are `d.expand("down", max_steps=n)` and `d.expand("up", max_steps=n)`.
+A diagram returned by `expand()`, `cascade()`, or `trace()` is an **expanded diagram**. `cascade(seed, part_integrity="cascade")` is an alias of `expand(seed, "down", part_integrity=part_integrity)`, with the same default, so `cascade(seed)` is `expand(seed, "down")`. `trace(seed, part_integrity="cascade")` is an alias of `expand(seed, "up", part_integrity=part_integrity)`. So are `d + n` and `d - n`, deprecated, which are `expand(d, "down", max_steps=n)` and `expand(d, "up", max_steps=n)`.
 
 The direction is an argument of the construction only. The diagram that `expand()` returns is a [value](#operators) like any other: a set of nodes, each holding rows. It keeps no direction, and no operator depends on one. Its nodes are the [table-level node set](#the-table-level-node-set) of the seed's tables, within `max_steps` when it is given, and a node may hold zero rows.
 
@@ -1034,7 +1031,7 @@ For a bounded expansion, the message names `max_steps` as the reason, for exampl
 | `Diagram.restrict(expr)` | Propagates downstream, AND where restrictions meet | Removed |
 | `Diagram.cascade(expr, part_integrity)` | Its own propagation | Alias of `expand(expr, "down", part_integrity=part_integrity)` |
 | `Diagram.trace(expr, part_integrity)` | Its own propagation, no `part_integrity` | Alias of `expand(expr, "up", part_integrity=part_integrity)` |
-| `Diagram.expand(expr, direction, part_integrity, max_steps)` | — | New |
+| `Diagram.expand(seed, direction, part_integrity, max_steps)` | — | New |
 
 `restrict()` intersected the conditions that reached a table (AND), which can split an entity instance, keeping a master with only some of its parts ([#1501](https://github.com/datajoint/datajoint-python/issues/1501)). It also kept every other table of the diagram, ancestors and unrelated tables included, with all their rows. `expand` takes unions instead, so its results are larger: they hold everything the seed reaches, and never part of an instance. Its nodes are the seed's table and the tables reachable from it in the chosen direction.
 
@@ -1088,7 +1085,7 @@ The [Traversal Shape Catalog](traversal-shapes.md) gives the exact rows for each
 ### Deprecated in 2.4: `d + n` and `d - n`
 
 !!! version-deprecated "Deprecated in 2.4"
-    `d + n` and `d - n` for an integer `n`; use `d.expand("down", max_steps=n)` and `d.expand("up", max_steps=n)`. They are removed in 3.0.
+    `d + n` and `d - n` for an integer `n`; use `dj.Diagram.expand(d, "down", max_steps=n)` and `dj.Diagram.expand(d, "up", max_steps=n)`. They are removed in 3.0.
 
 `d + n` and `d - n` warn with `DeprecationWarning`, naming the replacement, and are calls to [`expand()`](#bounded-expansions-max_steps):
 
@@ -1108,13 +1105,13 @@ with the default `part_integrity="cascade"`. So they keep entity instances whole
 
 | 2.3.7 | 2.4 |
 |---|---|
-| `dj.Diagram(T) + n` | `dj.Diagram(T).expand("down", max_steps=n)` |
-| `dj.Diagram(T) - n` | `dj.Diagram(T).expand("up", max_steps=n)` |
-| `dj.Diagram(T) - 1 + 1` | `dj.Diagram(T).expand("up", max_steps=1).expand("down", max_steps=1)` |
-| `dj.Diagram(T) + 1 - 1` | `dj.Diagram(T).expand("down", max_steps=1).expand("up", max_steps=1)`, which is not `dj.Diagram(T).expand("both", max_steps=1)` (below) |
-| `dj.Diagram(T) + 100`, for everything downstream | `dj.Diagram(T).expand("down")` |
+| `dj.Diagram(T) + n` | `dj.Diagram.expand(T, "down", max_steps=n)` |
+| `dj.Diagram(T) - n` | `dj.Diagram.expand(T, "up", max_steps=n)` |
+| `dj.Diagram(T) - 1 + 1` | `dj.Diagram.expand(dj.Diagram.expand(T, "up", max_steps=1), "down", max_steps=1)` |
+| `dj.Diagram(T) + 1 - 1` | `dj.Diagram.expand(dj.Diagram.expand(T, "down", max_steps=1), "up", max_steps=1)`, which is not `dj.Diagram.expand(T, "both", max_steps=1)` (below) |
+| `dj.Diagram(T) + 100`, for everything downstream | `dj.Diagram.expand(T, "down")` |
 
-`dj.Diagram(T) + 1 - 1` is the chain of two expansions, each counting its step from its own seed, computed with the default `part_integrity="cascade"`, so it keeps entity instances whole, which 2.3.7 did not. It is not `dj.Diagram(T).expand("both", max_steps=1)`, which holds the rows within one step of `T`'s rows, down or up, and so leaves out the other parents of `T`'s children ([Bounded expansions](#bounded-expansions-max_steps)).
+`dj.Diagram(T) + 1 - 1` is two nested expansions, each counting its step from its own seed, computed with the default `part_integrity="cascade"`, so it keeps entity instances whole, which 2.3.7 did not. It is not `dj.Diagram.expand(T, "both", max_steps=1)`, which holds the rows within one step of `T`'s rows, down or up, and so leaves out the other parents of `T`'s children ([Bounded expansions](#bounded-expansions-max_steps)).
 
 ---
 
