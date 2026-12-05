@@ -65,7 +65,7 @@ This is the **read/write boundary**: data flows in from declared ancestors and o
 
 ```python
 @classmethod
-def trace(cls, table_expr: QueryExpression, part_integrity: str = "cascade") -> Diagram:
+def trace(cls, table_expr: Table | Diagram, part_integrity: str = "cascade") -> Diagram:
     ...
 ```
 

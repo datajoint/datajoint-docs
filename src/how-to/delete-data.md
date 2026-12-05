@@ -88,11 +88,20 @@ restricted.delete(prompt=False)
 ```
 
 If you pass `part_integrity` to `delete()`, pass the same value to `Diagram.cascade()`,
-so that the preview covers the same rows. With `part_integrity="enforce"` (the default),
-a cascade that would delete a part row without also deleting its master row raises a
-`DataJointError` ("Attempt to delete part table ... before its master ..."). The preview
-raises the same error, so `Diagram.cascade()` tells you before you call `delete()`, and
-`delete()` refuses before it deletes anything.
+so that the preview covers the same rows. Both default to `part_integrity="cascade"`: a
+delete that reaches part rows also deletes their master rows, with all their parts and
+everything that depends on them. With `part_integrity="enforce"`, a cascade that would
+delete a part row without also deleting its master row raises a `DataJointError`
+("Attempt to delete part table ... before its master ..."). The preview raises the same
+error, so `Diagram.cascade()` tells you before you call `delete()`, and `delete()`
+refuses before it deletes anything.
+
+!!! version-changed "Changed in 2.4"
+    `delete()` defaults to `part_integrity="cascade"`, like `Diagram.cascade()`, so
+    `restricted.delete()` deletes exactly what `Diagram.cascade(restricted)` previews.
+    Through 2.3.7, `delete()` defaulted to `"enforce"` and refused a delete that reached
+    part rows without their master rows. Pass `part_integrity="enforce"` to keep that
+    refusal.
 
 !!! version-changed "Changed in 2.3.7"
     Through 2.3.6, the `part_integrity` check ran only in `delete()`, after the deletes,
@@ -158,31 +167,32 @@ your own transaction, as above, that transaction commits or rolls back the delet
 
 ## Part Tables
 
-Part tables cannot be deleted directly by default (master-part integrity):
+A master and its parts are deleted as one entity. By default, a delete from a part table
+also deletes the parts' master rows, with all their parts (master-part integrity):
 
 ```python
-# This raises an error
-Session.Trial.delete()  # DataJointError
+# Deletes the selected trials' sessions, all their trials, and what depends on them
+(Session.Trial & key).delete()
 
-# Delete from master instead (cascades to parts)
-(Session & key).delete()
+# The same rows, deleted from the master
+(Session & (Session.Trial & key)).delete()
 ```
 
 Use `part_integrity` to control this behavior:
 
 ```python
-# Allow direct deletion (breaks master-part integrity)
-(Session.Trial & key).delete(part_integrity="ignore")
+# Refuse to delete parts without their masters (the 2.3.7 default)
+(Session.Trial & key).delete(part_integrity="enforce")  # DataJointError
 
-# Delete parts AND cascade up to delete master
-(Session.Trial & key).delete(part_integrity="cascade")
+# Allow direct deletion (breaks master-part integrity; logs a warning)
+(Session.Trial & key).delete(part_integrity="ignore")
 ```
 
 | Policy | Behavior |
 |--------|----------|
-| `"enforce"` | (default) Error if parts deleted without masters |
+| `"cascade"` | (default) Also delete masters when parts are deleted, with all their parts |
+| `"enforce"` | Error if parts would be deleted without masters |
 | `"ignore"` | Allow deleting parts without masters |
-| `"cascade"` | Also delete masters when parts are deleted |
 
 ## Quick Delete
 
@@ -282,9 +292,9 @@ restricted.delete(prompt=False)
 ```
 
 If you delete with a non-default `part_integrity`, pass the same value to
-`Diagram.cascade()`. With the default, `"enforce"`, the preview raises the same error
-as `delete()` when the cascade would delete part rows without their master rows (from
-2.3.7; see [Production Deletes](#production-deletes)).
+`Diagram.cascade()`. With `"enforce"`, the preview raises the same error as `delete()`
+when the cascade would delete part rows without their master rows (from 2.3.7; see
+[Production Deletes](#production-deletes)).
 
 ### When to Use
 
