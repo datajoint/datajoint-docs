@@ -901,8 +901,10 @@ The schema and rows of [G1](#g1-part-to-master-lift). The seed is `seed = Sessio
 | `dj.Diagram.expand(seed, "down", max_steps=1)` | `Session.Trial`: (1, 1), (1, 2)<br>`Session`: 1<br>`Review`: (1, 1) |
 | `dj.Diagram.expand(seed, "down", max_steps=0, part_integrity="ignore")` | Warns. `Session.Trial`: (1, 2) |
 | `dj.Diagram.expand(seed, "down", max_steps=1, part_integrity="ignore")` | Warns. `Session.Trial`: (1, 2) |
+| `dj.Diagram.expand(Session & {"session_id": 1}, "down", max_steps=0, part_integrity="enforce")` | Raises: session 1 without its trials |
+| `dj.Diagram.expand(Session & {"session_id": 1}, "down", max_steps=1, part_integrity="enforce")` | `Session`: 1<br>`Session.Trial`: (1, 1), (1, 2)<br>`Review`: (1, 1) |
 
-**Why.** With `"cascade"`, completing the seed's entity instance costs no step, so `max_steps=0` already holds session 1 and its trials, and one step reaches review (1, 1). With `"ignore"`, only foreign keys are followed: no foreign key leads from a trial to its session downward, so no number of steps reaches session 1, and the comparison on the bounded rows finds a part row without its master row. With `"enforce"`, the same comparison raises.
+**Why.** With `"cascade"`, completing the seed's entity instance costs no step, so `max_steps=0` already holds session 1 and its trials, and one step reaches review (1, 1). With `"ignore"`, only foreign keys are followed: no foreign key leads from a trial to its session downward, so no number of steps reaches session 1, and the comparison on the bounded rows finds a part row without its master row. With `"enforce"`, the same comparison raises. The bounded comparison also tests the other kind of split, which a downward closure never makes: from session 1 with `max_steps=0`, the seed holds the master row without its trials, which lie one step further, so `"enforce"` raises (and `"ignore"` would warn). With `max_steps=1`, the step reaches the trials and the review, and the rows are whole.
 
 ---
 
