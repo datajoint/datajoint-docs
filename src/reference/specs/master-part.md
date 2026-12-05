@@ -102,7 +102,7 @@ class Session(dj.Manual):
 ```
 
 !!! version-changed "Changed in 2.4"
-    A part that its master does not own is refused at declaration. Through 2.3 it was accepted. One declared earlier still loads, with a warning, and behaves as a plain table: deleting it with `part_integrity="cascade"` does not delete its master, and the `"enforce"` check skips it.
+    A part that its master does not own is refused at declaration. Through 2.3 it was accepted. One declared earlier still loads, with a warning, and behaves as a plain table: deleting it with `part_integrity="cascade"` does not delete its master, and `"enforce"` never excludes on its account.
 
 ### 1.6 In Diagrams
 
@@ -292,17 +292,21 @@ Session.Trial.delete()
 # to break integrity, or part_integrity='cascade' to also delete master.
 ```
 
-A delete that starts at another table can also reach a Part table through the cascade. If it would delete part rows whose master rows it does not also delete, `delete()` raises an error before anything is deleted, and so does the `dj.Diagram.cascade()` preview:
+A delete that starts at another table can also reach a Part table through the cascade. If it would delete part rows whose master rows it does not also delete, `delete()` raises an error before anything is deleted. The `dj.Diagram.cascade()` preview does not raise: it holds the reached part rows, excludes the rest of their masters' instances, and is then not closed downward, so its own `delete()` raises the same way ([Cascade](cascade.md#part_integrity-modes)):
 
 ```python
 # Suppose Session.Trial also declared `-> Stimulus`.
 # Deleting a stimulus reaches its trials, but not their sessions:
 (Stimulus & {'stimulus_id': 3}).delete()
-# DataJointError: Attempt to delete part table ... before its master ...
+# DataJointError: ... part_integrity="enforce" and reaches rows of the part table
+# ... without their master rows in ...
 ```
 
 !!! version-changed "Changed in 2.3.7"
     This check compares rows and runs before deleting. Through 2.3.6, it ran after the deletes and compared tables, so a cascade that also deleted other rows of the master table was not caught.
+
+!!! version-changed "Changed in 2.4"
+    `dj.Diagram.cascade()` with `"enforce"` no longer raises while it is built; the error comes from `delete()`, of the table or of the diagram. Through 2.3.7, the preview raised "Attempt to delete part table ... before its master ...".
 
 ### 4.4 Breaking Integrity (ignore)
 
@@ -505,4 +509,4 @@ class TrialEvent(dj.Manual):  # Not a Part, but references Trial
 |-------|-------|----------|
 | "Cannot delete from Part directly" | Called Part.delete() with part_integrity="enforce" | Delete from master, or use part_integrity="ignore" or "cascade" |
 | "Cannot drop Part directly" | Called Part.drop() with part_integrity="enforce" | Drop master table, or use part_integrity="ignore" |
-| "Attempt to delete part table ... before its master ..." | A cascade would delete part rows without their master rows (raised by `delete()` and `dj.Diagram.cascade()`, before anything is deleted) | Delete from the master, or use part_integrity="ignore" or "cascade" |
+| "This diagram cannot be deleted ... part_integrity="enforce" and reaches rows of the part table ..." (through 2.3.7, "Attempt to delete part table ... before its master ...") | A cascade would delete part rows without their master rows (raised by `delete()` of the table or of the diagram, before anything is deleted; from 2.4 the `dj.Diagram.cascade()` preview does not raise) | Delete from the master, or use part_integrity="cascade" |

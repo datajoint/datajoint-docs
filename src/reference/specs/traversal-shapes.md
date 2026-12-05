@@ -351,13 +351,15 @@ class Review(dj.Manual):
 
 **Why.** The lift selects the sessions that have a matching trial, `Session & (Session.Trial & {"trial_id": 2})`: only session 1. Sessions 2 and 3, and review (2, 1), are untouched. Through 2.3.4, the upward copy of `trial_id = 2` named no attribute of `Session` and selected every session; 2.3.5 fixed it ([#1591](https://github.com/datajoint/datajoint-python/issues/1591)). Upward, the instance is read whole, so trial (1, 1) comes with trial (1, 2).
 
-The same seed under the other delete modes:
+The same seed under each `part_integrity` mode of `Diagram.cascade(seed, part_integrity=...)`:
 
-| `part_integrity` | Result |
-|---|---|
-| `"cascade"` | Deletes the *down* rows above |
-| `"ignore"` | Deletes trial (1, 2) only |
-| `"enforce"` | Raises before deleting anything: trial (1, 2) would be deleted without session 1 |
+| `part_integrity` | Rows | Closed downward | Delete |
+|---|---|---|---|
+| `"cascade"` | The *down* rows above | Yes | `delete()` deletes them |
+| `"enforce"` | `Session.Trial`: (1, 2) | No: it excluded session 1, with trial (1, 1) and review (1, 1) | The diagram's `delete()` raises, naming `Session.Trial` and `Session`. `Session.Trial.delete()` raises "Cannot delete from a Part directly" before any traversal |
+| `"ignore"` | `Session.Trial`: (1, 2), the same rows as `"enforce"` | No | The diagram's `delete()` raises; `(Session.Trial & {"trial_id": 2}).delete(part_integrity="ignore")` deletes trial (1, 2) only |
+
+Building and previewing the cascade raise in no mode. With `"enforce"` and `"ignore"`, the only node is `Session.Trial`: the node set has no group step.
 
 ### G2. Part-of-part with two chains
 
@@ -441,7 +443,7 @@ class Session(dj.Manual):
 
 **Why.** Link (1, 1) lifts through its owning attribute to session 1, not to session 2. Deleting session 1 then deletes link (3, 1), which points to it, and so the rest of instance 3. Upward, link (1, 1) reads session 2, a parent, but not link (3, 1), a child. The second foreign key maps `other_session`, which is not an owning attribute, onto the master's key; it can leave the entity instance, so this is an [iterating group](diagram.md#iterating-groups), closed by a local fixpoint. Here, the master keys of the delete grow as {1}, {1, 3}, and a third round adds nothing.
 
-With `part_integrity="enforce"`, `(Session & {"session_id": 1}).delete()` raises: it would delete link (3, 1) without session 3.
+With `part_integrity="enforce"`, `Diagram.cascade(Session & {"session_id": 1})` holds `Session`: 1 and `Session.Link`: (1, 1), (3, 1), without lifting link (3, 1). It excludes session 3, so it is not closed downward, and `(Session & {"session_id": 1}).delete()` raises before deleting anything: it would delete link (3, 1) without session 3.
 
 ### G4. Renamed sibling foreign key, chained across three instances
 
@@ -551,7 +553,7 @@ trace[EphysSource]      # ephys source 1
 trace[ImagingSource]    # empty: a node with zero rows, not an error
 ```
 
-**Why.** Upward, recording 1 brings its whole instance. Its `Ephys` part row references the source that produced the recording, so `trace[EphysSource]` resolves ([#1481](https://github.com/datajoint/datajoint-python/issues/1481)). Downward, deleting ephys source 2 deletes the part row that names it, so the whole of recording 2, and its analysis. With `part_integrity="enforce"` that delete raises, because the part row would go without its master.
+**Why.** Upward, recording 1 brings its whole instance. Its `Ephys` part row references the source that produced the recording, so `trace[EphysSource]` resolves ([#1481](https://github.com/datajoint/datajoint-python/issues/1481)). Downward, deleting ephys source 2 deletes the part row that names it, so the whole of recording 2, and its analysis. With `part_integrity="enforce"`, `Diagram.cascade(EphysSource & {"ephys_id": 2})` holds `EphysSource`: 2 and `Recording.Ephys`: 2, and nothing else: it excludes recording 2 and its analysis, so it is not closed downward, and the delete raises before deleting anything, because the part row would go without its master.
 
 ### G6. A part its master does not own
 
@@ -587,7 +589,7 @@ A part like this declared before 2.4 loads with a warning, once per table and pr
 | `Probe.Channel & {"channel_id": 1}` | up | `Probe.Channel`: 1<br>`Probe`: 1 |
 | `Probe & {"probe_id": 1}` | down | `Probe`: 1<br>`Probe.Channel`: 1, 2 |
 
-**Why.** As a plain table, the channel reaches its probe only as a parent: downward nothing lifts, and upward channel 2 is not part of channel 1's instance. Deleting the probe still deletes its channels, as children. With `part_integrity="enforce"`, deleting channel 1 does not raise, because the check applies only to owned parts.
+**Why.** As a plain table, the channel reaches its probe only as a parent: downward nothing lifts, and upward channel 2 is not part of channel 1's instance. Deleting the probe still deletes its channels, as children. With `part_integrity="enforce"`, the cascade from channel 1 excludes nothing, because only owned parts lift, so it is closed downward and deleting channel 1 does not raise.
 
 ### G7. Owned part-of-part with renamed attributes
 
