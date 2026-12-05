@@ -356,8 +356,7 @@ Each iteration yields a `FreeTable` restricted to the node's rows, once for each
 
 ### `restrict()`, removed
 
-!!! version-deprecated "Removed in 2.4"
-    `Diagram.restrict()` is removed; use `Diagram.expand()`. See [Removed in 2.4: `restrict()`](#removed-in-24-restrict) for the migration.
+`Diagram.restrict()` is removed in 2.4; use `Diagram.expand()`. See [Removed in 2.4: `restrict()`](#removed-in-24-restrict) for the migration.
 
 ### Unloaded schemas
 
@@ -864,7 +863,7 @@ For a combination, the message names each operand's reason, in the order of the 
 | Several conditions that share a descendant | Seed the descendant with all of them, e.g. `dj.Diagram.expand(Session & (Subject & cond_a) & cond_b, "both")` |
 | Chained calls from several seeds, AND where they meet | `dj.Diagram.expand(seed_a, "down") * dj.Diagram.expand(seed_b, "down")`, or the recipe below |
 | `dj.Diagram(schema).restrict(seed)`, limited to one schema | `dj.Diagram(schema) * dj.Diagram.expand(seed, "down")` |
-| `restrict(seed)` followed by `prune()` | `dj.Diagram.expand(seed, "down").prune()` |
+| `restrict(seed)` followed by `prune()` | `dj.Diagram.expand(seed, "down").prune()`, which keeps only the tables the seed reaches (the ancestors and unrelated tables that `restrict()` kept are left out) |
 
 For example, the chained calls
 
