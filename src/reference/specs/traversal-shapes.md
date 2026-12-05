@@ -16,7 +16,7 @@ Each shape has a tiny schema, a few rows, one or more seeds, and the exact rows 
 
 | ID | Shape | What it pins down |
 |---|---|---|
-| [S1](#s1-identity-foreign-key-in-the-primary-key) | Identity foreign key in the primary key | The base case: the condition is copied |
+| [S1](#s1-identity-foreign-key-in-the-primary-key) | Identity foreign key in the primary key | The base case: literal keys are copied |
 | [S2](#s2-secondary-foreign-key) | Secondary foreign key | Upward crossing is a restriction |
 | [S3](#s3-nullable-foreign-key-sharing-a-primary-key-column) | Nullable foreign key sharing a primary-key column | A foreign key with a NULL column references nothing |
 | [S4](#s4-renamed-foreign-key) | Renamed foreign key | Crossing through `attr_map`, not by name |
@@ -25,11 +25,12 @@ Each shape has a tiny schema, a few rows, one or more seeds, and the exact rows 
 | [S7](#s7-diamond-reached-through-a-secondary-foreign-key) | Diamond reached through a secondary foreign key | A row reached only through its secondary reference |
 | [G1](#g1-part-to-master-lift) | Part-to-master lift | The lift is existential |
 | [G2](#g2-part-of-part-with-two-chains) | Part-of-part with two chains | The lift is one step on the master key |
-| [G3](#g3-a-second-renamed-foreign-key-to-its-own-master) | A second, renamed foreign key to its own master | Only the owning reference lifts |
-| [G4](#g4-renamed-sibling-foreign-key-chained-across-three-instances) | Renamed sibling foreign key, chained across three instances | The group step iterates |
+| [G3](#g3-a-second-renamed-foreign-key-to-its-own-master) | A second, renamed foreign key to its own master | Allowed; only the owning reference lifts, and the group iterates |
+| [G4](#g4-renamed-sibling-foreign-key-chained-across-three-instances) | Renamed sibling foreign key, chained across three instances | Allowed; the group iterates across instances |
 | [G5](#g5-merge-table) | Merge table | A trace reaches the parts of an ancestor master |
-| [G6](#g6-a-part-its-master-does-not-own) | A part its master does not own | Traversed as a plain table |
+| [G6](#g6-a-part-its-master-does-not-own) | A part its master does not own | Refused at declaration; one declared earlier is a plain table |
 | [G7](#g7-owned-part-of-part-with-renamed-attributes) | Owned part-of-part with renamed attributes | The lift renames the owning attributes |
+| [G8](#g8-owning-chains-that-disagree) | Owning chains that disagree | Allowed; the unrenamed master reference decides the instance |
 | [K1](#k1-seed-restricted-by-a-descendant) | Seed restricted by a descendant | Seeds are materialized before deleting |
 | [K2](#k2-self-referencing-seed) | Self-referencing seed | Same, for a seed that reads its own table |
 | [K3](#k3-seed-kinds-give-the-same-rows) | Seed kinds give the same rows | Dict, list, string, subquery, `AndList`, `Not` |
@@ -37,7 +38,7 @@ Each shape has a tiny schema, a few rows, one or more seeds, and the exact rows 
 | [K5](#k5-empty-seeds) | Empty seeds | Nothing in, nothing out |
 | [K6](#k6-unrestricted-seed) | Unrestricted seed | All rows, and a warning for a dict that names no attribute |
 | [X1](#x1-unloaded-downstream-schema) | Unloaded downstream schema | Schemas are discovered through foreign keys |
-| [X2](#x2-group-cycle-refused-at-declaration) | Group cycle refused at declaration | The group quotient stays acyclic |
+| [X2](#x2-group-cycle-refused-at-declaration) | Group cycle refused at declaration | The graph of groups stays acyclic |
 
 ---
 
@@ -71,7 +72,7 @@ class Session(dj.Manual):
 | `Subject & {"subject_id": 1}` | down | `Subject`: 1<br>`Session`: (1, 1), (1, 2) |
 | `Session & {"session_id": 1}` | up | `Session`: (1, 1), (2, 1)<br>`Subject`: 1, 2 |
 
-**Why.** The foreign key embeds the parent's whole key under the same names, in the child's primary key, so the condition `subject_id = 1` is copied to `Session` unchanged. Upward, `Subject` is restricted by the restricted sessions, which reference subjects 1 and 2.
+**Why.** The foreign key embeds the parent's whole key under the same names, in the child's primary key, so the key `{"subject_id": 1}` is copied to `Session` unchanged. Upward, `Subject` is restricted by the restricted sessions, which reference subjects 1 and 2.
 
 ### S2. Secondary foreign key
 
@@ -102,7 +103,7 @@ class Session(dj.Manual):
 | `Rig & {"rig_id": 1}` | down | `Rig`: 1<br>`Session`: 1, 2 |
 | `Session & {"session_id": 3}` | up | `Session`: 3<br>`Rig`: 2 |
 
-**Why.** Downward, the condition names only `rig_id`, the foreign key's own non-null attribute, so it is copied. Upward, the seed's condition names `session_id`, which the foreign key does not carry: `Rig` is restricted by the restricted session's `rig_id`, giving rig 2. Relabeling the dict would drop `session_id` and select every rig.
+**Why.** Downward, the key names only `rig_id`, an attribute of the foreign key, which is neither renamed nor nullable, so it is copied. Upward, the seed's key names `session_id`, which the foreign key does not carry: `Rig` is restricted by the restricted session's `rig_id`, giving rig 2. Relabeling the dict would drop `session_id` and select every rig.
 
 ### S3. Nullable foreign key sharing a primary-key column
 
@@ -145,7 +146,7 @@ class Session(dj.Manual):
 | `Surgery & {"subject_id": 1}` | down | `Surgery`: (1, 1), (1, 2)<br>`Session`: (1, 1), (1, 3) |
 | `Session & {"subject_id": 1, "session_id": 2}` | up | `Session`: (1, 2)<br>`Subject`: 1<br>`Surgery`: none |
 
-**Why.** Session (1, 2) has `subject_id` set and `surgery_id` NULL, so it references no surgery (A2). Downward, the foreign key has a nullable column, so `subject_id = 1` is not copied; a copy would also delete session (1, 2) ([#1590](https://github.com/datajoint/datajoint-python/issues/1590)). Upward, session (1, 2) reaches its subject but no surgery.
+**Why.** Session (1, 2) has `subject_id` set and `surgery_id` NULL, so it references no surgery (A2). Downward, the foreign key has a nullable column, so the key `{"subject_id": 1}` is not copied, and `Session` is restricted by the restricted surgeries; a copy would also delete session (1, 2) ([#1590](https://github.com/datajoint/datajoint-python/issues/1590)). Upward, session (1, 2) reaches its subject but no surgery.
 
 ### S4. Renamed foreign key
 
@@ -179,7 +180,7 @@ class Input(dj.Manual):
 | `Neuron & {"neuron_id": 1}` | down | `Neuron`: 1<br>`Input`: (1, 1), (1, 2) |
 | `Input & {"source_id": 2, "input_id": 1}` | up | `Input`: (2, 1)<br>`Neuron`: 2 |
 
-**Why.** A renamed foreign key is crossed through its `attr_map` (`source_id` ↔ `neuron_id`), never by attribute name. Copying `neuron_id = 1` to `Input` would match the unrelated label and select inputs (2, 1) and (3, 1).
+**Why.** A renamed foreign key is crossed through its `attr_map` (`source_id` ↔ `neuron_id`), never by attribute name. Copying the key `{"neuron_id": 1}` to `Input` would match the unrelated label and select inputs (2, 1) and (3, 1).
 
 ### S5. Parallel foreign keys
 
@@ -307,7 +308,7 @@ A session belongs to a lab through its primary key and uses a rig, which may bel
 | `Session & {"lab_id": 2, "session_id": 1}` | up | `Session`: (2, 1)<br>`Rig`: 10<br>`Lab`: 1, 2 |
 | `Rig & {"rig_id": 10}` | both | `Rig`: 10<br>`Session`: (2, 1)<br>`Lab`: 1, 2 |
 
-**Why.** Session (2, 1) belongs to lab 2 but uses rig 10 of lab 1, so it reaches the seed only through `Rig`. `Rig`'s condition, `lab_id = 1`, names an attribute that `Session`'s foreign key to `Rig` does not carry, so it is not copied; `Session` is restricted by the restricted rigs' `rig_id`. Copying it would match sessions on their own `lab_id` and miss session (2, 1), and the DELETE on `Rig` would then fail on its foreign key.
+**Why.** Session (2, 1) belongs to lab 2 but uses rig 10 of lab 1, so it reaches the seed only through `Rig`. The key on `Rig`, `{"lab_id": 1}`, copied from `Lab`, names an attribute that `Session`'s foreign key to `Rig` does not carry, so it is not copied; `Session` is restricted by the restricted rigs' `rig_id`. Copying it would match sessions on their own `lab_id` and miss session (2, 1), and the DELETE on `Rig` would then fail on its foreign key.
 
 ---
 
@@ -426,7 +427,7 @@ class Session(dj.Manual):
         """
 ```
 
-`Session.Link` is owned through `-> master`, so its owning attribute is `session_id`. It points to another session through a second, renamed foreign key.
+`Session.Link` is owned through `-> master`, so its owning attribute is `session_id`. It points to another session through a second, renamed foreign key. Declaring it is allowed.
 
 | Table | Columns | Rows |
 |---|---|---|
@@ -438,7 +439,7 @@ class Session(dj.Manual):
 | `Session.Link & {"session_id": 1}` | down | `Session.Link`: (1, 1), (3, 1)<br>`Session`: 1, 3 |
 | `Session.Link & {"session_id": 1}` | up | `Session.Link`: (1, 1)<br>`Session`: 1, 2 |
 
-**Why.** Link (1, 1) lifts through its owning attribute to session 1, not to session 2. Deleting session 1 then deletes link (3, 1), which points to it, and so the rest of instance 3. Upward, link (1, 1) reads session 2, a parent, but not link (3, 1), a child. The second foreign key maps `other_session`, which is not an owning attribute, onto the master's key; it links one instance to another, so this group [iterates](diagram.md#groups-that-iterate).
+**Why.** Link (1, 1) lifts through its owning attribute to session 1, not to session 2. Deleting session 1 then deletes link (3, 1), which points to it, and so the rest of instance 3. Upward, link (1, 1) reads session 2, a parent, but not link (3, 1), a child. The second foreign key maps `other_session`, which is not an owning attribute, onto the master's key; it can leave the entity instance, so this is an [iterating group](diagram.md#iterating-groups), closed by a local fixpoint. Here, the master keys of the delete grow as {1}, {1, 3}, and a third round adds nothing.
 
 With `part_integrity="enforce"`, `(Session & {"session_id": 1}).delete()` raises: it would delete link (3, 1) without session 3.
 
@@ -466,7 +467,7 @@ class Run(dj.Manual):
         """
 ```
 
-A `Carry` row of one run references a `Step` row of an earlier run.
+A `Carry` row of one run references a `Step` row of an earlier run. Declaring `Run.Carry` is allowed.
 
 | Table | Columns | Rows |
 |---|---|---|
@@ -481,7 +482,7 @@ A `Carry` row of one run references a `Step` row of an earlier run.
 | `Run & {"run_id": 2}` | up | `Run`: 1, 2<br>`Run.Step`: (1, 1), (2, 1)<br>`Run.Carry`: (2, 1) |
 | `Run & {"run_id": 2}` | both | `Run`: 1, 2, 3<br>`Run.Step`: (1, 1), (2, 1), (3, 1)<br>`Run.Carry`: (2, 1), (3, 1) |
 
-**Why.** Deleting run 1 deletes step (1, 1), so carry (2, 1), which references it, and so the rest of run 2; that reaches carry (3, 1) and run 3. Run 4 is untouched. One pass over the group would stop at run 1. `Carry`'s reference to `Step` maps `prev_run`, not `Carry`'s owning attribute `run_id`, onto `Step`'s owning attribute, so the engine repeats the group step: the master keys grow as {1}, {1, 2}, {1, 2, 3}, and a fourth round adds nothing. Upward the chain runs the other way, from run 2 back to run 1.
+**Why.** Deleting run 1 deletes step (1, 1), so carry (2, 1), which references it, and so the rest of run 2; that reaches carry (3, 1) and run 3. Run 4 is untouched. One pass over the group would stop at run 1. `Carry`'s reference to `Step` maps `prev_run`, not `Carry`'s owning attribute `run_id`, onto `Step`'s owning attribute, so this is an [iterating group](diagram.md#iterating-groups), and the engine repeats the group step until the master keys stop growing. They grow as {1}, {1, 2}, {1, 2, 3}, and a fourth round adds nothing. Upward the chain runs the other way, from run 2 back to run 1.
 
 ### G5. Merge table
 
@@ -569,7 +570,11 @@ class Probe(dj.Manual):
         """
 ```
 
-`Probe.Channel` references its master only through a secondary foreign key, so the master does not own it. Declaring it raises a warning, and it is traversed as a plain table: no lift and no instance. A nullable reference, `-> [nullable] master`, has the same effect.
+`Probe.Channel` references its master only through a secondary foreign key, so the master does not own it.
+
+**Result.** From 2.4, declaring `Probe.Channel` raises `DataJointError` before any table is created: a part must reference its master in its primary key, directly or through owned sibling parts. A nullable reference, `-> [nullable] master`, or no reference to the master at all, is refused the same way. Moving the reference into the primary key, as `-> master` or renamed as `-> master.proj(host_id="probe_id")`, makes the part owned.
+
+A part like this declared before 2.4 loads with a warning, once per table and process, and is traversed as a plain table: no lift and no entity instance. With these rows:
 
 | Table | Columns | Rows |
 |---|---|---|
@@ -582,7 +587,7 @@ class Probe(dj.Manual):
 | `Probe.Channel & {"channel_id": 1}` | up | `Probe.Channel`: 1<br>`Probe`: 1 |
 | `Probe & {"probe_id": 1}` | down | `Probe`: 1<br>`Probe.Channel`: 1, 2 |
 
-**Why.** As a plain table, the channel reaches its probe only as a parent: downward nothing lifts, and upward channel 2 is not part of channel 1's instance. Deleting the probe still deletes its channels, as children. Moving the reference into the primary key, as `-> master` or renamed as `-> master.proj(host_id="probe_id")`, would make the part owned.
+**Why.** As a plain table, the channel reaches its probe only as a parent: downward nothing lifts, and upward channel 2 is not part of channel 1's instance. Deleting the probe still deletes its channels, as children. With `part_integrity="enforce"`, deleting channel 1 does not raise, because the check applies only to owned parts.
 
 ### G7. Owned part-of-part with renamed attributes
 
@@ -631,6 +636,37 @@ class Report(dj.Manual):
 | `Master.PartB & {"part_b_id": 100}` | up | `Master.PartB`: (1, 10, 100), (1, 11, 110)<br>`Master`: 1<br>`Master.PartA`: (1, 10), (1, 11) |
 
 **Why.** The lift renames the owning attribute onto the master's key, `Master & R(PartB).proj(master_id="src_master")`, and selects master 1 in one step. Master 1 brings its whole instance, including part B row (1, 11, 110), which the seed did not name, and, downward, its report. The reference from `PartB` to `PartA` maps `src_master` onto `PartA`'s owning attribute, so the group needs no iteration. With `part_integrity="enforce"`, deleting the seed raises, because part B row (1, 10, 100) would go without master 1.
+
+### G8. Owning chains that disagree
+
+```python
+@schema
+class Session(dj.Manual):
+    definition = """
+    session_id : int32
+    """
+
+    class Comparison(dj.Part):
+        definition = """
+        -> master
+        -> master.proj(ref_session="session_id")
+        """
+```
+
+Each comparison relates its session to a reference session. Both foreign keys are in the primary key and reference the master, so `Session.Comparison` has two owning chains, and they map the master's key onto different attributes: `session_id` and `ref_session`. Declaring it is allowed. The unrenamed reference, `-> master`, decides the owning attribute: `session_id`. The other chain is an ordinary reference that can leave the entity instance, so the group is [iterating](diagram.md#iterating-groups).
+
+| Table | Columns | Rows |
+|---|---|---|
+| `Session` | `session_id` | 1, 2, 3, 4 |
+| `Session.Comparison` | `session_id, ref_session` | (1, 2), (2, 3) |
+
+| Seed | Direction | Rows returned |
+|---|---|---|
+| `Session.Comparison & {"session_id": 1}` | down | `Session.Comparison`: (1, 2)<br>`Session`: 1 |
+| `Session & {"session_id": 3}` | down | `Session`: 1, 2, 3<br>`Session.Comparison`: (1, 2), (2, 3) |
+| `Session.Comparison & {"session_id": 1}` | up | `Session.Comparison`: (1, 2), (2, 3)<br>`Session`: 1, 2, 3 |
+
+**Why.** Comparison (1, 2) lifts to session 1, through its owning attribute, and not to session 2. Downward from session 3, comparison (2, 3) references it, so the delete takes the whole of session 2's instance; comparison (1, 2) references session 2, so the delete takes session 1 as well. Session 4 is untouched. Upward, comparison (1, 2) depends on sessions 1 and 2, and session 2's instance brings comparison (2, 3), which depends on session 3. With `part_integrity="enforce"`, deleting session 3 raises, because comparison (2, 3) would go without session 2.
 
 ---
 
@@ -723,7 +759,7 @@ Each seed below selects sessions (2, 1) and (2, 2), the sessions of subject 2:
 | `Session & dj.Not(Flag)` after inserting `Flag` (3; NULL) | down | `Session`: none<br>`Trial`: none |
 | `Session & dj.Not(Flag)` after inserting `Flag` (3; NULL) | up | `Session`: none<br>`Subject`: none |
 
-**Why.** Literal keys cross edges by relabeling and the other kinds cross by restriction; both give the same rows. Upward, only subject 2 is reached, though subject 4 is also a rat, because no selected session references it. The last two rows are the NOT IN NULL trap: `Session & dj.Not(Flag)` compiles to `subject_id NOT IN (SELECT subject_id FROM flag)`, and once that list holds a NULL, SQL's `NOT IN` is never true. The seed then selects no rows, and so does its expansion, in every direction; the materialized form `(Session & dj.Not(Flag)).keys()` is empty too. `expand` takes the rows the database selects for the seed and does not reinterpret its condition.
+**Why.** Literal keys are copied across `Trial`'s foreign key, which is neither renamed nor nullable, and the other kinds cross by restriction; both give the same rows. Upward, only subject 2 is reached, though subject 4 is also a rat, because no selected session references it. The last two rows are the NOT IN NULL trap: `Session & dj.Not(Flag)` compiles to `subject_id NOT IN (SELECT subject_id FROM flag)`, and once that list holds a NULL, SQL's `NOT IN` is never true. The seed then selects no rows, and so does its expansion, in every direction; the materialized form `(Session & dj.Not(Flag)).keys()` is empty too. `expand` takes the rows the database selects for the seed and does not reinterpret its condition.
 
 ### K4. `dj.Top` seed
 
@@ -842,7 +878,9 @@ class Session(dj.Manual):
 
 **Result.** Declaring `Session.Note` raises `DataJointError` before any table is created. The message names the part (`Session.Note`), its parent (`Review`), and the cycle: `Session` → `Review` → `Session.Note`, which belongs to `Session`'s group. No rows change.
 
-**Why.** `Session.Note` is owned, because `-> master` is in its primary key. An owned part may reference its master, an owned part of the same master, or a table that does not depend on its master, with groups taken whole; parts the master does not own count as outside the group ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)). `Review` depends on `Session`, so `Session.Note` would make the group its own ancestor: a cycle in the group quotient `Q`, and DataJoint could no longer order these tables for delete, drop, or trace (T8). Two groups whose owned parts reference each other's masters form the same kind of cycle and are refused the same way. A part that is not owned is a plain table, so its references cannot close a group cycle.
+A schema declared before 2.4 that already has such a cycle loads with a warning. `expand()`, `cascade()`, `trace()`, `delete()`, and `drop()` raise `DataJointError`, naming the cycle, when the tables they reach include it.
+
+**Why.** `Session.Note` is owned, because `-> master` is in its primary key. An owned part may reference its master, an owned part of the same master, or a table that does not depend on its master, with groups taken whole ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)). `Review` depends on `Session`, so `Session.Note` would make the group its own ancestor: a cycle in the graph of groups `Q`, and DataJoint could no longer order these tables for delete, drop, or trace (T8). Two groups whose owned parts reference each other's masters form the same kind of cycle and are refused the same way. A part that is not owned is refused at declaration ([G6](#g6-a-part-its-master-does-not-own)); one declared before 2.4 is a plain table, so its references cannot close a group cycle.
 
 ---
 
