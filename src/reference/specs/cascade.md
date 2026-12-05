@@ -1,6 +1,6 @@
 # Cascade Specification
 
-A cascade starts at a restricted **seed** table and deletes, together with the seed's rows, every row that depends on them, in one transaction and in an order the database accepts. It is the `down` case of `Diagram.expand`: the rows it selects are defined once, in the [Diagram specification](diagram.md#closures), and computed by the rules in [Computation](diagram.md#computation). This page specifies how `Table.delete()` and its preview, `Diagram.cascade()`, use those rows.
+A cascade starts at a restricted **seed** table and deletes, together with the seed's rows, every row that depends on them, in one transaction and in an order the database accepts. `Diagram.cascade(seed, part_integrity)` is an alias of `Diagram.expand(seed, "down", part_integrity=part_integrity)`: the rows it selects are defined once, in the [Diagram specification](diagram.md#closures), and computed by the rules in [Computation](diagram.md#computation). This page specifies how `Table.delete()`, its preview `Diagram.cascade()`, and `Diagram.delete()` use those rows.
 
 For the user-facing entry points, see [Delete Data](../../how-to/delete-data.md). For dependent concepts, see [Master-Part](master-part.md), [Diagram](diagram.md), and [Data Manipulation](data-manipulation.md).
 
@@ -8,8 +8,9 @@ For the user-facing entry points, see [Delete Data](../../how-to/delete-data.md)
 
 - `Table.delete(part_integrity=...)` deletes the rows.
 - `Diagram.cascade(table_expr, part_integrity=...)` holds the same rows without deleting them, for `counts()`, iteration, `d[T]`, and display.
+- `Diagram.delete()` deletes the rows of a diagram that is [closed downward](diagram.md#closed-downward): a cascade with `"cascade"` or `"enforce"`, or a `+` or `*` of such cascades. It raises `DataJointError` for any other diagram, including a cascade with `"ignore"`, a trace, and a schema diagram, and does not fall back to checking the rows ([Deleting a diagram](diagram.md#deleting-a-diagram)).
 
-Both compute the same rows from the same plan and run the same `part_integrity` check; only the last step differs.
+For one seed, all three compute the same rows from the same plan and run the same `part_integrity` check; only the last step differs. `Table.delete()` with `"cascade"` or `"enforce"` deletes the rows of `Diagram.cascade(self, part_integrity).delete()`; with `"ignore"` it deletes `D1(S)` itself, because a diagram built with `"ignore"` is not closed downward.
 
 ## Dependency graph
 
@@ -46,6 +47,7 @@ By [T7](diagram.md#derived-results), `enforce` deletes exactly when `D1(S) = D(S
     - A group whose references can leave the entity instance is closed by a local fixpoint, so a chain of instances is deleted whole ([G3](traversal-shapes.md#g3-a-second-renamed-foreign-key-to-its-own-master), [G4](traversal-shapes.md#g4-renamed-sibling-foreign-key-chained-across-three-instances), [G8](traversal-shapes.md#g8-owning-chains-that-disagree)).
     - Only literal keys are copied from a parent to a child. 2.3.7 also copies a string condition across an unrenamed foreign key in the child's primary key that carries every attribute the condition names; from 2.4 it crosses by restriction, with the same rows.
     - The preview is symbolic. Through 2.3.7, `cascade()` read the keys of every lifted master and of every seed restricted by a subquery while it was built; from 2.4 the delete [materializes](#delete-time-materialization) them inside its transaction.
+    - `Diagram.cascade()` is an alias of `Diagram.expand(seed, "down", part_integrity=...)`, and `Diagram.delete()` is new: it deletes a diagram that is closed downward, such as a cascade or a `+` or `*` of cascades, and raises for any other diagram. Through 2.3.7, only `Table.delete()` deleted rows, and `prune()` raised on a cascade.
 
     Kept from 2.3.5 and 2.3.7:
 
@@ -63,15 +65,15 @@ By [T7](diagram.md#derived-results), `enforce` deletes exactly when `D1(S) = D(S
 !!! version-changed "Changed in 2.4"
     Through 2.3.7, the preview also read, while it was built, the keys of every lifted master and of every seed restricted by a subquery. From 2.4 only the delete materializes them.
 
-Its nodes are every table the cascade can reach, including tables with zero matching rows, and `prune()` refuses to remove them: a table empty when the preview is built can gain rows before the delete runs. The counts of a preview equal the counts the delete then removes, unless the data change in between.
+Its nodes are every table the cascade can reach, including tables with zero matching rows. `prune()` removes them only from a copy, which is not closed downward and cannot be deleted: a table empty when the preview is built can gain rows before the delete runs. The counts of a preview equal the counts the delete then removes, unless the data change in between.
 
 ## Delete execution
 
-`Table.delete()` runs these steps inside one transaction:
+`Table.delete()` and `Diagram.delete()` run these steps inside one transaction:
 
-1. **Plan.** Build the `down` plan for the seed, as for the preview.
+1. **Plan.** Build the `down` plan for the seed, as for the preview. A `Diagram.delete()` of a `+` or `*` of cascades uses the combined plan of their seeds.
 2. **Materialize.** Replace the restrictions that would read an already-emptied table by the keys they select (next section). With `"enforce"`, this includes the keys of the masters whose parts the check compares.
-3. **Check.** With `"enforce"`, check that `D1(S)` contains the master row of each of its owned part rows, comparing the reached part rows with the materialized master keys. If not, raise before any DELETE.
+3. **Check.** With `"enforce"`, check that `D1(S)` contains the master row of each of its owned part rows, comparing the reached part rows with the materialized master keys. If not, raise before any DELETE. In a combination, the check runs for each seed expanded with `"enforce"`.
 4. **Delete.** Delete table by table in reverse topological order: leaves first, the seed's table and other ancestors last.
 5. **Commit**, or roll back on any error.
 

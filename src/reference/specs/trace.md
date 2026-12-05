@@ -10,7 +10,7 @@ The two are designed as a unit. `trace` is the underlying graph operation; `self
 !!! version-added "New in DataJoint 2.3"
     Introduced together. Existing code that does not use these features is unaffected.
 
-A trace is the `up` case of `Diagram.expand`: `Diagram.trace(seed)` equals `Diagram.expand(seed, "up")`. The rows it selects are defined once, in the [Diagram specification](diagram.md#closures); this page specifies the upstream-specific behavior and the `self.upstream` surface. For the downstream case, see the [Cascade Specification](cascade.md). For `make()` itself, see the [AutoPopulate Specification](autopopulate.md).
+`Diagram.trace(seed)` is an alias of `Diagram.expand(seed, "up")`. The rows it selects are defined once, in the [Diagram specification](diagram.md#closures); this page specifies the upstream-specific behavior and the `self.upstream` surface. For the downstream case, see the [Cascade Specification](cascade.md). For `make()` itself, see the [AutoPopulate Specification](autopopulate.md).
 
 ## Why this exists
 
@@ -34,7 +34,7 @@ Without (1), downstream tools that need row-level lineage (data-lineage viewers,
 
 `U(S)` is the upward closure of the seed rows `S`: the smallest set of rows that contains `S` and, with each of its rows, the rows it references through a foreign key and its whole entity instance (a master row with its part rows). It stands on its own: every foreign key of its rows resolves inside it, and every entity instance in it is whole ([T5](diagram.md#derived-results)).
 
-The two directions are exact mirrors ([T3](diagram.md#derived-results)): a row `y` depends on a row `x` exactly when deleting `x` would delete `y`. Results combine by union: an ancestor contributes if it is reachable through *any* foreign-key path, and there is no intersection.
+The two directions are exact mirrors ([T3](diagram.md#derived-results)): a row `y` depends on a row `x` exactly when deleting `x` would delete `y`. Paths combine by union: an ancestor contributes if it is reachable through *any* foreign-key path.
 
 ### The rules upstream
 
@@ -71,7 +71,7 @@ def trace(cls, table_expr: QueryExpression) -> Diagram:
 |---|---|---|
 | `table_expr` | `QueryExpression` | The seed: one table with any restriction (see [Seeds](diagram.md#seeds)). |
 
-Returns an expanded `Diagram` in the `up` direction. Its nodes are the seed's table and every table reachable upward from it, across all loaded schemas, including the parts of every master reached. Each node holds that table's rows in `U(S)`, possibly none.
+Returns the `Diagram` that `expand(table_expr, "up")` builds. Like every diagram, it keeps no direction once built. Its nodes are the seed's table and every table reachable upward from it, across all loaded schemas, including the parts of every master reached. Each node holds that table's rows in `U(S)`, possibly none.
 
 ### Behavior
 
@@ -113,8 +113,10 @@ Requesting a table that is not a node of the trace raises `DataJointError`. A no
 |---|---|
 | `trace.counts()` | `dict[str, int]` mapping each node's full table name (e.g. `` `imaging`.`subject` ``) to its row count. Includes the seed. Mirror of `cascade.counts()`. Counts all nodes in one query (from 2.4; through 2.3.7, one query per node). |
 | `iter(trace)` | Iterate over pre-restricted `FreeTable`s in topological order (parents first). |
-| `trace.prune()` | Remove nodes with zero rows. Allowed on traces, unlike cascades (from 2.4; through 2.3.7 it raised on traces). |
-| `trace1 + trace2` | For two traces, the union of their rows, table by table (new in 2.4). |
+| `trace.prune()` | Remove nodes with zero rows (from 2.4; through 2.3.7 it raised on traces). |
+| `trace1 + trace2` | The union of their rows, table by table: the trace of both seeds ([T2](diagram.md#derived-results)). Any two diagrams combine this way ([Union and intersection](diagram.md#union-and-intersection)). Through 2.3.7, the right operand's rows were dropped. |
+| `trace1 * trace2` | The intersection of their rows, table by table, over the tables both reach: the rows both seeds depend on. Through 2.3.7, the right operand's rows were dropped. |
+| `trace.delete()` | Raises `DataJointError`: a trace is not [closed downward](diagram.md#closed-downward), so it cannot be deleted. |
 
 All `QueryExpression` operators (`join`, `aggr`, `proj`, `restrict`, `&`, `*`) work on the values returned by `trace[T]`. The trace is a *view* into the graph; the returned `QueryExpression`s are first-class.
 
