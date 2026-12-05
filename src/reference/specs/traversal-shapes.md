@@ -3,7 +3,7 @@
 Worked examples of `Diagram.expand`, one per schema shape that the [Traversal specification](diagram.md#traversal-specification) distinguishes.
 
 !!! version-added "New in 2.4"
-    `Diagram.expand` and the behavior shown here are new in DataJoint 2.4.
+    `Diagram.expand` is new in DataJoint 2.4, and the rows here are the 2.4 rows. Many shapes already give these rows in `cascade()` and `trace()` from 2.3.5 and 2.3.7; the version notes in the [Diagram](diagram.md#traversal-specification) and [Cascade](cascade.md#part_integrity-modes) specifications list what 2.4 changes.
 
 ## How to read this catalog
 
@@ -349,7 +349,7 @@ class Review(dj.Manual):
 | `Session.Trial & {"trial_id": 2}` | down | `Session.Trial`: (1, 1), (1, 2)<br>`Session`: 1<br>`Review`: (1, 1) |
 | `Session.Trial & {"trial_id": 2}` | up | `Session.Trial`: (1, 1), (1, 2)<br>`Session`: 1 |
 
-**Why.** The lift selects the sessions that have a matching trial, `Session & (Session.Trial & {"trial_id": 2})`: only session 1. Sessions 2 and 3, and review (2, 1), are untouched. The old upward copy of `trial_id = 2` named no attribute of `Session` and selected every session ([#1591](https://github.com/datajoint/datajoint-python/issues/1591)). Upward, the instance is read whole, so trial (1, 1) comes with trial (1, 2).
+**Why.** The lift selects the sessions that have a matching trial, `Session & (Session.Trial & {"trial_id": 2})`: only session 1. Sessions 2 and 3, and review (2, 1), are untouched. Through 2.3.4, the upward copy of `trial_id = 2` named no attribute of `Session` and selected every session; 2.3.5 fixed it ([#1591](https://github.com/datajoint/datajoint-python/issues/1591)). Upward, the instance is read whole, so trial (1, 1) comes with trial (1, 2).
 
 The same seed under the other delete modes:
 
@@ -756,10 +756,10 @@ Each seed below selects sessions (2, 1) and (2, 2), the sessions of subject 2:
 |---|---|---|
 | any of the above | down | `Session`: (2, 1), (2, 2)<br>`Trial`: (2, 1, 1), (2, 2, 1) |
 | any of the above | up | `Session`: (2, 1), (2, 2)<br>`Subject`: 2 |
-| `Session & dj.Not(Flag)` after inserting `Flag` (3; NULL) | down | `Session`: none<br>`Trial`: none |
-| `Session & dj.Not(Flag)` after inserting `Flag` (3; NULL) | up | `Session`: none<br>`Subject`: none |
+| `Session & dj.Not(Flag)` after inserting `Flag` (3; NULL) | down | `Session`: (2, 1), (2, 2)<br>`Trial`: (2, 1, 1), (2, 2, 1) |
+| `Session & dj.Not(Flag)` after inserting `Flag` (3; NULL) | up | `Session`: (2, 1), (2, 2)<br>`Subject`: 2 |
 
-**Why.** Literal keys are copied across `Trial`'s foreign key, which is neither renamed nor nullable, and the other kinds cross by restriction; both give the same rows. Upward, only subject 2 is reached, though subject 4 is also a rat, because no selected session references it. The last two rows are the NOT IN NULL trap: `Session & dj.Not(Flag)` compiles to `subject_id NOT IN (SELECT subject_id FROM flag)`, and once that list holds a NULL, SQL's `NOT IN` is never true. The seed then selects no rows, and so does its expansion, in every direction; the materialized form `(Session & dj.Not(Flag)).keys()` is empty too. `expand` takes the rows the database selects for the seed and does not reinterpret its condition.
+**Why.** Literal keys are copied across `Trial`'s foreign key, which is neither renamed nor nullable, and the other kinds cross by restriction; both give the same rows. Upward, only subject 2 is reached, though subject 4 is also a rat, because no selected session references it. In the last two rows, `Flag` holds a row whose `subject_id` is NULL. The complement `Session & dj.Not(Flag)` compiles to `NOT EXISTS` ([#1663](https://github.com/datajoint/datajoint-python/issues/1663)), under which a NULL matches nothing, so the NULL excludes no session and the seed still selects the sessions of subject 2. `expand` takes the rows the database selects for the seed and does not rewrite its condition.
 
 ### K4. `dj.Top` seed
 
