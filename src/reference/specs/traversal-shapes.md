@@ -42,7 +42,7 @@ Each shape has a tiny schema, a few rows, one or more seeds, and the exact rows 
 | [K7](#k7-diagram-seeds) | Diagram seeds | Every node's rows are seeds; `dj.Diagram(T & cond)` keeps its rows; a downward expansion closes a diagram again |
 | [K8](#k8-diagram-difference) | Diagram difference | `d1 - d2` removes rows by primary key; a cascade minus a trace can be deleted, a cascade minus a cascade or a restricted table cannot |
 | [B1](#b1-bounded-expansions-on-a-diamond) | Bounded expansions on a diamond | `max_steps` is a distance from the seed; with `"both"`, along each down-then-up path, unlike two expansions in turn |
-| [B2](#b2-a-bounded-expansion-through-a-group) | A bounded expansion through a group | Master-part foreign keys cost no step, in every mode |
+| [B2](#b2-a-bounded-expansion-through-a-group) | A bounded expansion through a group | Foreign keys between members of an entity instance cost no step, in every mode |
 | [X1](#x1-unloaded-downstream-schema) | Unloaded downstream schema | Schemas are discovered through foreign keys |
 | [X2](#x2-group-cycle-refused-at-declaration) | Group cycle refused at declaration | An invalid schema in every version: the graph of groups stays acyclic |
 
@@ -889,6 +889,7 @@ For a delete, the string with a subquery is [materialized](diagram.md#materializ
 | `dj.Diagram.cascade(Subject & {"subject_id": 1}) - (Session & {"subject_id": 1, "session_id": 2})` | `Subject`: 1<br>`Session`: (1, 1)<br>`Trial`: (1, 1, 1), (1, 2, 1)<br>`Flag`: 1 | No |
 | `dj.Diagram.cascade(Subject) - dj.Diagram.trace(Subject & (Session & "quality = 0"))` | `Subject`: 3, 4<br>`Session`: all five rows<br>`Trial`: all five rows<br>`Flag`: 1, 2 | Yes |
 | `dj.Diagram(Flag) - (Flag & "subject_id = 1")`, after inserting `Flag` (3; NULL) | `Flag`: 2, 3 | No |
+| `dj.Diagram(Flag - "subject_id = 1")`, after inserting `Flag` (3; NULL) | `Flag`: 2 | No |
 | `dj.Diagram(schema) - Trial` | `Subject`, `Session`, `Flag`: all rows. `Trial` is not a node | No |
 
 **Why.** In the first row, the trace holds trial (1, 2, 1), session (1, 2), and subject 1, the rows the trial depends on. The difference keeps the rest of the cascade: session (1, 1), its trial, and flag 1. `Subject` stays a node, with no rows, because the trace holds it with a restriction. A trace is closed upward: the rows it holds reference only rows it holds, so none of them references a row the difference deletes, and no row outside the cascade references one either. Deleting the difference removes session (1, 1), trial (1, 1, 1), and flag 1, and keeps subject 1 for session (1, 2).
@@ -897,7 +898,7 @@ The second and third rows remove rows that a row of the cascade depends on, and 
 
 In the fourth row, the trace is the seed alone, subjects 1 and 2, since `Subject` has no parents. The difference deletes every session, trial, and flag, and subjects 3 and 4. Its restriction of `Subject` reads `Session`, through the trace's seed, and is [materialized](diagram.md#materialization-at-delete-time): every session is deleted before `Subject`, and evaluated live after that, the trace's condition would select no subject, so the DELETE on `Subject` would remove subjects 1 and 2 as well.
 
-In the fifth row, flag 3's `subject_id` is NULL. The difference removes the rows the restricted table holds, flag 1, matched by primary key, so flag 3 stays. Negated as text, `NOT (subject_id = 1)` would be NULL on flag 3, and would drop it.
+In the fifth row, flag 3's `subject_id` is NULL. The difference removes the rows the restricted table holds, flag 1, and only those, so flag 3 stays. The sixth row is the anti-restriction of the table, which negates the condition's text: `NOT (subject_id = 1)` is NULL on flag 3, not true, so flag 3 is dropped. The two differ only on rows where the condition tests a NULL.
 
 In the last row, `dj.Diagram(Trial)` holds `Trial` with no restriction, so the difference removes the node, as through 2.3.7.
 
