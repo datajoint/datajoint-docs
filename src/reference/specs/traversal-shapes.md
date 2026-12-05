@@ -10,7 +10,8 @@ Worked examples of `Diagram.expand`, one per schema shape that the [Traversal sp
 Each shape has a tiny schema, a few rows, one or more seeds, and the exact rows `expand` returns. The rows follow from the definitions of `D` and `U` in [Operations](diagram.md#operations); a sentence after each shape says why. The test suite mirrors these shapes one to one, under the same IDs.
 
 - **Directions.** *down* is `dj.Diagram.expand(seed, "down")`, which equals `Diagram.cascade(seed, part_integrity="cascade")`. *up* is `expand(seed, "up")`, which equals `Diagram.trace(seed)`. *both* is `expand(seed, "both")`. All three use `part_integrity="cascade"`, the default of `expand()` and `trace()`.
-- **Modes.** The group shapes also give the rows with `part_integrity="enforce"` and `"ignore"`, which follow foreign keys only (`D1` and `U1`), in both directions. With `"enforce"`, the expansion raises when those rows split an entity instance: downward, when they hold a part row without its master row; upward, when they hold a master row without all of its part rows ([`part_integrity` in each direction](diagram.md#part_integrity-in-each-direction)). Every downward result, in every mode, can be deleted. `"ignore"` breaks entity integrity on purpose: the shapes show where it splits an instance, marked *Warns*, which is exactly where `"enforce"` raises in *down* and *up*; an expansion that splits an instance logs a warning while it is built ([The `"ignore"` warning](diagram.md#the-ignore-warning)); use it only when you intend to split a master from its parts.
+- **Modes.** The group shapes also give the rows with `part_integrity="enforce"` and `"ignore"`, which follow foreign keys only (`D1` and `U1`), in both directions. With `"enforce"`, the expansion raises when those rows split an entity instance: downward, when they hold a part row without its master row; upward, when they hold a master row without all of its part rows ([`part_integrity` in each direction](diagram.md#part_integrity-in-each-direction)). Every downward result without `max_steps`, in every mode, can be deleted. `"ignore"` breaks entity integrity on purpose: the shapes show where it splits an instance, marked *Warns*, which is exactly where `"enforce"` raises in *down* and *up*; an expansion that splits an instance logs a warning while it is built ([The `"ignore"` warning](diagram.md#the-ignore-warning)); use it only when you intend to split a master from its parts.
+- **Bounds.** The B shapes, and some rows of K7, pass `max_steps` ([Bounded expansions](diagram.md#bounded-expansions-max_steps)), written as, for example, *down, `max_steps=1`*.
 - **Schemas.** Each shape is its own schema, declared with `schema = dj.Schema(...)`; table names repeat across shapes. Tables are `dj.Manual` unless the shape says otherwise.
 - **Rows** are written as primary-key tuples, in the order of the primary key. When a column outside the primary key matters, it follows a semicolon: `(1, 2; NULL)` is a row with primary key `(1, 2)` whose foreign-key column is NULL.
 - **Results** list every table in the diagram's [table-level node set](diagram.md#the-table-level-node-set). *none* means the table is a node with zero rows.
@@ -38,6 +39,9 @@ Each shape has a tiny schema, a few rows, one or more seeds, and the exact rows 
 | [K4](#k4-djtop-seed) | `dj.Top` seed | `Top` is replaced by its keys |
 | [K5](#k5-empty-seeds) | Empty seeds | Nothing in, nothing out |
 | [K6](#k6-unrestricted-seed) | Unrestricted seed | All rows, and a warning for a dict that names no attribute |
+| [K7](#k7-diagram-seeds) | Diagram seeds | Every node's rows are seeds; a downward expansion closes a diagram again |
+| [B1](#b1-bounded-expansions-on-a-diamond) | Bounded expansions on a diamond | `max_steps` with `"both"` bounds the total path, unlike two expansions in turn |
+| [B2](#b2-a-bounded-expansion-through-a-group) | A bounded expansion through a group | Completing a group costs no step |
 | [X1](#x1-unloaded-downstream-schema) | Unloaded downstream schema | Schemas are discovered through foreign keys |
 | [X2](#x2-group-cycle-refused-at-declaration) | Group cycle refused at declaration | An invalid schema in every version: the graph of groups stays acyclic |
 
@@ -733,7 +737,7 @@ In each `part_integrity` mode:
 
 ## Seed shapes
 
-K1 to K6 share one schema:
+K1 to K7 share one schema:
 
 ```python
 @schema
@@ -856,6 +860,49 @@ For a delete, the string with a subquery is [materialized](diagram.md#materializ
 | `Session & {"species": "rat"}` | down, up | The same rows as `Session`, and a warning |
 
 **Why.** An unrestricted seed selects every row. Upward, subject 4 is not reached, because no session references it. `species` is not an attribute of `Session`, so the dict means all rows, as in any restriction. As a seed it raises a warning, because a misspelled attribute would otherwise select every row.
+
+### K7. Diagram seeds
+
+| Seed | Direction | Rows returned |
+|---|---|---|
+| `dj.Diagram(Flag)` | up | `Flag`: 1, 2<br>`Subject`: 1, 3 |
+| `dj.Diagram(Subject)` | down | `Subject`: all four rows<br>`Session`: all five rows<br>`Trial`: all five rows<br>`Flag`: 1, 2 |
+| `dj.Diagram(Subject)` | down, `max_steps=1` | `Subject`: all four rows<br>`Session`: all five rows<br>`Flag`: 1, 2 |
+| `dj.Diagram(Subject)` after inserting `Flag` (3; NULL) | down, `max_steps=1` | The same rows: flag 3 is not reached |
+| `dj.Diagram.cascade(Session & {"subject_id": 2}) - Trial` | down | `Session`: (2, 1), (2, 2)<br>`Trial`: (2, 1, 1), (2, 2, 1) |
+
+**Why.** A diagram's nodes are all seeds, and a node of a plain diagram holds all rows of its table. Upward from every flag, only the subjects the flags reference are reached, 1 and 3: through 2.3.7, `dj.Diagram(Flag) - 1` drew `Subject` whole. Downward with one step, `Trial` is not a node, and a flag whose `subject_id` is NULL references no subject, so it is not reached. The last seed is a cascade with `Trial` removed, which is not closed downward; expanding it downward again restores the trials of the sessions it holds, and the result is closed downward and can be deleted.
+
+---
+
+## Bound shapes
+
+### B1. Bounded expansions on a diamond
+
+The schema and rows of [S6](#s6-diamond-with-a-shared-key): `Session` and `Implant` are children of `Subject`, and `Recording` is a child of both. The seed is `seed = Session & {"subject_id": 1, "session_id": 1}`.
+
+| Call | Rows returned |
+|---|---|
+| `dj.Diagram.expand(seed, "down", max_steps=0)` | `Session`: (1, 1) |
+| `dj.Diagram.expand(seed, "both", max_steps=1)` | `Session`: (1, 1)<br>`Recording`: (1, 1, 1)<br>`Subject`: 1 |
+| `dj.Diagram.expand(seed, "both", max_steps=2)` | `Session`: (1, 1)<br>`Recording`: (1, 1, 1)<br>`Subject`: 1<br>`Implant`: (1, 1) |
+| `dj.Diagram.expand(seed, "down", max_steps=1).expand("up", max_steps=1)` | `Session`: (1, 1)<br>`Recording`: (1, 1, 1)<br>`Subject`: 1<br>`Implant`: (1, 1) |
+| `dj.Diagram.expand(seed, "up", max_steps=1).expand("down", max_steps=1)` | `Session`: (1, 1), (1, 2)<br>`Subject`: 1<br>`Implant`: (1, 1), (1, 2)<br>`Recording`: (1, 1, 1) |
+
+**Why.** With `"both"`, `max_steps` bounds the whole path, down and then up. With one step, the seed reaches its recording (one step down) and its subject (one step up), but not implant (1, 1), which is one step down to the recording and one step up from it: two steps. `Implant` is not a node. With two steps, the rows equal those of `expand(seed, "both")`. Two expansions in turn each have their own bound: the up step of the fourth call starts from the recording that the down step reached, and reaches implant (1, 1), the other parent of the seed's child. This is what `d + 1 - 1` computes in 2.4. In the last call, the down step starts from subject 1 as well as from the seed, and reaches the subject's other session and implants, but not recording (1, 2, 2), which is two steps from subject 1.
+
+### B2. A bounded expansion through a group
+
+The schema and rows of [G1](#g1-part-to-master-lift). The seed is `seed = Session.Trial & {"trial_id": 2}`.
+
+| Call | Rows returned |
+|---|---|
+| `dj.Diagram.expand(seed, "down", max_steps=0)` | `Session.Trial`: (1, 1), (1, 2)<br>`Session`: 1 |
+| `dj.Diagram.expand(seed, "down", max_steps=1)` | `Session.Trial`: (1, 1), (1, 2)<br>`Session`: 1<br>`Review`: (1, 1) |
+| `dj.Diagram.expand(seed, "down", max_steps=0, part_integrity="ignore")` | Warns. `Session.Trial`: (1, 2) |
+| `dj.Diagram.expand(seed, "down", max_steps=1, part_integrity="ignore")` | Warns. `Session.Trial`: (1, 2) |
+
+**Why.** With `"cascade"`, completing the seed's entity instance costs no step, so `max_steps=0` already holds session 1 and its trials, and one step reaches review (1, 1). With `"ignore"`, only foreign keys are followed: no foreign key leads from a trial to its session downward, so no number of steps reaches session 1, and the comparison on the bounded rows finds a part row without its master row. With `"enforce"`, the same comparison raises.
 
 ---
 
