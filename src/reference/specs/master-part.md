@@ -279,7 +279,7 @@ def delete(self, part_integrity: str = "enforce", ...) -> int
 | Value | Behavior |
 |-------|----------|
 | `"enforce"` | (default) Error if parts deleted without masters |
-| `"ignore"` | Follow foreign keys only, and allow deleting parts without their masters. Can split entity instances; never leaves a row that references a deleted one |
+| `"ignore"` | Follow foreign keys only, and allow deleting parts without their masters. Breaks entity integrity on purpose: can split entity instances, and logs a warning when it does; never leaves a row that references a deleted one |
 | `"cascade"` | Also delete masters when parts are deleted |
 
 ### 4.3 Default Behavior (enforce)
@@ -314,19 +314,15 @@ Going down, a master row always brings all its part rows, so a part row without 
 ### 4.4 Breaking Integrity (ignore)
 
 ```python
-# Allow direct part deletion (master retains incomplete parts)
+# Delete trial 1 of every session; the sessions keep their other trials
 (Session.Trial & {'trial_idx': 1}).delete(part_integrity="ignore")
 ```
 
-**Use cases:**
+`"ignore"` breaks entity integrity on purpose: each master row stays with only some of its part rows. Use it only when you intend to split a master from its parts, for example to remove a few invalid part rows from an entity you keep. Like inserting directly into an auto-populated table with `allow_direct_insert=True`, changing a row with `update1()`, or `delete_quick()` on a part table, it bypasses the pipeline's integrity rules: each such delete is a deliberate exception, for the pipeline's overall QA process to review ([Data Manipulation](data-manipulation.md#41-delete-method)).
 
-- Removing specific invalid trials
-- Partial data cleanup
-- Testing/debugging
+When the delete does split an entity instance, it logs a warning before it deletes any row, naming each part table it splits, its master table, and the number of master rows that stay while losing part rows ([The `"ignore"` warning](diagram.md#delete)).
 
-**Warning:** This leaves masters with incomplete part data.
-
-`"ignore"` is the explicit choice to split entity instances. The delete is `dj.Diagram.cascade(..., part_integrity="ignore").delete()`: the cascade follows foreign keys only, so it leaves no row that references a deleted one, but it does not keep master-part groups whole.
+The delete is `dj.Diagram.cascade(..., part_integrity="ignore").delete()`: the cascade follows foreign keys only, so it leaves no row that references a deleted one, but it does not keep master-part groups whole.
 
 !!! version-changed "Changed in 2.4"
     A cascade built with `"ignore"` can be deleted by its own `delete()`. Through 2.3.7, no diagram could be deleted.

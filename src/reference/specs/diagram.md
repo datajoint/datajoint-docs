@@ -185,7 +185,10 @@ A master row and its part rows are one entity instance ([owned parts](#owned-par
 - **Down**, a master row always brings all its part rows, because every part row references its master through its owning chain. So the only possible split is a part row without its master row.
 - **Up**, `"enforce"` raises if a master row is held without all its part rows, or a part row without its master row and all its sibling part rows. Following foreign keys upward from a part row always reaches its master row, through the same owning chain, so the effective condition is a master row held without all its part rows.
 
-By [T7](#derived-results), an `"enforce"` expansion that does not raise holds the same rows as `"cascade"`. Its nodes can still differ: the `D1` and `U1` node sets have no group step ([node set](#the-table-level-node-set)), so a table that `"cascade"` adds only through a group step is not a node with `"enforce"`, and `d[T]` raises for it. With `"ignore"`, the expansion can split entity instances; it is the explicit choice to do so, and the caller is responsible for the consequences.
+By [T7](#derived-results), an `"enforce"` expansion that does not raise holds the same rows as `"cascade"`. Its nodes can still differ: the `D1` and `U1` node sets have no group step ([node set](#the-table-level-node-set)), so a table that `"cascade"` adds only through a group step is not a node with `"enforce"`, and `d[T]` raises for it. With `"ignore"`, the expansion can split entity instances, on purpose.
+
+!!! warning "`part_integrity="ignore"` breaks entity integrity on purpose"
+    With `"ignore"`, an expansion can hold part of an entity instance, and a delete can split one: it can remove part rows while their master row and its other part rows stay. Use `"ignore"` only when you intend to split a master from its parts, for example to remove a few invalid part rows from an entity you keep. It belongs with the other operations that bypass the pipeline's integrity rules: inserting directly into an auto-populated table with [`allow_direct_insert=True`](data-manipulation.md#26-auto-populated-tables), changing a row in place with [`update1()`](data-manipulation.md#31-update1-method), and [`delete_quick()`](data-manipulation.md#47-delete_quick-method) on a part table. Each is a deliberate exception to those rules, for the pipeline's overall QA process to review. A delete with `"ignore"` that splits an instance logs a warning ([Delete](#delete)).
 
 The check of `"enforce"` depends on the rows, so `expand()` reads, while it builds the diagram, the keys it needs:
 
@@ -478,7 +481,16 @@ These are the rows with `part_integrity="cascade"`, the default of `expand()`. W
 | `"enforce"` (default) | `D1(S)`, if it is **lift-closed**: it contains `master(r)` for every owned part row `r` in it. It then equals `D(S)`. Otherwise building the cascade raises, and nothing is deleted. |
 | `"ignore"` | `D1(S)`. A part row can be deleted while its master and sibling part rows stay. |
 
-By T7, `"enforce"` deletes `D(S)` when the entity-instance step would add nothing to `D1(S)`, and refuses otherwise. `"cascade"` and `"enforce"` therefore never split an entity instance, also when other sessions insert rows during the delete ([Concurrency](#concurrency)). `"ignore"` can; it is the explicit choice to split instances, and the caller is responsible for the consequences. In every mode the rows deleted are closed downward, so no remaining row references a deleted one (T4).
+By T7, `"enforce"` deletes `D(S)` when the entity-instance step would add nothing to `D1(S)`, and refuses otherwise. `"cascade"` and `"enforce"` therefore never split an entity instance, also when other sessions insert rows during the delete ([Concurrency](#concurrency)). `"ignore"` can, and is meant only for splitting instances on purpose ([`part_integrity` in each direction](#part_integrity-in-each-direction)). In every mode the rows deleted are closed downward, so no remaining row references a deleted one (T4).
+
+**The `"ignore"` warning.** A delete with `"ignore"` that splits an entity instance logs a warning before it deletes any row. It splits an instance when `D1(S)` differs from `D(S)`, that is, when it removes part rows whose master row it keeps. The warning names each such part table, its master table, and the number of master rows that stay while losing part rows:
+
+```
+WARNING: part_integrity="ignore": deleting rows of the part table `lab`.`session__trial`
+keeps 1 row(s) of its master `lab`.`session` without all of their part rows.
+```
+
+Finding the split is the comparison that `"enforce"` makes: one query for each owned part table that is the seed or that the cascade reaches through a reference other than its owning chain. No other part table can be split, so in the common case, a seed at a master or at a table whose parts are reached only through their owning chain, nothing is read. The delete runs these queries inside its transaction, before the first DELETE; they read the restrictions as subqueries and need no temporary tables. For a diagram that combines cascades with `+` or `*`, the comparison uses the rows the whole diagram deletes, so a part row whose master row the diagram also deletes is not a split. A delete with `"ignore"` that splits nothing logs nothing. Building, counting, or iterating a diagram with `"ignore"` only reads, so it runs no comparison and never warns; nor does a trace, or an upward or `"both"` expansion, with `"ignore"`. The wording of the warning is not final.
 
 #### Trace
 
@@ -714,7 +726,7 @@ The rows deleted are the rows the preview holds, unless the data change in betwe
     - if its master is being deleted and the part DELETE has already run, the master's DELETE fails on the part's foreign key.
 
     Either way the transaction rolls back, and no entity instance is split.
-- With `"ignore"`, masters and parts are plain tables, each deleted by the terms that reached it, so a part row inserted during the delete can be deleted without its master, as `"ignore"` allows.
+- With `"ignore"`, masters and parts are plain tables, each deleted by the terms that reached it, so a part row inserted during the delete can be deleted without its master, as `"ignore"` allows. The [`"ignore"` warning](#delete) reads before the first DELETE, so it does not count such a row.
 - The check of `"enforce"` runs when the expansion is built, and again inside the delete's transaction, before any DELETE: each part row the expansion holds, of each part table the check compares, must have its master row among the materialized master keys of the same expansion. A part row committed since the diagram was built can make it fail; `delete()` then rolls back, deletes nothing, and raises the error the expansion would raise. The check reads the rows its transaction sees when it runs. A part row committed after that read is not seen by the check; the first rule catches it instead, and the delete rolls back with a foreign-key error rather than the check's error. Either way, a concurrent insert cannot turn an `"enforce"` delete into a split.
 - The foreign-key error message names concurrent inserts and tables the connection cannot see as the likely causes.
 
