@@ -106,7 +106,7 @@ dj.Diagram.expand(SourceTable, "down")
 dj.Diagram.expand(ComputedTable, "up")
 ```
 
-**Note:** Order matters. `dj.Diagram.expand(dj.Diagram.expand(d, "down", max_steps=1), "up", max_steps=1)` may differ from `dj.Diagram.expand(dj.Diagram.expand(d, "up", max_steps=1), "down", max_steps=1)`, and both may differ from `dj.Diagram.expand(d, "both", max_steps=1)` ([`max_steps` with `"both"`](#bounded-expansions-max_steps)).
+**Note:** Order matters. `dj.Diagram.expand(dj.Diagram.expand(MyTable, "down", max_steps=1), "up", max_steps=1)` may differ from `dj.Diagram.expand(dj.Diagram.expand(MyTable, "up", max_steps=1), "down", max_steps=1)`, and both may differ from `dj.Diagram.expand(MyTable, "both", max_steps=1)` ([`max_steps` with `"both"`](#bounded-expansions-max_steps)).
 
 !!! version-changed "Changed in 2.4"
     - `d1 + d2` and `d1 * d2` combine the rows of each node, with OR and with AND. Through 2.3.7, both combined only the nodes, and the result kept the left operand's restrictions and dropped the right operand's. See [Union and intersection](#union-and-intersection).
@@ -1029,8 +1029,8 @@ For a bounded expansion, the message names `max_steps` as the reason, for exampl
 | Method | 2.3 | 2.4 |
 |---|---|---|
 | `Diagram.restrict(expr)` | Propagates downstream, AND where restrictions meet | Removed |
-| `Diagram.cascade(expr, part_integrity)` | Its own propagation | Alias of `expand(expr, "down", part_integrity=part_integrity)` |
-| `Diagram.trace(expr, part_integrity)` | Its own propagation, no `part_integrity` | Alias of `expand(expr, "up", part_integrity=part_integrity)` |
+| `Diagram.cascade(seed, part_integrity)` | Its own propagation | Alias of `expand(seed, "down", part_integrity=part_integrity)` |
+| `Diagram.trace(seed, part_integrity)` | Its own propagation, no `part_integrity` | Alias of `expand(seed, "up", part_integrity=part_integrity)` |
 | `Diagram.expand(seed, direction, part_integrity, max_steps)` | — | New |
 
 `restrict()` intersected the conditions that reached a table (AND), which can split an entity instance, keeping a master with only some of its parts ([#1501](https://github.com/datajoint/datajoint-python/issues/1501)). It also kept every other table of the diagram, ancestors and unrelated tables included, with all their rows. `expand` takes unions instead, so its results are larger: they hold everything the seed reaches, and never part of an instance. Its nodes are the seed's table and the tables reachable from it in the chosen direction.
