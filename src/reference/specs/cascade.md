@@ -78,7 +78,7 @@ Its nodes are every table the cascade can reach, including tables with zero matc
 `Table.delete()` and `Diagram.delete()` run these steps inside one transaction:
 
 1. **Plan.** `Table.delete()` builds the cascade for the seed, as for the preview, inside the transaction; with `"enforce"`, building it runs the check, and raises before any DELETE if it fails. `Diagram.delete()` uses the diagram's own plan, the combined plan for a `+` or `*`, and reads the closed-downward flag the diagram carries; if the diagram is not closed downward, it raises before any DELETE.
-2. **Materialize.** Replace every restriction that reads a table the delete deletes from, other than a proper ancestor of its own table, by the keys it selects, in a temporary table on the server, and, for each `"enforce"` cascade, the master rows its check compares (next section).
+2. **Materialize.** Replace every restriction that uses a table not upstream of its own table by the keys it selects, in a temporary table on the server, and, for each `"enforce"` cascade, the master rows its check compares (next section).
 3. **Check again.** For each `"enforce"` cascade in the plan, on its own, run its check again: each row of an owned part table the check compares must have its master row among the master rows that same cascade holds, the materialized keys, and the cascade must hold no rows of the part when the master is not one of its nodes. Rows that another operand of `+` or `*` holds do not count. A part row inserted since the cascade was built can make it fail; then roll back and raise before any DELETE.
 4. **Delete.** Delete table by table in reverse topological order: leaves first, the seed's table and other ancestors last. With `"cascade"`, owned parts are deleted as the re-expansion of their master's keys; with `"enforce"`, so is each part table the check compares ([The `"enforce"` plan at delete time](diagram.md#one-pass-over-the-graph-of-groups)).
 5. **Commit**, or roll back on any error.
@@ -88,7 +88,7 @@ flowchart TB
     A[seed] --> B[plan: D or D1, symbolic; enforce checks at build]
     B --> K{closed downward?}
     K -- no --> E[raise, nothing deleted]
-    K -- yes --> F[materialize restrictions that read tables deleted earlier]
+    K -- yes --> F[materialize restrictions that use tables not upstream]
     F --> C{holds an enforce cascade?}
     C -- yes --> D{each enforce cascade: every compared part row's master still held by it?}
     D -- no --> R[roll back and raise, nothing deleted]
@@ -105,7 +105,7 @@ The restrictions of a cascade stay symbolic: each is a subquery over the restric
 
 A delete runs bottom up: it deletes in reverse topological order, leaves first, children before parents. Each table's DELETE applies its restriction directly as the condition on that table's rows, and the restriction is evaluated when that DELETE runs. If it reads a table deleted earlier, or its own table, the earlier DELETE changes what it selects.
 
-**The rule.** Before the first DELETE, inside the transaction, every restriction that reads a table the delete deletes from that is not a proper ancestor of its own table is materialized: replaced by the keys it selects, held in a temporary table on the database server. Such a table is the node's own table, one of its descendants, or, in a `+` or `*`, a table that is neither ancestor nor descendant and that the order may delete first. A restriction that reads only ancestors of its table stays a subquery, because ancestors are deleted later. A string condition that contains a subquery is materialized whatever it reads. Materialized keys are never read into the client and sent back as `IN` lists. The cases that follow from the rule:
+**The rule.** A restriction that uses any table that is not upstream of its node is materialized before the first DELETE, inside the transaction: replaced by the keys it selects, held in a temporary table on the database server. Upstream means a proper ancestor, so such a table is the node's own table, one of its descendants, or a table that is neither ancestor nor descendant, which a `+` or `*` may delete first. A restriction that uses only tables upstream of its node stays a subquery, because the delete runs bottom up and deletes those tables after the node. A string condition that contains a subquery is materialized whatever it reads. Materialized keys are never read into the client and sent back as `IN` lists. The cases that follow from the rule:
 
 - **Master lifts**, with `"cascade"`: a master restricted by its parts, which are deleted before it.
 - **Seeds or conditions that read tables other than ancestors.** A seed restricted by a descendant ([K1](traversal-shapes.md#k1-seed-restricted-by-a-descendant)) would match nothing and leave its rows in place. An anti-restriction by such a table would select more rows once that table's rows are deleted, since `NOT EXISTS` then finds nothing, and delete rows the cascade does not hold. In `dj.Diagram.cascade(Session - Flag) + dj.Diagram.cascade(Flag & {"flag_id": 1})`, `Flag` is a sibling of `Session` and may be deleted first ([K3](traversal-shapes.md#k3-seed-kinds-give-the-same-rows)).

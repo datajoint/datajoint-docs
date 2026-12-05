@@ -139,7 +139,7 @@ dj.Diagram(Subject) + dj.Diagram(analysis).collapse()
 ## Operational Methods
 
 !!! version-added "New in 2.2"
-    Operational methods (`Diagram.cascade()`, `restrict`, `counts`, `prune`) were added in DataJoint 2.2.
+    Operational methods (`Diagram.cascade()`, `restrict`, `counts`, `prune`) were added in DataJoint 2.2. `restrict` is removed in 2.4 ([Removed in 2.4: `restrict()`](#removed-in-24-restrict)).
 
 !!! version-added "New in 2.4"
     `Diagram.expand()` is the one traversal behind `cascade()` and `trace()`. Its rows are defined in the [Traversal specification](#traversal-specification) below.
@@ -312,8 +312,6 @@ Returns the number of rows each node holds, without modifying data, on any diagr
 
 **Returns:** `dict[str, int]` — full table name to row count, with one entry for every node. Nodes with no rows map to 0.
 
-On a diagram restricted with the deprecated `restrict()`, `counts()` keeps its 2.3.7 behavior and counts only the restricted tables.
-
 ```python
 counts = dj.Diagram.cascade(Session & {"subject_id": 1}).counts()
 # {'`lab`.`session`': 3, '`lab`.`trial`': 45, '`lab`.`processed_data`': 45}
@@ -329,7 +327,7 @@ counts = dj.Diagram.cascade(Session & {"subject_id": 1}).counts()
 diag.prune()
 ```
 
-Removes the nodes that hold zero rows from the diagram. No table or data is modified; `prune()` queries the database for the counts. A node with no restriction is removed when its table is empty. After the deprecated `restrict()`, it removes the tables whose restricted query selects no rows; the underlying graph is kept, so later `restrict()` calls can still seed at any table of the diagram.
+Removes the nodes that hold zero rows from the diagram. No table or data is modified; `prune()` queries the database for the counts. A node with no restriction is removed when its table is empty.
 
 **Returns:** a new `Diagram` without the empty nodes. The result is not [closed downward](#closed-downward), so its `delete()` raises: a delete must keep every table it can reach, because a table that is empty when the diagram is built can gain rows before the delete runs.
 
@@ -356,41 +354,10 @@ Each iteration yields a `FreeTable` restricted to the node's rows, once for each
 
 `Table.delete()` and `Table.drop()` use `reversed(diagram)` internally to make changes in an order the database accepts.
 
-### `restrict()`
+### `restrict()`, removed
 
-!!! version-deprecated "Deprecated in 2.4, removed in 3.0"
-    `Diagram.restrict()` emits a `DeprecationWarning`. Its behavior is frozen, apart from the one change noted under its constraints. Use `Diagram.expand()`; see [Retiring `restrict`](#retiring-restrict) for the migration.
-
-```python
-diag.restrict(table_expr)
-```
-
-Restricts a full diagram for export: the restriction propagates downstream, and where several restricted ancestors meet, a row is kept only if it matches all of them (AND). The full diagram is preserved, including ancestors and unrelated tables, so `restrict()` can be chained from other seeds.
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `table_expr` | QueryExpression | — | A restricted table expression |
-
-**Returns:** a new `Diagram` with the restriction applied. The graph is not trimmed.
-
-**Constraints:**
-
-- Chainable: each call adds the conditions of another seed, and the conditions that meet at a table combine with AND.
-- Cannot be called on a diagram whose nodes hold rows from `cascade()`, `trace()`, or `expand()`, directly or through `+` and `*`.
-- The result is not [closed downward](#closed-downward), so its `delete()` raises.
-- `table_expr.full_table_name` must be a node of the diagram.
-
-!!! version-changed "Changed in 2.4"
-    Apart from the warning, the one change is the second constraint: it now covers a diagram that holds rows of an expansion through `+` or `*`, such as `dj.Diagram(schema) + dj.Diagram.cascade(seed)`. Through 2.3.7, `+` dropped the right operand's restrictions, so `restrict()` accepted that diagram.
-
-```python
-# Chain restrictions from two seeds (AND where they meet)
-restricted = (
-    dj.Diagram(schema)
-    .restrict(Subject & {"species": "mouse"})
-    .restrict(Session & "session_date > '2024-01-01'")
-)
-```
+!!! version-deprecated "Removed in 2.4"
+    `Diagram.restrict()` is removed; use `Diagram.expand()`. See [Removed in 2.4: `restrict()`](#removed-in-24-restrict) for the migration.
 
 ### Unloaded schemas
 
@@ -712,16 +679,18 @@ The restrictions an expansion introduces stay symbolic. Each node's restriction 
 
 A delete runs bottom up: table by table, in reverse topological order, leaves first, children before parents. Each restriction is evaluated when its own DELETE runs, after every table later in the topological order has been deleted from. If it reads one of those tables, it can select rows other than those the diagram holds.
 
-**The rule.** Before the first DELETE, inside the delete's transaction, the engine **materializes** every node restriction that reads, directly or through restrictions it refers to that are not themselves materialized, a table the delete deletes from that is not a proper ancestor of the node's table in the foreign-key graph. That includes the node's own table and its descendants, and also, in a combined diagram, a table that is neither an ancestor nor a descendant. Materializing replaces the restriction by the keys it selects, before anything is deleted. A restriction that reads only proper ancestors of its table, or tables the delete does not delete from, stays a subquery: every topological order puts a table after its ancestors, so they are deleted after it and still hold their rows when its DELETE runs. The engine applies the rule in topological order, parents first; a reference to a restriction already materialized reads its keys, which no DELETE changes.
+**The rule.** A restriction that uses any table that is not upstream of its node is materialized before the first DELETE. A restriction that uses only tables upstream of its node stays a subquery, because the delete runs bottom up: those tables are deleted after the node, and still hold their rows when its DELETE runs.
 
-The test is ancestry, not "upstream or downstream". With the K schema, `dj.Diagram.cascade(Session - Flag) + dj.Diagram.cascade(Flag & {"flag_id": 1})` holds sessions (2, 1) and (2, 2), and flag 1. `Flag` is neither an ancestor nor a descendant of `Session`, and one valid order deletes `Flag` first. Live, `Session - Flag` would then also select the sessions of subject 1, whose flag is gone, and `Trial`, which inherits from `Session`, would select their trials too: both would be deleted, with no foreign-key error to stop them. The rule materializes `Session`'s restriction, because it reads `Flag` ([K3](traversal-shapes.md#k3-seed-kinds-give-the-same-rows)).
+Stated exactly: before the first DELETE, inside the delete's transaction, the engine **materializes** every node restriction that reads, directly or through restrictions it refers to that are not themselves materialized, a table that is not a proper ancestor of the node's table in the foreign-key graph. Upstream means a proper ancestor: the node's own table is not upstream of it, nor are its descendants, nor tables that are neither its ancestors nor its descendants. Materializing replaces the restriction by the keys it selects, before anything is deleted. Every topological order puts a table after its ancestors, so a restriction that reads only proper ancestors sees them unchanged when its DELETE runs. The engine applies the rule in topological order, parents first; a reference to a restriction already materialized reads its keys, which no DELETE changes.
+
+Not upstream is not the same as downstream. With the K schema, `dj.Diagram.cascade(Session - Flag) + dj.Diagram.cascade(Flag & {"flag_id": 1})` holds sessions (2, 1) and (2, 2), and flag 1. `Flag` is neither an ancestor nor a descendant of `Session`, and one valid order deletes `Flag` first. Live, `Session - Flag` would then also select the sessions of subject 1, whose flag is gone, and `Trial`, which inherits from `Session`, would select their trials too: both would be deleted, with no foreign-key error to stop them. The rule materializes `Session`'s restriction, because it reads `Flag`, which is not upstream of `Session`; it does so also in the cascade of `Session - Flag` alone, which does not delete from `Flag` ([K3](traversal-shapes.md#k3-seed-kinds-give-the-same-rows)).
 
 A condition given as a string that contains a subquery is materialized whatever it reads, because the engine does not parse the tables that raw SQL names. It detects such a condition by the word `SELECT` outside quoted literals and identifiers, as 2.3.7 does.
 
 The cases that follow from the rule:
 
 - **Master lifts.** With `"cascade"`, a master's restriction includes the lift of its parts' restrictions ([R2](#r2-the-master-lift)), and a part is deleted before its master. Every lifted master is materialized. Its parts are deleted as the re-expansion of the materialized master keys, which reads only the master, and stays symbolic.
-- **Seeds and conditions that read tables other than ancestors.** A seed restricted by one of its descendants, such as `Subject & (Session & "quality = 0")`, would match nothing once those sessions are deleted, and its rows would stay behind ([K1](traversal-shapes.md#k1-seed-restricted-by-a-descendant), [#1496](https://github.com/datajoint/datajoint-python/issues/1496)). An anti-restriction by a descendant fails the other way: `Subject - (Session & "quality = 0")` compiles to `NOT EXISTS`, and once rows of `Session` are deleted, it selects more subjects than the diagram holds, which the DELETE would remove too ([K1](traversal-shapes.md#k1-seed-restricted-by-a-descendant)). A condition on a table that is neither ancestor nor descendant fails the same ways, as in the example above. The same holds for such a condition in any operand of `+` or `*`.
+- **Seeds and conditions that read tables other than ancestors.** A seed restricted by one of its descendants, such as `Subject & (Session & "quality = 0")`, would match nothing once those sessions are deleted, and its rows would stay behind ([K1](traversal-shapes.md#k1-seed-restricted-by-a-descendant), [#1496](https://github.com/datajoint/datajoint-python/issues/1496)). An anti-restriction by a descendant fails the other way: `Subject - (Session & "quality = 0")` compiles to `NOT EXISTS`, and once rows of `Session` are deleted, it selects more subjects than the diagram holds, which the DELETE would remove too ([K1](traversal-shapes.md#k1-seed-restricted-by-a-descendant)). A condition on a table that is neither ancestor nor descendant fails the same ways when the delete deletes from that table first, as in the example above; when it does not, materializing it changes no row the delete removes. The same holds for such a condition in any operand of `+` or `*`.
 - **Self-referencing restrictions.** A restriction whose subquery reads its own table, such as the seed of [K2](traversal-shapes.md#k2-self-referencing-seed). MySQL refuses a DELETE whose condition has a subquery on the table being deleted (error 1093). PostgreSQL evaluates the subquery against the statement's snapshot, where it is stable; the engine materializes it on both backends, for one behavior.
 - **String conditions with a subquery**, as above.
 
@@ -769,7 +738,7 @@ The rules below hold for every diagram, whether `expand()` returned it, an opera
 Two diagrams with the same nodes and the same rows draw, count, and index the same. Besides its nodes and rows, a diagram carries:
 
 - whether it is [closed downward](#closed-downward), which decides whether `delete()` may run, and, when it is not, the construction or operator that lost the property, for the error message of `delete()`;
-- its [plan](#the-plan): the seeds and steps its rows come from, with the `part_integrity` mode of each expansion in it. `delete()` uses it to materialize keys and to run the check of each `"enforce"` expansion again ([Deleting a diagram](#deleting-a-diagram)). `restrict()` uses it to refuse a diagram whose rows come from an expansion;
+- its [plan](#the-plan): the seeds and steps its rows come from, with the `part_integrity` mode of each expansion in it. `delete()` uses it to materialize keys and to run the check of each `"enforce"` expansion again ([Deleting a diagram](#deleting-a-diagram));
 - the [collapse](#collapsing-schemas) marks, which affect drawing only.
 
 `+` and `*` combine all three: the result is closed downward by the rules below, its plan holds the plans of both operands, each kept as its own term with its mode, and its collapse marks follow the "expanded wins" rule. The diagram as a whole carries no `part_integrity` mode. Two diagrams with the same nodes and rows can still differ in whether `delete()` runs.
@@ -821,7 +790,7 @@ The property is tracked, not checked. A diagram carries it from its construction
 | `dj.Diagram(d)`, a copy, and `d.collapse()` | When `d` is |
 | `expand(seed, "up")`, `expand(seed, "both")`, and `trace(seed)` | No |
 | `dj.Diagram(schema)`, `dj.Diagram(Table)`, `Diagram.from_sequence(...)`, and other diagrams whose nodes hold all rows | No |
-| `d + n`, `d - n`, `d + Table`, `d - Table`, `d1 - d2`, `prune()`, and `restrict()` | No |
+| `d + n`, `d - n`, `d + Table`, `d - Table`, `d1 - d2`, and `prune()` | No |
 
 A combination that includes any diagram not closed downward is not closed downward. A diagram built in any other way is not closed downward, and cannot be deleted, even if its rows happen to form a set closed downward.
 
@@ -871,25 +840,55 @@ For a combination, the message names each operand's reason, in the order of the 
 
     Kept from 2.3.7: with `part_integrity="enforce"`, `Diagram.cascade()` raises while it is built when the cascade reaches a part row without its master row, and `Table.delete()` raises the same error before deleting anything.
 
-### Retiring `restrict`
+### Removed in 2.4: `restrict()`
 
-| Method | 2.3 | 2.4 | 3.0 |
-|---|---|---|---|
-| `Diagram.restrict(expr)` | Propagates downstream, AND where restrictions meet | `DeprecationWarning`; behavior frozen | Removed |
-| `Diagram.cascade(expr, part_integrity)` | Its own propagation | Alias of `expand(expr, "down", part_integrity=part_integrity)` | Unchanged |
-| `Diagram.trace(expr, part_integrity)` | Its own propagation, no `part_integrity` | Alias of `expand(expr, "up", part_integrity=part_integrity)` | Unchanged |
-| `Diagram.expand(expr, direction, part_integrity)` | — | New | Unchanged |
+!!! version-deprecated "Removed in 2.4"
+    `Diagram.restrict()`; use `Diagram.expand()`.
 
-`restrict()` intersected the conditions that reached a table (AND), which can split an entity instance, keeping a master with only some of its parts ([#1501](https://github.com/datajoint/datajoint-python/issues/1501)). `expand` takes unions instead, so its results are larger: they hold everything the seed reaches, and never part of an instance.
+`Diagram.restrict()` is removed in 2.4, with no deprecation period: it saw little use, and 2.4 is a breaking release. The method no longer exists, so calling it raises `AttributeError`.
+
+| Method | 2.3 | 2.4 |
+|---|---|---|
+| `Diagram.restrict(expr)` | Propagates downstream, AND where restrictions meet | Removed |
+| `Diagram.cascade(expr, part_integrity)` | Its own propagation | Alias of `expand(expr, "down", part_integrity=part_integrity)` |
+| `Diagram.trace(expr, part_integrity)` | Its own propagation, no `part_integrity` | Alias of `expand(expr, "up", part_integrity=part_integrity)` |
+| `Diagram.expand(expr, direction, part_integrity)` | — | New |
+
+`restrict()` intersected the conditions that reached a table (AND), which can split an entity instance, keeping a master with only some of its parts ([#1501](https://github.com/datajoint/datajoint-python/issues/1501)). It also kept every other table of the diagram, ancestors and unrelated tables included, with all their rows. `expand` takes unions instead, so its results are larger: they hold everything the seed reaches, and never part of an instance. Its nodes are the seed's table and the tables reachable from it in the chosen direction.
 
 | Use of `restrict` | Replacement |
 |---|---|
 | One condition, for export | `dj.Diagram.expand(Session & cond, "both")` |
-| One condition, for impact | `dj.Diagram.expand(Session & cond, "down")` |
+| One condition, for impact or delete | `dj.Diagram.cascade(Session & cond)`, which is `dj.Diagram.expand(Session & cond, "down")` |
+| One condition, with the rows it depends on | `dj.Diagram.trace(Session & cond)`, which is `dj.Diagram.expand(Session & cond, "up")` |
 | Several conditions that share a descendant | Seed the descendant with all of them, e.g. `dj.Diagram.expand(Session & (Subject & cond_a) & cond_b, "both")` |
-| Per-table AND across several seeds | The recipe below |
+| Chained calls from several seeds, AND where they meet | `dj.Diagram.expand(seed_a, "down") * dj.Diagram.expand(seed_b, "down")`, or the recipe below |
+| `dj.Diagram(schema).restrict(seed)`, limited to one schema | `dj.Diagram(schema) * dj.Diagram.expand(seed, "down")` |
+| `restrict(seed)` followed by `prune()` | `dj.Diagram.expand(seed, "down").prune()` |
 
-The recipe intersects, table by table, the rows that separate `down` expansions reach:
+For example, the chained calls
+
+```python
+# 2.3
+restricted = (
+    dj.Diagram(schema)
+    .restrict(Subject & {"species": "mouse"})
+    .restrict(Session & "session_date > '2024-01-01'")
+)
+```
+
+become
+
+```python
+# 2.4: rows that depend on both seeds, closed downward
+restricted = dj.Diagram.expand(Subject & {"species": "mouse"}, "down") * dj.Diagram.expand(
+    Session & "session_date > '2024-01-01'", "down"
+)
+```
+
+`dj.Diagram.expand(seed_a, "down") * dj.Diagram.expand(seed_b, "down")` holds the rows that depend on both seeds, and is closed downward ([T9](#derived-results)), so it can be deleted. It differs from `restrict()` in the tables only one seed reaches, which it leaves out, and in the tables neither reaches, which are not its nodes.
+
+To keep the tables only one seed reaches, intersect, table by table, the rows that separate `down` expansions reach:
 
 ```python
 seeds = [Subject & {"species": "mouse"}, Session & "session_date > '2024-01-01'"]
@@ -901,8 +900,6 @@ for diagram in (dj.Diagram.expand(seed, "down") for seed in seeds):
 ```
 
 Each `carved[name]` holds the rows that every seed reaching that table reaches. Unlike `restrict`, a single seed's paths combine by union. The result is not closed: it can split an entity instance and need not stand on its own, so use it for inspection, and seed a common descendant for export.
-
-`dj.Diagram.expand(seed_a, "down") * dj.Diagram.expand(seed_b, "down")` is close to this recipe and is closed downward ([T9](#derived-results)): it holds the rows that depend on both seeds. It differs in the tables only one seed reaches, which it leaves out.
 
 The [Traversal Shape Catalog](traversal-shapes.md) gives the exact rows for each schema shape the specification distinguishes.
 
