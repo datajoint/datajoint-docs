@@ -606,9 +606,10 @@ Within Part definition, use:
 
 ### 8.4 Constraints
 
-- Parts must reference their master
+- Parts must reference their master in their primary key, directly or through another part of the same master that does ([Schema rules](diagram.md#schema-rules-at-declaration))
+- A master and its parts form a group, and groups must not depend on each other in a cycle; a part whose reference would close one is refused at declaration ([Schema rules](diagram.md#schema-rules-at-declaration))
 - Cannot delete Part records directly (use master)
-- Cannot drop Part table directly (use master)
+- Cannot drop Part table directly (drop the master, or use `part_integrity="ignore"`, which is how a part that closes a cycle in a schema created before 2.4 is dropped: [Invalid schemas created before 2.4](diagram.md#invalid-schemas-created-before-24))
 - Part inherits master's primary key
 
 ---

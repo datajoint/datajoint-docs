@@ -990,7 +990,7 @@ class Rig(dj.Manual):
         """
 ```
 
-**Result.** Declaring `Rig.Default` raises `DataJointError` before any table is created. The message names the part (`Rig.Default`), the referenced table (`Protocol`), and the cycle: `Rig` → `Protocol.Approved`, which belongs to `Protocol`'s group, → `Rig.Default`, which belongs to `Rig`'s group. No foreign key closes a cycle between tables; the cycle is between the two groups.
+**Result.** Declaring `Rig.Default` raises `DataJointError` before any table is created. The message names the part (`Rig.Default`), the referenced table (`Protocol`), and the cycle between the two groups: `Rig`'s group → `Protocol`'s group, through the foreign key `Rig` → `Protocol.Approved`, and `Protocol`'s group → `Rig`'s group, through the foreign key `Protocol` → `Rig.Default`. No foreign key closes a cycle between tables; the cycle is between the groups.
 
 **Why.** Both new parts are owned, because `-> master` is in their primary keys. An owned part may reference its master, an owned part of the same master, or a table that does not depend on its master, with groups taken whole. `Review` depends on `Session`, so `Session.Note` would make `Session`'s group its own ancestor. `Protocol`'s group depends on `Rig` through `Protocol.Approved`, so `Rig.Default` would make each group the other's ancestor. Either way the graph of groups `Q` would have a cycle, and DataJoint could not order these tables for delete, drop, or trace (T8). A part that is not owned is refused at declaration too ([G6](#g6-a-part-its-master-does-not-own)); one declared before 2.4 is a plain table, so its references cannot close a cycle of groups.
 
