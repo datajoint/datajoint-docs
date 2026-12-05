@@ -298,8 +298,8 @@ A delete that starts at another table can also reach a Part table through the ca
 # Suppose Session.Trial also declared `-> Stimulus`.
 # Deleting a stimulus reaches its trials, but not their sessions:
 (Stimulus & {'stimulus_id': 3}).delete()
-# DataJointError: ... part_integrity="enforce" and reaches rows of the part table
-# ... without their master rows in ...
+# DataJointError: Cannot delete with part_integrity="enforce": the delete reaches
+# rows of the part table ... without their master rows in ...
 ```
 
 !!! version-changed "Changed in 2.3.7"
@@ -509,4 +509,4 @@ class TrialEvent(dj.Manual):  # Not a Part, but references Trial
 |-------|-------|----------|
 | "Cannot delete from Part directly" | Called Part.delete() with part_integrity="enforce" | Delete from master, or use part_integrity="ignore" or "cascade" |
 | "Cannot drop Part directly" | Called Part.drop() with part_integrity="enforce" | Drop master table, or use part_integrity="ignore" |
-| "This diagram cannot be deleted ... part_integrity="enforce" and reaches rows of the part table ..." (through 2.3.7, "Attempt to delete part table ... before its master ...") | A cascade would delete part rows without their master rows (raised by `delete()` of the table or of the diagram, before anything is deleted; from 2.4 the `dj.Diagram.cascade()` preview does not raise) | Delete from the master, or use part_integrity="cascade" |
+| "Cannot delete with part_integrity="enforce": the delete reaches rows of the part table ..." from `Table.delete()`, or "This diagram cannot be deleted ... part_integrity="enforce" and reaches rows of the part table ..." from a diagram's `delete()` (through 2.3.7, "Attempt to delete part table ... before its master ...") | A cascade would delete part rows without their master rows (raised before anything is deleted; from 2.4 the `dj.Diagram.cascade()` preview does not raise) | Delete from the master, or use part_integrity="cascade" |

@@ -63,7 +63,7 @@ As previews, `"enforce"` and `"ignore"` hold the same rows, `D1(S)`, for every s
 
 ## Preview
 
-`Diagram.cascade(...)` is symbolic. It holds restrictions, not rows, and reads nothing from the database until `counts()`, iteration, or `d[T]` evaluates them, with two exceptions: the master keys of an [iterating group](diagram.md#iterating-groups) are read while the diagram is built, and so are the keys of a `dj.Top` seed. With `"enforce"`, building the preview also reads the keys that decide whether it [excluded](diagram.md#enforce-excludes-instead-of-lifting) part of an entity instance: the reached rows of each owned part table that is the seed or that the cascade reaches through a reference other than its owning chain, and their masters' keys. It does not raise; if it excluded anything, it is not closed downward, and its `delete()` raises.
+`Diagram.cascade(...)` is symbolic. It holds restrictions, not rows, and reads nothing from the database until `counts()`, iteration, or `d[T]` evaluates them, with two exceptions: the master keys of an [iterating group](diagram.md#iterating-groups) are read while the diagram is built, and so are the keys of a `dj.Top` seed. With `"enforce"`, building the preview also reads the keys that decide whether it [excluded](diagram.md#enforce-excludes-instead-of-lifting) part of an entity instance: the reached rows of each owned part table that is the seed or that the cascade reaches through a reference other than its owning chain, and the keys of the master rows the cascade holds, none when the master table is not one of its nodes. It does not raise; if it excluded anything, it is not closed downward, and its `delete()` raises.
 
 !!! version-changed "Changed in 2.4"
     Through 2.3.7, the preview also read, while it was built, the keys of every lifted master and of every seed restricted by a subquery. From 2.4 only the delete materializes them.
@@ -74,9 +74,9 @@ Its nodes are every table the cascade can reach, including tables with zero matc
 
 `Table.delete()` and `Diagram.delete()` run these steps inside one transaction:
 
-1. **Plan.** Build the `down` plan for the seed, as for the preview, and decide whether the diagram is closed downward. A `Diagram.delete()` of a `+` or `*` of cascades uses the combined plan of their seeds. If the diagram is not closed downward, raise before any DELETE.
-2. **Materialize.** Replace the restrictions that would read an already-emptied table by the keys they select (next section). For rows of an `"enforce"` cascade, this includes the keys of the masters whose parts the verification compares.
-3. **Verify.** For each owned part node that holds rows of an `"enforce"` cascade reached without a lift, check that the master row of each of its part rows is still held, comparing the part rows with the materialized master keys. It confirms, against the rows inside the transaction, the decision made when the cascade was built; a part row inserted since can make it fail. If it fails, roll back and raise before any DELETE. It runs only on diagrams that are closed downward and never makes another diagram deletable.
+1. **Plan.** `Table.delete()` builds the `down` plan for the seed, as for the preview, inside the transaction; with `"enforce"`, building it decides whether it is closed downward. `Diagram.delete()` uses the diagram's own plan, the combined plan for a `+` or `*`, and reads the closed-downward flag the diagram carries; it decides nothing again from the rows. If the diagram is not closed downward, raise before any DELETE.
+2. **Materialize.** Replace the restrictions that would read an already-emptied table by the keys they select (next section). For each `"enforce"` cascade, this includes the keys of the master rows it holds of each master whose parts the verification compares; a master that is not one of its nodes holds none.
+3. **Verify.** For each `"enforce"` cascade, on its own, run again the comparison that decided its flag: each row of an owned part table it compared must have its master row among the master rows that same cascade holds, the materialized keys, and must hold no part rows when the master is not one of its nodes. Rows that another operand of `+` or `*` holds do not count. It confirms, against the rows inside the transaction, the decision made when the cascade was built; a part row inserted since can make it fail. If it fails, roll back and raise before any DELETE. It runs only on diagrams that are closed downward and never makes another diagram deletable.
 4. **Delete.** Delete table by table in reverse topological order: leaves first, the seed's table and other ancestors last.
 5. **Commit**, or roll back on any error.
 
@@ -85,9 +85,9 @@ flowchart TB
     A[seed] --> B[plan: D or D1, symbolic]
     B --> K{closed downward?}
     K -- no --> E[raise, nothing deleted]
-    K -- yes --> F[materialize lifted masters, seeds that read tables, and the masters of enforce parts reached without a lift]
-    F --> C{holds rows of an enforce cascade?}
-    C -- yes --> D{every such part row's master still held?}
+    K -- yes --> F[materialize lifted masters, seeds that read tables, and the masters each enforce cascade compares]
+    F --> C{holds an enforce cascade?}
+    C -- yes --> D{each enforce cascade: every compared part row's master still held by it?}
     D -- no --> R[roll back and raise, nothing deleted]
     D -- yes --> G
     C -- no --> G[DELETE in reverse topological order]
@@ -102,7 +102,7 @@ A delete has a constraint that the preview does not: a table's restriction must 
 
 `Table.delete()` deletes in reverse topological order, so every downstream table is emptied before the tables it depends on. A restriction that still read a downstream table when its own DELETE ran would match nothing, and the rows it should delete would stay. This happens when the seed is restricted by one of its descendants ([K1](traversal-shapes.md#k1-seed-restricted-by-a-descendant)) or by its own table ([K2](traversal-shapes.md#k2-self-referencing-seed)), and for every part-to-master lift, since a part is deleted before its master.
 
-Before the first DELETE, the engine therefore materializes each node whose own terms read a table deleted no later than the node: every lifted master, and every seed whose restriction reads a table through a subquery or a query expression. For rows of an `"enforce"` cascade, it also materializes every master whose parts the verification compares, so that the verification and the part DELETEs use the same master keys ([Concurrency](#concurrency)). Terms inherited from a parent are safe, because the parent is deleted after its children. Materialized keys are held on the database server where it allows, and otherwise applied in chunks. The full rule is in [Materialization at delete time](diagram.md#materialization-at-delete-time).
+Before the first DELETE, the engine therefore materializes each node whose own terms read a table deleted no later than the node: every lifted master, and every seed whose restriction reads a table through a subquery or a query expression. For each `"enforce"` cascade, it also materializes the master rows that cascade holds of every master whose parts the verification compares, so that the verification and the part DELETEs use the same master keys ([Concurrency](#concurrency)). Terms inherited from a parent are safe, because the parent is deleted after its children. Materialized keys are held on the database server where it allows, and otherwise applied in chunks. The full rule is in [Materialization at delete time](diagram.md#materialization-at-delete-time).
 
 The rule follows from the delete order and applies on every backend. MySQL also rejects a DELETE whose subquery reads the table being deleted (error 1093), and PostgreSQL permits it; materializing first avoids both the stranded rows and the error.
 
@@ -126,9 +126,9 @@ The [Traversal Shape Catalog](traversal-shapes.md) gives the rows for the other 
 
 ## Limitations
 
-- **Materialization cost.** A delete holds the keys of every lifted master, of every seed that reads a table, and, with `"enforce"`, of every master whose parts the verification compares: one key per selected row. A preview holds none.
+- **Materialization cost.** A delete holds the keys of every lifted master, of every seed that reads a table, and, with `"enforce"`, of the master rows held for every master whose parts the verification compares: one key per selected row. A preview holds none.
 - **Iterating groups.** The master keys of an iterating group are read while the diagram is built, once per round of the local fixpoint.
-- **Enforce cost.** With `part_integrity="enforce"`, building the cascade runs one query for each owned Part table it reaches, comparing the reached part rows with the reached master rows, to decide whether it excluded anything. A Part table reached only through its owning chain from its master, and not seeded, is skipped, because its reached rows all belong to reached master rows. Every other owned Part table it reaches is compared, and, for a delete, its master's keys are materialized and compared again inside the transaction. Cascade **preview** pays the cost of the first comparison.
+- **Enforce cost.** With `part_integrity="enforce"`, building the cascade runs one query for each owned Part table it reaches, comparing the reached part rows with the reached master rows, to decide whether it excluded anything. A Part table reached only through its owning chain from its master, and not seeded, is skipped, because its reached rows all belong to reached master rows. Every other owned Part table it reaches is compared, and, for a delete, its master's keys are materialized and compared again inside the transaction. Cascade **preview** pays the cost of the first comparison. With `"ignore"`, which holds the same rows, building the cascade reads nothing.
 - **Zero-row nodes.** A table the cascade can reach but whose restriction selects nothing appears with a count of 0 in `counts()` and in iteration. This is by design.
 
 ## What is not part of this specification

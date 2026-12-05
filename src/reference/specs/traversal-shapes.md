@@ -486,6 +486,8 @@ A `Carry` row of one run references a `Step` row of an earlier run. Declaring `R
 
 **Why.** Deleting run 1 deletes step (1, 1), so carry (2, 1), which references it, and so the rest of run 2; that reaches carry (3, 1) and run 3. Run 4 is untouched. One pass over the group would stop at run 1. `Carry`'s reference to `Step` maps `prev_run`, not `Carry`'s owning attribute `run_id`, onto `Step`'s owning attribute, so this is an [iterating group](diagram.md#iterating-groups), and the engine repeats the group step until the master keys stop growing. They grow as {1}, {1, 2}, {1, 2, 3}, and a fourth round adds nothing. Upward the chain runs the other way, from run 2 back to run 1.
 
+With `part_integrity="enforce"`, `Diagram.cascade(Run & {"run_id": 1})` holds `Run`: 1, `Run.Step`: (1, 1), and `Run.Carry`: (2, 1), reached from step (1, 1) without lifting it to run 2. It excludes runs 2 and 3, steps (2, 1) and (3, 1), and carry (3, 1), so it is not closed downward: its `delete()` raises, naming `Run.Carry` and `Run`, and so does `(Run & {"run_id": 1}).delete()`, before deleting anything. Building and previewing it do not raise.
+
 ### G5. Merge table
 
 ```python
@@ -637,7 +639,7 @@ class Report(dj.Manual):
 | `Master.PartB & {"part_b_id": 100}` | down | `Master.PartB`: (1, 10, 100), (1, 11, 110)<br>`Master`: 1<br>`Master.PartA`: (1, 10), (1, 11)<br>`Report`: (1, 1) |
 | `Master.PartB & {"part_b_id": 100}` | up | `Master.PartB`: (1, 10, 100), (1, 11, 110)<br>`Master`: 1<br>`Master.PartA`: (1, 10), (1, 11) |
 
-**Why.** The lift renames the owning attribute onto the master's key, `Master & R(PartB).proj(master_id="src_master")`, and selects master 1 in one step. Master 1 brings its whole instance, including part B row (1, 11, 110), which the seed did not name, and, downward, its report. The reference from `PartB` to `PartA` maps `src_master` onto `PartA`'s owning attribute, so the group needs no iteration. With `part_integrity="enforce"`, deleting the seed raises, because part B row (1, 10, 100) would go without master 1.
+**Why.** The lift renames the owning attribute onto the master's key, `Master & R(PartB).proj(master_id="src_master")`, and selects master 1 in one step. Master 1 brings its whole instance, including part B row (1, 11, 110), which the seed did not name, and, downward, its report. The reference from `PartB` to `PartA` maps `src_master` onto `PartA`'s owning attribute, so the group needs no iteration. With `part_integrity="enforce"`, `Diagram.cascade(Master.PartB & {"part_b_id": 100})` holds `Master.PartB`: (1, 10, 100) only. It excludes master 1, part A rows (1, 10) and (1, 11), part B row (1, 11, 110), and report (1, 1), so it is not closed downward, and its `delete()` raises, naming `Master.PartB` and `Master`. `(Master.PartB & {"part_b_id": 100}).delete()` raises "Cannot delete from a Part directly" before any traversal, as in [G1](#g1-part-to-master-lift).
 
 ### G8. Owning chains that disagree
 
@@ -668,7 +670,7 @@ Each comparison relates its session to a reference session. Both foreign keys ar
 | `Session & {"session_id": 3}` | down | `Session`: 1, 2, 3<br>`Session.Comparison`: (1, 2), (2, 3) |
 | `Session.Comparison & {"session_id": 1}` | up | `Session.Comparison`: (1, 2), (2, 3)<br>`Session`: 1, 2, 3 |
 
-**Why.** Comparison (1, 2) lifts to session 1, through its owning attribute, and not to session 2. Downward from session 3, comparison (2, 3) references it, so the delete takes the whole of session 2's instance; comparison (1, 2) references session 2, so the delete takes session 1 as well. Session 4 is untouched. Upward, comparison (1, 2) depends on sessions 1 and 2, and session 2's instance brings comparison (2, 3), which depends on session 3. With `part_integrity="enforce"`, deleting session 3 raises, because comparison (2, 3) would go without session 2.
+**Why.** Comparison (1, 2) lifts to session 1, through its owning attribute, and not to session 2. Downward from session 3, comparison (2, 3) references it, so the delete takes the whole of session 2's instance; comparison (1, 2) references session 2, so the delete takes session 1 as well. Session 4 is untouched. Upward, comparison (1, 2) depends on sessions 1 and 2, and session 2's instance brings comparison (2, 3), which depends on session 3. With `part_integrity="enforce"`, `Diagram.cascade(Session & {"session_id": 3})` holds `Session`: 3 and `Session.Comparison`: (2, 3), reached through `ref_session` without lifting it to session 2. It excludes sessions 1 and 2 and comparison (1, 2), so it is not closed downward: its `delete()` raises, and so does `(Session & {"session_id": 3}).delete()`, before deleting anything, because comparison (2, 3) would go without session 2.
 
 ---
 

@@ -201,9 +201,9 @@ Neither `"enforce"` nor `"ignore"` raises while the diagram is built or previewe
 
 #### `enforce` excludes instead of lifting
 
-Where `"cascade"` reaches a row of an owned part and lifts it to its master, taking the master's whole entity instance, `"enforce"` does not lift. It keeps the part row and **excludes** what the lift would have added: the master row, its other part rows, and the rows that depend on them. The excluded rows are `D(S) \ D1(S)`. They are empty exactly when `D1(S)` holds the master row of each owned part row in it ([T7](#derived-results)), and then the diagram holds the same rows as with `"cascade"`.
+Where `"cascade"` reaches a row of an owned part and lifts it to its master, taking the master's whole entity instance, `"enforce"` does not lift. It keeps the part row and **excludes** what the lift would have added: the master row, its other part rows, and the rows that depend on them. The excluded rows are `D(S) \ D1(S)`. They are empty exactly when `D1(S)` holds the master row of each owned part row in it ([T7](#derived-results)), and then the diagram holds the same rows as with `"cascade"`. Its nodes can still differ: the `D1` node set has no group step, so a master table that `"cascade"` adds as a node only through a lift, and the tables below it that it reaches only that way, are not nodes with `"enforce"`. With nothing excluded they hold no rows under `"cascade"`, so the rows agree, but `d[Master]` raises on the `"enforce"` diagram, and its `counts()` and iteration leave out the zero-row entries that the `"cascade"` diagram shows.
 
-If the expansion excluded anything, the diagram is not closed downward, and its `delete()` raises `DataJointError` before deleting anything. The message names each part table and the master whose instance was excluded, with the number of master rows, and suggests `part_integrity="cascade"` or a delete from the master. Whether anything was excluded depends on the rows, so `expand()` reads, while it builds the diagram, the keys it needs to decide: the reached rows of each owned part table that is the seed or that it reaches through a reference other than its owning chain, and the keys of those parts' masters. `delete()` verifies the decision again inside its transaction ([Deleting a diagram](#deleting-a-diagram)).
+If the expansion excluded anything, the diagram is not closed downward, and its `delete()` raises `DataJointError` before deleting anything. The message names each part table and the master whose instance was excluded, with the number of master rows, and suggests `part_integrity="cascade"` or a delete from the master. Whether anything was excluded depends on the rows, so `expand()` reads, while it builds the diagram, the keys it needs to decide. For each owned part table that is the seed or that it reaches through a reference other than its owning chain, it compares the part rows it holds with the master rows it holds: the master rows of the master's node, or none when the master table is not one of its nodes, as in [G1](traversal-shapes.md#g1-part-to-master-lift) and [G5](traversal-shapes.md#g5-merge-table). Every part row's master exists in the database, by its foreign key; what decides is whether the diagram holds it. A part table it reaches only through its owning chain from its master is not compared, because its rows all belong to master rows it holds. `delete()` verifies the decision again inside its transaction ([Deleting a diagram](#deleting-a-diagram)).
 
 !!! version-changed "Changed in 2.3.7"
     `Diagram.cascade()` checks `part_integrity="enforce"` itself. Through 2.3.6, the preview never raised this error; only `Table.delete()` checked, after deleting.
@@ -448,7 +448,7 @@ Each exists, because an intersection of sets closed downward (or upward) is clos
 
 #### Delete
 
-`Table.delete()` removes `D(S)` in **one transaction**, or, with `part_integrity="ignore"`, `D1(S)`. Its preview, `Diagram.cascade()`, holds the same rows. A diagram that is [closed downward](#closed-downward), such as a cascade with `"cascade"`, a cascade with `"enforce"` that excluded nothing, or a `+` or `*` of such cascades, is deleted by its own [`delete()`](#deleting-a-diagram).
+`Table.delete()` removes `D(S)` in **one transaction**, or, with `part_integrity="ignore"`, `D1(S)`; with `"enforce"`, it removes `D(S)` or, when that would split an entity instance, nothing. Its preview, `Diagram.cascade()` with the same `part_integrity`, holds the rows it removes, except when an `"enforce"` delete refuses: the preview then holds `D1(S)` and is not closed downward, and the delete removes nothing. A diagram that is [closed downward](#closed-downward), such as a cascade with `"cascade"`, a cascade with `"enforce"` that excluded nothing, or a `+` or `*` of such cascades, is deleted by its own [`delete()`](#deleting-a-diagram).
 
 | `part_integrity` | Deletes |
 |---|---|
@@ -458,7 +458,7 @@ Each exists, because an intersection of sets closed downward (or upward) is clos
 
 By T7, `enforce` deletes `D(S)` when the entity-instance step would add nothing to `D1(S)`, and refuses otherwise. `"cascade"` and `"enforce"` therefore never split an entity instance, also when other sessions insert rows during the delete ([Concurrency](#concurrency)); `"ignore"` can, and the caller is responsible for the consequences.
 
-**`"enforce"` and `"ignore"` hold the same rows.** Both expand by `child` steps alone, so both hold `D1(S)` for every seed and every database state; `"enforce"` excludes exactly the rows `D(S) \ D1(S)` that `"ignore"` also leaves out. They differ only in what the diagram carries: a cascade with `"enforce"` is closed downward when `D1(S) = D(S)`, which it decides by reading rows, and a cascade with `"ignore"` is never closed downward. So they differ as deletes, not as previews: `Table.delete(part_integrity="enforce")` refuses when `D1(S) ≠ D(S)`, and `Table.delete(part_integrity="ignore")` deletes `D1(S)` regardless. When `D1(S) = D(S)`, all three modes hold the same rows.
+**`"enforce"` and `"ignore"` hold the same rows.** Both expand by `child` steps alone, so both hold `D1(S)` for every seed and every database state; `"enforce"` excludes exactly the rows `D(S) \ D1(S)` that `"ignore"` also leaves out. They differ in what the diagram carries and in what building it costs: a cascade with `"enforce"` is closed downward when `D1(S) = D(S)`, which it decides by reading rows while it is built ([Limitations](cascade.md#limitations)), and a cascade with `"ignore"` reads nothing and is never closed downward. So they differ as deletes, and as previews only in that cost: `Table.delete(part_integrity="enforce")` refuses when `D1(S) ≠ D(S)`, and `Table.delete(part_integrity="ignore")` deletes `D1(S)` regardless. When `D1(S) = D(S)`, all three modes hold the same rows.
 
 #### Trace
 
@@ -530,7 +530,7 @@ Take a row `x` of `A ∩ B` and a row `y` in `down(x)`. `A` is closed downward, 
 - `cascade(a) * cascade(b)` holds `D(S_a) ∩ D(S_b)`, the rows that depend on both seeds. It is closed downward, so removing it keeps P1 and P2 (T4).
 - A cascade with `"enforce"` is closed downward only when it excluded nothing. It then holds `D1(S) = D(S)` (T7), and combines like a cascade with `"cascade"`.
 
-These results assume that both operands are evaluated against the same database state. For the most part they are: `counts()`, `d[T]`, and `delete()` evaluate the restrictions of both operands together, in one query or one transaction. The exceptions are the keys read while a diagram is built: those of `dj.Top` seeds and the master keys of [iterating groups](#iterating-groups). They reflect the database when each operand was built, so a change in between, such as a row inserted into an iterating group's chain, can leave the combined rows short of closed downward when `delete()` runs, as it can for a single cascade. Such a delete fails on a foreign key, and the transaction rolls back ([Concurrency](#concurrency)). The decision of a cascade with `"enforce"` that it excluded nothing also reflects the database when it was built, so `delete()` verifies it again inside its transaction ([Deleting a diagram](#deleting-a-diagram)).
+These results assume that both operands are evaluated against the same database state. For the most part they are: `counts()`, `d[T]`, and `delete()` evaluate the restrictions of both operands together, in one query or one transaction. The exceptions are the keys read while a diagram is built: those of `dj.Top` seeds and the master keys of [iterating groups](#iterating-groups). They reflect the database when each operand was built, so a change in between, such as a row inserted into an iterating group's chain, can leave the combined rows short of closed downward when `delete()` runs, as it can for a single cascade. Such a delete fails on a foreign key, and the transaction rolls back ([Concurrency](#concurrency)). The decision of a cascade with `"enforce"` that it excluded nothing also reflects the database when it was built, so `delete()` runs the same comparison again inside its transaction, for that cascade on its own ([Deleting a diagram](#deleting-a-diagram)).
 
 `D1(S)`, the rows of a cascade with `"enforce"` or `"ignore"`, is closed under `child` but need not be closed under `inst`: it can hold a part row without its master. It is closed downward exactly when it is lift-closed (T7). With `"enforce"`, the library decides this when it builds the diagram, and the diagram is closed downward when the answer is yes. With `"ignore"`, it does not decide, so a diagram built with `"ignore"` is not [closed downward](#closed-downward) as a diagram, and neither is a combination that includes it.
 
@@ -650,7 +650,7 @@ Before the first DELETE, inside the delete's transaction, the engine therefore *
 
 - every lifted master, because a part is deleted before its master;
 - every seed whose restriction reads another table or its own table, through a subquery or a query expression ([K1](traversal-shapes.md#k1-seed-restricted-by-a-descendant), [K2](traversal-shapes.md#k2-self-referencing-seed));
-- for rows of an expansion with `part_integrity="enforce"`, every master whose parts the [verification](#deleting-a-diagram) compares, that is, owned parts that are the seed or that the expansion reaches through a reference other than their owning chain. The verification then compares the reached part rows with these keys, and those parts are deleted as the re-expansion of these keys ([Concurrency](#concurrency)).
+- for each expansion with `part_integrity="enforce"`, the master rows it holds of every master whose parts the [verification](#deleting-a-diagram) compares, that is, owned parts that are the seed or that the expansion reaches through a reference other than their owning chain. A master that is not one of the expansion's nodes holds no rows and has nothing to materialize. The verification then compares the expansion's part rows with these keys, and those parts are deleted as the re-expansion of their master's restriction, which these keys are part of ([Concurrency](#concurrency)).
 
 The terms a node inherits through R1 from a parent are safe: the parent is deleted after its children, so it still holds its rows. A master reached only through R1 therefore stays symbolic. Materialized keys are held on the database server where it allows, and otherwise applied in chunks. The rows deleted are the rows the preview holds, unless the data change in between.
 
@@ -662,7 +662,7 @@ The terms a node inherits through R1 from a parent are safe: the parent is delet
 
     Either way the transaction rolls back, and no entity instance is split.
 - The foreign-key error message names concurrent inserts and tables the connection cannot see as the likely causes.
-- For rows of an `"enforce"` expansion, `delete()` verifies before any DELETE, against the materialized master keys, that the diagram still holds the master row of each owned part row it holds. A part row inserted since the diagram was built can make it fail; `delete()` then rolls back and raises. When it passes, the rows are closed downward at that moment, by T7; the rule above keeps them so until the commit.
+- For each `"enforce"` expansion it holds, `delete()` verifies before any DELETE, against the materialized master keys, that the expansion still holds the master row of each owned part row it compared ([Deleting a diagram](#deleting-a-diagram)). A part row inserted since the diagram was built can make it fail; `delete()` then rolls back and raises. When it passes, the rows are closed downward at that moment, by T7; the rule above keeps them so until the commit.
 
 ### Expanded diagrams
 
@@ -682,11 +682,11 @@ The rules below hold for every diagram, whether `expand()` returned it, an opera
 
 Two diagrams with the same nodes and the same rows draw, count, and index the same. Besides its nodes and rows, a diagram carries:
 
-- whether it is [closed downward](#closed-downward), which decides whether `delete()` may run;
-- its [plan](#the-plan): the seeds and steps its rows come from. `delete()` uses it to materialize keys and to find the owned part nodes to [verify](#deleting-a-diagram): those holding part rows that an `"enforce"` expansion reached without lifting them, which the plan shows as a part restriction that is not a re-expansion of its master's. `restrict()` uses it to refuse a diagram whose rows come from an expansion;
+- whether it is [closed downward](#closed-downward), which decides whether `delete()` may run, and, when it is not, the reason, for the error message of `delete()`: the construction or operator that lost the property, and, for an `"enforce"` expansion that excluded part of an entity instance, each part table and master and the number of master rows excluded;
+- its [plan](#the-plan): the seeds and steps its rows come from. `delete()` uses it to materialize keys and to find, for each `"enforce"` expansion in it, the owned part tables to [verify](#deleting-a-diagram): those the expansion compared when it was built, which the plan shows as a part restriction that is not a re-expansion of its master's. `restrict()` uses it to refuse a diagram whose rows come from an expansion;
 - the [collapse](#collapsing-schemas) marks, which affect drawing only.
 
-A diagram carries no `part_integrity` mode: `"enforce"` affects only the rows an expansion holds and whether it is closed downward. `+` and `*` combine all three: the result is closed downward by the rules below, its plan holds the plans of both operands, and its collapse marks follow the "expanded wins" rule. So two diagrams with the same nodes and rows can still differ in whether `delete()` runs.
+A diagram carries no `part_integrity` mode: `"enforce"` affects only the rows an expansion holds and whether it is closed downward. `+` and `*` combine all three: the result is closed downward by the rules below, with the reasons of the operands that are not, its plan holds the plans of both operands, each kept as its own term, and its collapse marks follow the "expanded wins" rule. So two diagrams with the same nodes and rows can still differ in whether `delete()` runs.
 
 #### Union and intersection
 
@@ -740,7 +740,7 @@ The property is tracked, not checked. A diagram carries it from its construction
 
 A combination that includes any diagram not closed downward is not closed downward. A diagram built in any other way is not closed downward, and cannot be deleted, even if its rows happen to form a set closed downward. So `cascade(a) + cascade(b, part_integrity="cascade")` cannot be deleted when the cascade from `a` excluded part of an instance, even if the cascade from `b` holds the excluded rows: build the deletable diagram with `"cascade"` for `a` as well.
 
-`+` and `*` combine only this property. Cascades built with different `part_integrity` modes combine like any others: the result is closed downward when both operands are, and its `delete()` runs no check per seed or per mode.
+`+` and `*` carry no `part_integrity` mode: of what decides whether `delete()` runs, they combine only this property. Cascades built with different `part_integrity` modes combine like any others: the result is closed downward when both operands are, and its `delete()` runs no check per seed or per mode.
 
 #### Deleting a diagram
 
@@ -752,7 +752,7 @@ Deletes the rows the diagram holds, in one transaction, by the steps of `Table.d
 
 `delete()` raises `DataJointError`, and deletes nothing, unless the diagram is closed downward. It does not fall back to checking the rows instead.
 
-**Verification.** When a diagram that is closed downward holds rows of an `"enforce"` expansion, it is so because, when that expansion was built, it excluded nothing. Inside the transaction, after materializing, `delete()` verifies this again for each owned part node that holds rows reached without a lift: every part row the node holds must have its master row in the master's node, compared against the materialized master keys. A part row inserted by another session since the diagram was built can make it fail, and then `delete()` rolls back, deletes nothing, and raises `DataJointError` naming the part table and its master. Passing it, the rows are closed under `child` and lift-closed, so closed downward (T7). The verification is not a fallback: it runs only on diagrams that are already closed downward, it can only refuse, and it never makes another diagram deletable.
+**Verification.** When a diagram that is closed downward holds rows of an `"enforce"` expansion, that expansion excluded nothing when it was built. Inside the transaction, after materializing, `delete()` runs the same comparison again for each such expansion on its own, against its own rows: every row of each owned part table it compared must have its master row among the master rows that same expansion holds, read as materialized keys. When the master table is not one of the expansion's nodes, the expansion holds no master rows, so it must hold no rows of that part. Rows that another operand of `+` or `*` holds do not count. So the verification fails exactly when building that expansion again, inside the transaction, would exclude something and make it not closed downward. A part row inserted by another session since the diagram was built can make it fail, and then `delete()` rolls back, deletes nothing, and raises `DataJointError` naming the part table and its master. Passing it, the rows of each `"enforce"` expansion are closed under `child` and lift-closed, so closed downward (T7); the other operands' rows are closed downward by their construction, and so are the union and intersection (T9). The verification is not a fallback: it confirms the flag of each `"enforce"` expansion against the rows inside the transaction, it runs only on diagrams that are already closed downward, it can only refuse, and it never makes another diagram deletable.
 
 The message names the operation that made the diagram not closed downward, when the diagram records one, says how to build a diagram that can be deleted, and points to this section. For example:
 
@@ -760,8 +760,8 @@ The message names the operation that made the diagram not closed downward, when 
 DataJointError: This diagram cannot be deleted: it is not closed downward, because
 it was built by trace(). Deleting it could leave rows that reference deleted rows
 or split a master from its parts. Build a diagram to delete with
-dj.Diagram.cascade(seed) or dj.Diagram.expand(seed, "down"), and combine such
-diagrams only with + and *. To delete with part_integrity="ignore", use
+dj.Diagram.expand(seed, "down") or dj.Diagram.cascade(seed, part_integrity="cascade"),
+and combine such diagrams only with + and *. To delete with part_integrity="ignore", use
 Table.delete(part_integrity="ignore"). See "Deleting a diagram" in the Diagram
 specification.
 ```
@@ -777,7 +777,16 @@ build the diagram with part_integrity="cascade" to delete the masters with their
 parts. See "Deleting a diagram" in the Diagram specification.
 ```
 
-`Table.delete(part_integrity="cascade")` and `Table.delete(part_integrity="enforce")` delete the same rows as `Diagram.cascade(self, part_integrity).delete()`, and raise the same errors: with `"enforce"`, a delete whose cascade excluded part of an entity instance raises before deleting anything, as it did through 2.3.7. The one difference is `Part.delete()` with `"enforce"`, which raises its own error, "Cannot delete from a Part directly", before any traversal ([Master-Part](master-part.md)). With `"ignore"`, `Table.delete()` deletes `D1(S)` itself: a diagram built with `"ignore"` is not closed downward and cannot be deleted.
+For a combination, the message names each operand's reason, in the order of the operands. The wording of these messages is not final.
+
+`Table.delete(part_integrity="cascade")` and `Table.delete(part_integrity="enforce")` delete the same rows as `Diagram.cascade(self, part_integrity).delete()`, and refuse in the same cases: with `"enforce"`, a delete whose cascade excluded part of an entity instance raises before deleting anything, as it did through 2.3.7. `Table.delete()` builds no diagram the user sees, so its message names the delete rather than a diagram:
+
+```
+DataJointError: Cannot delete with part_integrity="enforce": the delete reaches rows
+of the part table `lab`.`session__trial` without their master rows in `lab`.`session`
+(1 master row), and would split those masters from their parts. Delete from the
+master, or pass part_integrity="cascade" to delete the masters with their parts.
+``` The one difference is `Part.delete()` with `"enforce"`, which raises its own error, "Cannot delete from a Part directly", before any traversal ([Master-Part](master-part.md)). With `"ignore"`, `Table.delete()` deletes `D1(S)` itself: a diagram built with `"ignore"` is not closed downward and cannot be deleted.
 
 !!! version-added "New in 2.4"
     `Diagram.delete()`, and the tracking of whether a diagram is closed downward.
