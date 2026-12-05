@@ -116,7 +116,7 @@ Requesting a table that is not a node of the trace raises `DataJointError`. A no
 
 | Method | Behavior |
 |---|---|
-| `trace.counts()` | `dict[str, int]` mapping each node's full table name (e.g. `` `imaging`.`subject` ``) to its row count. Includes the seed. Mirror of `cascade.counts()`. Counts all nodes in one query (from 2.4; through 2.3.7, one query per node). |
+| `trace.counts()` | `dict[str, int]` mapping each node's full table name (e.g. `` `imaging`.`subject` ``) to its row count. Includes the seed. Mirror of `cascade.counts()`. Counts all nodes in one transaction, against one snapshot (from 2.4; through 2.3.7, one query per node, outside any transaction). |
 | `iter(trace)` | Iterate over pre-restricted `FreeTable`s in topological order (parents first). |
 | `trace.prune()` | Remove nodes with zero rows (from 2.4; through 2.3.7 it raised on traces). |
 | `trace1 + trace2` | The union of their rows, table by table: the trace of both seeds ([T2](diagram.md#derived-results)). Any two diagrams combine this way ([Union and intersection](diagram.md#union-and-intersection)). Through 2.3.7, the right operand's rows were dropped. |
@@ -215,7 +215,7 @@ the upward closure of the parents' rows, which by additivity is the table-by-tab
 !!! version-changed "Changed in 2.4"
     In 2.3, `self.upstream` was `Diagram.trace(self & key)`, which returned the parents only because the engine copied the key's condition upward. The 2.4 construction starts from the parent rows directly. It serves the parts of ancestor masters and the tables reached through them ([#1481](https://github.com/datajoint/datajoint-python/issues/1481)).
 
-If a row of `S_k` no longer exists when `make()` runs, because another session deleted it after the key was reserved, the key has left the key source. `populate()` skips it and does not record an error.
+If a row of `S_k` no longer exists when `make()` runs, because another session deleted it after the key was reserved, the key has left the key source. `populate()` skips the job and otherwise ignores it: it records no error job, and does not give the job the `ignore` status. `jobs.refresh()` later removes the reservation as a stale job, since its key is no longer in the key source ([Stale and orphaned jobs](autopopulate.md#124-stale-and-orphaned-jobs)).
 
 Once built, the trace is reused for the remainder of the call. The underlying SQL is not issued until the user indexes into an ancestor: `self.upstream[Session]` builds a `QueryExpression`, and `.fetch1()` on that expression triggers a SELECT. Fetch results are not cached — each `self.upstream[T]` access returns a fresh `QueryExpression`, so reading the same ancestor twice issues two SELECTs.
 

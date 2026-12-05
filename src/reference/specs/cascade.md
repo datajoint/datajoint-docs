@@ -57,7 +57,8 @@ In every mode, the cascade is closed under foreign keys, so the delete never lea
     - `Diagram.cascade()` is an alias of `Diagram.expand(seed, "down", part_integrity=...)`, and `Diagram.delete()` is new: it deletes a diagram that is closed downward, which every cascade is, in every mode, and so is a `+` or `*` of cascades; it raises for any other diagram. Through 2.3.7, only `Table.delete()` deleted rows, and `prune()` raised on a cascade.
     - `Table.delete()` builds the cascade inside its transaction, and runs the `"enforce"` check again there against materialized master keys. Through 2.3.7, it built the cascade, and ran the check, before opening the transaction.
     - With `"ignore"`, building the cascade warns when it splits an entity instance. Through 2.3.7, `"ignore"` never warned.
-    - In normal use, the preview is a separate step and `delete()` computes none; the preview inside the delete's transaction is kept for debug or development mode ([Preview](#preview)). Through 2.3.7, `Table.delete()` did this by default, except that it logged the counts before opening its transaction; the DELETEs and the question whether to commit were inside it.
+    - With `prompt=True`, the delete computes its preview, the per-table counts, inside its transaction ([Preview](#preview)). Through 2.3.7, `Table.delete()` logged the counts before opening its transaction; only the DELETEs and the question whether to commit were inside it. `prompt` still defaults to `dj.config["safemode"]`, which is on by default.
+    - `Table.delete()` and `Diagram.delete()` take `verify`: the delete compares the number of rows it deleted from each table with the expected counts, and rolls back on any difference ([Delete execution](#delete-execution)).
     - `Part.delete(part_integrity=m)` is `Diagram.cascade(self, part_integrity=m).delete()`, like any table's. Through 2.3.7, with `"enforce"` it raised "Cannot delete from a Part directly" before any traversal, also for a seed that selects no rows; from 2.4 the cascade raises, with the message below, whenever the seed selects a part row.
 
     Kept from 2.3.5 and 2.3.7:
@@ -75,15 +76,15 @@ In every mode, the cascade is closed under foreign keys, so the delete never lea
 
 `Diagram.cascade(...)` is symbolic. It holds restrictions, not rows, and reads nothing from the database until `counts()`, iteration, or `d[T]` evaluates them, with two exceptions: the master keys of an [iterating group](diagram.md#iterating-groups) are read while the diagram is built (with `"cascade"`), and so are the keys of a `dj.Top` seed. With `"enforce"` or `"ignore"`, building the preview also runs [their comparison](diagram.md#part_integrity-in-each-direction): it compares the reached rows of each owned part table that is the seed or that the cascade reaches through a reference other than its owning chain with the master rows the cascade holds, none when the master table is not one of its nodes. If a part row's master row is not among them, `"enforce"` raises and `"ignore"` logs its warning.
 
-**The preview is a separate step.** In normal use, a delete is previewed before it runs, not inside it: build the cascade, inspect it with `counts()`, iteration, or `d[T]`, and then delete it, by its own `delete()` or by `Table.delete()` on the same seed with the same `part_integrity`. The delete computes no preview of its own in normal use.
+**The preview as a separate step.** A delete can be previewed before it runs, outside its transaction: build the cascade, inspect it with `counts()`, iteration, or `d[T]`, and then delete it, by its own `delete()` or by `Table.delete()` on the same seed with the same `part_integrity`. This is the recommended dry run for a delete that runs unattended, such as one in a script. Delete with `verify=True`, so that the delete rolls back if it removes a different number of rows from any table than the preview counted, and with `prompt=False`, so that it asks nothing:
 
 ```python
 cascade = dj.Diagram.cascade(Session & {"subject_id": 1}, part_integrity="enforce")
-cascade.counts()   # the preview
-cascade.delete()   # a separate step
+cascade.counts()                            # the preview
+cascade.delete(verify=True, prompt=False)   # a separate step, checked against the preview
 ```
 
-In debug or development mode (see [#1685](https://github.com/datajoint/datajoint-python/issues/1685)), the delete also shows a preview inside its transaction: the per-table counts, then the DELETEs, then a question whether to commit, with the transaction held open until it is answered ([Delete execution](#delete-execution)).
+**The preview inside the delete.** With `prompt=True`, the delete also shows a preview inside its transaction: the per-table counts, then the DELETEs, then a question whether to commit, with the transaction held open until it is answered ([Delete execution](#delete-execution)). `prompt` defaults to `dj.config["safemode"]`, which is on by default, so a delete asks before it commits unless it gets `prompt=False` or safemode is off.
 
 !!! version-changed "Changed in 2.4"
     Through 2.3.7, the preview also read, while it was built, the keys of every lifted master and of every seed restricted by a subquery. From 2.4 only the delete materializes them.
@@ -94,11 +95,12 @@ Its nodes are every table the cascade can reach, including tables with zero matc
 
 `Table.delete()` and `Diagram.delete()` run these steps inside one transaction:
 
-1. **Plan.** `Table.delete()` builds the cascade for the seed, as for the preview, inside the transaction; with `"enforce"`, building it runs the check, and raises before any DELETE if it fails; with `"ignore"`, building it logs the [warning](diagram.md#the-ignore-warning) if it splits an instance, there, before any DELETE. `Diagram.delete()` uses the diagram's own plan, the combined plan for a `+` or `*`, and reads the closed-downward flag the diagram carries; if the diagram is not closed downward, it raises before any DELETE.
+1. **Plan.** `Table.delete()` builds the cascade for the seed, as for the preview, inside the transaction; with `"enforce"`, building it runs the check, and raises before any DELETE if it fails; with `"ignore"`, building it logs the [warning](diagram.md#the-ignore-warning) if it splits an instance, there, before any DELETE. `Diagram.delete()` uses the diagram's own plan, the combined plan for a `+` or `*`, and reads the closed-downward flag the diagram carries; if the diagram is not closed downward, it raises before any DELETE. With `verify=True`, the delete raises before any DELETE when there are no counts to compare with: `Diagram.delete()` when `counts()` was never called on the diagram, and `Table.delete()` always.
 2. **Materialize.** Replace every restriction that uses a table not upstream of its own table by the keys it selects, in a temporary table on the server, and, for each `"enforce"` cascade, the master rows its check compares (next section).
 3. **Check again.** For each `"enforce"` cascade in the plan, on its own, run its check again: each row of an owned part table the check compares must have its master row among the master rows that same cascade holds, the materialized keys, and the cascade must hold no rows of the part when the master is not one of its nodes. Rows that another operand of `+` or `*` holds do not count. A part row inserted since the cascade was built can make it fail; then roll back and raise before any DELETE. Nothing is compared for `"ignore"`: its [warning](diagram.md#the-ignore-warning) came from building the cascade, and the delete does not warn again.
-4. **Delete.** In debug or development mode only, first show the per-table counts. Then delete table by table in reverse topological order: leaves first, the seed's table and other ancestors last. With `"cascade"`, owned parts are deleted as the re-expansion of their master's keys; with `"enforce"`, so is each part table the check compares ([The `"enforce"` plan at delete time](diagram.md#one-pass-over-the-graph-of-groups)).
-5. **Commit**, or roll back on any error. In debug or development mode only, the delete first asks whether to commit, with the transaction open, and rolls back unless the answer is yes.
+4. **Delete.** With `prompt=True`, first show the per-table counts. Then delete table by table in reverse topological order: leaves first, the seed's table and other ancestors last. With `"cascade"`, owned parts are deleted as the re-expansion of their master's keys; with `"enforce"`, so is each part table the check compares ([The `"enforce"` plan at delete time](diagram.md#one-pass-over-the-graph-of-groups)).
+5. **Verify.** With `verify`, compare the number of rows deleted from each table with its expected count: the diagram's last `counts()` for `verify=True`, or the given `dict` of counts. A table missing from either side counts as zero. If any count differs, roll back the whole delete and raise `DataJointError` naming each table whose count differs. Only counts are compared, never keys.
+6. **Commit**, or roll back on any error. With `prompt=True`, the delete first asks whether to commit, with the transaction open, and rolls back unless the answer is yes.
 
 ```mermaid
 flowchart TB
@@ -106,22 +108,28 @@ flowchart TB
     B --> P[preview, a separate step: counts, iteration; reads only]
     P --> K{closed downward?}
     K -- no --> E[raise, nothing deleted]
-    K -- yes --> F[materialize restrictions that use tables not upstream]
+    K -- yes --> VT{verify=True without counts?}
+    VT -- yes --> E
+    VT -- no --> F[materialize restrictions that use tables not upstream]
     F --> C{holds an enforce cascade?}
     C -- yes --> D{each enforce cascade: every compared part row's master still held by it?}
     D -- no --> R[roll back and raise, nothing deleted]
     D -- yes --> S
-    C -- no --> S{debug or development mode?}
+    C -- no --> S{prompt?}
     S -- yes --> SC[show per-table counts] --> G
     S -- no --> G[DELETE in reverse topological order]
-    G --> M{debug or development mode?}
+    G --> V{verify?}
+    V -- yes --> VC{rows deleted per table equal the expected counts?}
+    VC -- no --> R
+    V -- no --> M{prompt?}
+    VC -- yes --> M
     M -- no --> H[commit]
     M -- yes --> Q{commit?}
     Q -- yes --> H
     Q -- no --> N[roll back]
 ```
 
-In normal use, the preview comes before the delete, as its own step, and the delete computes none. Only in debug or development mode does the delete show the per-table counts inside its transaction and ask before committing; the transaction, and the locks it holds, stay open until the question is answered.
+With `prompt=False`, the delete computes no preview of its own and asks nothing: it commits as soon as the DELETEs, and the comparison of `verify`, finish. With `prompt=True`, it shows the per-table counts inside its transaction and asks before committing; the transaction, and the locks it holds, stay open until the question is answered. `verify` and `prompt` combine: the counts are compared before the question is asked, so a delete whose counts differ rolls back without asking.
 
 ## Delete-time materialization
 
@@ -143,7 +151,7 @@ On MySQL, materializing a self-referencing restriction also avoids error 1093, t
 
 ## Concurrency
 
-With `"cascade"` and `"enforce"`, each owned part is deleted as the re-expansion of its master's restriction, not by the terms it reached on its own; with `"enforce"`, the delete rewrites the plan this way after the check passes. That restriction is materialized when it holds a lift, or when the check of an `"enforce"` cascade compares the master's parts; a master reached only from its parents stays symbolic, and its parents still hold their rows. A part row that another session inserts during the delete is therefore deleted only together with its master. If its master is not being deleted, the row stays; if it references a row that is being deleted, that row's DELETE fails on its foreign key (`ON DELETE RESTRICT`). If its master is being deleted and the part DELETE has already run, the master's DELETE fails on the part's foreign key. Either way the transaction rolls back, and no entity instance is split ([Concurrency](diagram.md#concurrency)). With `"enforce"`, the check run again inside the transaction also catches a part row committed since the cascade was built, and rolls back with the check's error; a part row committed after the check reads is caught by the foreign keys instead, as above. With `"ignore"`, parts are plain tables, and a part row inserted during the delete can be deleted without its master. The delete does not compare again: the [`"ignore"` warning](diagram.md#the-ignore-warning) was decided when the cascade was built, and `"ignore"` already permits a split, so a part row committed since then is not reported.
+With `"cascade"` and `"enforce"`, each owned part is deleted as the re-expansion of its master's restriction, not by the terms it reached on its own; with `"enforce"`, the delete rewrites the plan this way after the check passes. That restriction is materialized when it holds a lift, or when the check of an `"enforce"` cascade compares the master's parts; a master reached only from its parents stays symbolic, and its parents still hold their rows. A part row that another session inserts during the delete is therefore deleted only together with its master. If its master is not being deleted, the row stays; if it references a row that is being deleted, that row's DELETE fails on its foreign key (`ON DELETE RESTRICT`). If its master is being deleted and the part DELETE has already run, the master's DELETE fails on the part's foreign key. Either way the transaction rolls back, and no entity instance is split ([Concurrency](diagram.md#concurrency)). With `"enforce"`, the check run again inside the transaction also catches a part row committed since the cascade was built, and rolls back with the check's error; a part row committed after the check reads is caught by the foreign keys instead, as above. With `verify`, a row inserted since the counts were taken that the delete's restrictions select changes the number of rows deleted from its table, and the delete rolls back and raises. With `"ignore"`, parts are plain tables, and a part row inserted during the delete can be deleted without its master. The delete does not compare again: the [`"ignore"` warning](diagram.md#the-ignore-warning) was decided when the cascade was built, and `"ignore"` already permits a split, so a part row committed since then is not reported.
 
 A foreign-key error during a cascade reports two likely causes: a row inserted concurrently, or a downstream table the connection cannot see.
 

@@ -305,6 +305,7 @@ def delete(
     transaction: bool = True,
     prompt: bool | None = None,
     part_integrity: str = "enforce",
+    verify: bool | dict = False,
 ) -> int
 ```
 
@@ -315,6 +316,7 @@ def delete(
 | `transaction` | bool | `True` | Wrap in atomic transaction |
 | `prompt` | bool | `None` | Prompt for confirmation (default: config setting) |
 | `part_integrity` | str | `"enforce"` | Master-part integrity policy (see below) |
+| `verify` | bool or dict | `False` | New in 2.4. A `dict` of expected row counts per table; the delete rolls back and raises if it removes a different number of rows from any table (Section 9.5). `True` raises, since `delete()` has no earlier `counts()` of its own |
 
 **`part_integrity` values:**
 
@@ -361,9 +363,9 @@ Subject.delete()
 
 ### 4.4 Safe Mode
 
-Through 2.3.7, `prompt` defaults to `dj.config['safemode']`, which is on by default.
-With `prompt=True`, `delete()` logs the row count of each affected table, runs the
-cascade's DELETEs inside its transaction, and then, if any rows matched, asks:
+`prompt` defaults to `dj.config['safemode']`, which is on by default; this is unchanged
+in 2.4. With `prompt=True`, `delete()` logs the row count of each affected table, runs
+the cascade's DELETEs inside its transaction, and then, if any rows matched, asks:
 
 ```text
 Commit deletes? [yes, No]:
@@ -378,11 +380,12 @@ change. On a shared server, an unanswered prompt can stall other users, so this 
 intended for interactive development. With the default
 `transaction=True`, `prompt=True` inside an ongoing transaction raises `DataJointError`.
 
-From 2.4, this confirmation is kept only for debug or development mode; how that mode is
-selected, and with it the default of `prompt`, is the subject of
-[#1685](https://github.com/datajoint/datajoint-python/issues/1685). In normal use, the
-preview is a separate step before the delete, and `delete()` computes no preview of its
-own and asks nothing (Section 9.5; [Deleting a diagram](diagram.md#deleting-a-diagram)).
+From 2.4, the row counts are computed inside the transaction too; through 2.3.7, they
+were logged before it opened. The confirmation stays available, as before, through
+`prompt=True` or safemode. For unattended or scripted deletes, the recommended dry run is
+a separate preview before the delete, followed by `delete(verify=..., prompt=False)`,
+which asks nothing and rolls back if the counts no longer hold (Section 9.5;
+[Deleting a diagram](diagram.md#deleting-a-diagram)).
 
 ### 4.5 Transaction Control
 
@@ -668,16 +671,23 @@ for row in all_rows:
 
 ### 9.5 Deletion in Production
 
-The confirmation prompt is for debug or development mode (Section 4.4). In normal use,
-the preview is a separate step: build the cascade, inspect it outside any transaction,
-then delete it:
+The confirmation prompt holds the transaction open while it waits (Section 4.4). For a
+delete that runs unattended, preview it as a separate step instead: build the cascade,
+inspect it, then delete it without the prompt, verifying that the delete removes the
+rows per table that the preview counted:
 
 ```python
 restricted = Subject & condition
 cascade = dj.Diagram.cascade(restricted, part_integrity="enforce")
 cascade.counts()  # preview
-cascade.delete()
+cascade.delete(verify=True, prompt=False)
 ```
+
+With `verify=True`, `cascade.delete()` compares the number of rows it deletes from each
+table with the cascade's last `counts()`; if any differ, for example because rows were
+inserted in between, it rolls back the whole delete and raises `DataJointError` naming
+those tables. `restricted.delete(verify=counts, prompt=False)` does the same with the
+`dict` that `cascade.counts()` returned.
 
 `Table.delete()` defaults to `part_integrity="enforce"` and `Diagram.cascade()` to
 `"cascade"`, so pass the mode to the preview explicitly. Deleting with

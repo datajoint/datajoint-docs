@@ -339,7 +339,7 @@ The condition names exactly `T`'s primary key, so the result can be restricted f
 diag.counts()
 ```
 
-Returns the number of rows each node holds, without modifying data, on any diagram. A node with no restriction counts all rows of its table. All nodes are counted in one query.
+Returns the number of rows each node holds, without modifying data, on any diagram. A node with no restriction counts all rows of its table. All nodes are counted in one transaction, which reads one snapshot of the database, so the counts agree with each other. The diagram keeps the result of its last `counts()`, which [`delete(verify=True)`](#deleting-a-diagram) compares with the rows it deletes.
 
 **Returns:** `dict[str, int]` — full table name to row count, with one entry for every node. Nodes with no rows map to 0.
 
@@ -349,7 +349,7 @@ counts = dj.Diagram.cascade(Session & {"subject_id": 1}).counts()
 ```
 
 !!! version-changed "Changed in 2.4"
-    - All nodes are counted in one query. Through 2.3.7, `counts()` ran one query per node.
+    - All nodes are counted in one transaction, against one snapshot. Through 2.3.7, `counts()` ran one query per node, outside any transaction, so each count could see a different state.
     - `counts()` applies to every diagram and counts every node. Through 2.3.7, it raised on a diagram with no restriction, such as `dj.Diagram(schema)`, and left out the nodes that held no restriction, such as those added by `+ n`, `+ Table`, or the right operand of `+`.
 
 ### `prune()`
@@ -513,7 +513,7 @@ By T7, `"enforce"` deletes `D(S)` when the entity-instance step would add nothin
 
 The delete decides nothing about entity integrity that the cascade has not already decided. With `"enforce"`, a split raises while the cascade is built; with `"ignore"`, the cascade [warns](#the-ignore-warning) while it is built, when `D1(S)` differs from `D(S)`, and the delete does not warn again.
 
-**Preview.** In normal use, the preview of a delete is a separate step: build the cascade, inspect it with `counts()`, iteration, or `d[T]`, and then delete it, or delete the same seed with `Table.delete()` and the same `part_integrity`, which builds the cascade again, and with `"ignore"` warns again. The delete itself computes no preview. The preview inside the delete's transaction, described under [Deleting a diagram](#deleting-a-diagram), is kept only for debug or development mode.
+**Preview.** A delete can be previewed as a separate step: build the cascade, inspect it with `counts()`, iteration, or `d[T]`, and then delete it, or delete the same seed with `Table.delete()` and the same `part_integrity`, which builds the cascade again, and with `"ignore"` warns again. For a delete that runs unattended, this separate step, followed by `delete(verify=True, prompt=False)`, is the recommended dry run. With `prompt=True`, whose default comes from `dj.config["safemode"]`, the delete also shows a preview inside its transaction and asks before it commits ([Deleting a diagram](#deleting-a-diagram)).
 
 #### Trace
 
@@ -590,7 +590,7 @@ Take a row `x` of `A ∩ B` and a row `y` in `child(x)`. `A` is closed downward,
 - `cascade(a) * cascade(b)` holds `D(S_a) ∩ D(S_b)`, the rows that depend on both seeds. It is closed downward and entity-closed, so removing it keeps P1 and P2 (T4).
 - An `"enforce"` cascade that did not raise holds `D(S)` (T7), and combines like a `"cascade"` one. An `"ignore"` cascade holds `D1(S)`, which is closed downward but need not be entity-closed: a `+` or `*` that includes it is closed downward, and can be deleted, but can split an instance.
 
-These results assume that both operands are evaluated against the same database state. For the most part they are: `counts()`, `d[T]`, and `delete()` evaluate the restrictions of both operands together, in one query or one transaction. The exceptions are the keys read while a diagram is built: those of `dj.Top` seeds, the master keys of [iterating groups](#iterating-groups), and the keys the check of `"enforce"` compares. They reflect the database when each operand was built. A change in between, such as a row inserted into an iterating group's chain, can leave the rows short of closed downward when `delete()` runs, as it can for a single cascade; such a delete fails on a foreign key, and the transaction rolls back ([Concurrency](#concurrency)). The check of `"enforce"` is run again inside the delete's transaction ([Deleting a diagram](#deleting-a-diagram)).
+These results assume that both operands are evaluated against the same database state. For the most part they are: `counts()`, `d[T]`, and `delete()` evaluate the restrictions of both operands together, in one transaction. The exceptions are the keys read while a diagram is built: those of `dj.Top` seeds, the master keys of [iterating groups](#iterating-groups), and the keys the check of `"enforce"` compares. They reflect the database when each operand was built. A change in between, such as a row inserted into an iterating group's chain, can leave the rows short of closed downward when `delete()` runs, as it can for a single cascade; such a delete fails on a foreign key, and the transaction rolls back ([Concurrency](#concurrency)). The check of `"enforce"` is run again inside the delete's transaction ([Deleting a diagram](#deleting-a-diagram)).
 
 ### Schema rules at declaration
 
@@ -707,7 +707,7 @@ The engine first builds a **plan**: an intermediate form, not SQL. Its nodes are
 
 #### Materialization at delete time
 
-The restrictions an expansion introduces stay symbolic. Each node's restriction is a subquery over the restrictions of other nodes, defined once in the [plan](#the-plan) and compiled as a chain of common table expressions (CTEs), and nothing is read into keys unless a delete needs it. Operations that read a diagram without changing data, such as `counts()`, iteration, `d[T]`, or an export of its rows, materialize nothing, also on a diagram that is closed downward. `counts()` evaluates every restriction in one query, against one state of the database. Iteration, `d[T]`, and an export run a query per node; an operation that must see every node in one state, such as an export, runs its queries inside one transaction that reads one snapshot (`START TRANSACTION WITH CONSISTENT SNAPSHOT` on MySQL, `REPEATABLE READ` on PostgreSQL).
+The restrictions an expansion introduces stay symbolic. Each node's restriction is a subquery over the restrictions of other nodes, defined once in the [plan](#the-plan) and compiled as a chain of common table expressions (CTEs), and nothing is read into keys unless a delete needs it. Operations that read a diagram without changing data, such as `counts()`, iteration, `d[T]`, or an export of its rows, materialize nothing, also on a diagram that is closed downward. Iteration, `d[T]`, `counts()`, and an export run a query per node, or a few; an operation that must see every node in one state, such as `counts()` or an export, runs its queries inside one transaction that reads one snapshot (`START TRANSACTION WITH CONSISTENT SNAPSHOT` on MySQL, `REPEATABLE READ` on PostgreSQL).
 
 **How a DELETE applies a restriction.** Each node's DELETE is `DELETE FROM T WHERE <condition>`, with the node's restriction applied directly as the condition on the rows of `T`, not as `pk IN (SELECT pk FROM T …)`. A condition on the columns of the row being deleted, such as a seed's `quality = 0` or an R1 term's match on the foreign-key columns, reads no other row. The tables a restriction **reads** are those in its subqueries: the tables of the restrictions it refers to, and any table named in a condition, including the node's own table when a subquery names it.
 
@@ -752,6 +752,7 @@ The rows deleted are the rows the preview holds, unless the data change in betwe
 - With `"ignore"`, masters and parts are plain tables, each deleted by the terms that reached it, so a part row inserted during the delete can be deleted without its master, as `"ignore"` allows. The delete runs no comparison for `"ignore"`: the [warning](#the-ignore-warning) was decided when the cascade was built, and a part row inserted since then is not reported. `"ignore"` already permits a split, so the delete does not compare again.
 - The check of `"enforce"` runs when the expansion is built, and again inside the delete's transaction, before any DELETE: each part row the expansion holds, of each part table the check compares, must have its master row among the materialized master keys of the same expansion. A part row committed since the diagram was built can make it fail; `delete()` then rolls back, deletes nothing, and raises the error the expansion would raise. The check reads the rows its transaction sees when it runs. A part row committed after that read is not seen by the check; the first rule catches it instead, and the delete rolls back with a foreign-key error rather than the check's error. Either way, a concurrent insert cannot turn an `"enforce"` delete into a split.
 - The foreign-key error message names concurrent inserts and tables the connection cannot see as the likely causes.
+- With `verify`, a row committed since the counts were taken that the delete's restrictions select changes the number of rows deleted from its table; the delete then rolls back and raises, in every mode ([Deleting a diagram](#deleting-a-diagram)).
 
 ### Expanded diagrams
 
@@ -762,7 +763,7 @@ The direction is an argument of the construction only. The diagram that `expand(
 The rules below hold for every diagram, whether `expand()` returned it, an operator combined it from others, or it was built from a schema or a table:
 
 - **`d[T]`** returns the user's class restricted to `T`'s rows, `T() & condition`, and raises `DataJointError` if `T` is not a node ([Indexing](#indexing-dt)).
-- **`counts()`** counts every node in one query, and **iteration** yields every node once, in topological order.
+- **`counts()`** counts every node in one transaction, against one snapshot, and **iteration** yields every node once, in topological order.
 - **Copying** a diagram, `dj.Diagram(d)`, keeps everything it carries.
 - **Operators** apply as defined under [Operators](#operators); `+` and `*` are defined below.
 - **`prune()`** applies, and its result is not closed downward.
@@ -835,20 +836,35 @@ Each operand raised or warned when it was built. `+` and `*` compare nothing aga
 #### Deleting a diagram
 
 ```python
-d.delete(transaction=True, prompt=None)
+d.delete(transaction=True, prompt=None, verify=False)
 ```
 
-Deletes the rows the diagram holds, in one transaction, by the steps of `Table.delete()`: materialize, check `"enforce"` again, delete table by table with leaves first, and commit ([Delete execution](cascade.md#delete-execution)). `transaction` and `prompt` mean what they mean for `Table.delete()`. Returns the number of rows deleted from each table, as a `dict` like `counts()`.
+Deletes the rows the diagram holds, in one transaction, by the steps of `Table.delete()`: materialize, check `"enforce"` again, delete table by table with leaves first, verify the counts if asked, and commit ([Delete execution](cascade.md#delete-execution)). `transaction` and `prompt` mean what they mean for `Table.delete()`. Returns the number of rows deleted from each table, as a `dict` like `counts()`.
 
-**Preview.** In normal use, the preview is a separate step, before `delete()`: build the diagram, inspect it with `counts()`, iteration, or `d[T]`, and then delete it. Reading the diagram holds no locks and opens no transaction, so the rows can change before the delete runs; the delete removes the rows its restrictions select when it runs, and the check of `"enforce"` runs again then. `delete()` computes no preview of its own in normal use: it deletes and commits as soon as the deletes finish.
+**Preview as a separate step.** The preview can be a separate step, before `delete()`: build the diagram, inspect it with `counts()`, iteration, or `d[T]`, and then delete it. Reading the diagram opens a transaction only while it reads, and holds no locks afterward, so the rows can change before the delete runs; the delete removes the rows its restrictions select when it runs, and the check of `"enforce"` runs again then. With `verify=True`, the delete also compares the number of rows it removes from each table with the preview's counts, and rolls back if any differ. This is the recommended dry run for a delete that runs unattended, such as one in a script:
 
 ```python
 d = dj.Diagram.cascade(Session & {"subject_id": 1}, part_integrity="enforce")
-d.counts()   # the preview: rows per table
-d.delete()   # a separate step
+c = d.counts()                        # the preview: rows per table
+...                                   # inspect c, or d[T]
+d.delete(verify=True, prompt=False)   # rolls back unless the counts still hold
 ```
 
-In debug or development mode (see [#1685](https://github.com/datajoint/datajoint-python/issues/1685)), `delete()` also shows a preview inside its transaction: it shows the number of rows to delete from each table, runs the DELETEs, and then asks whether to commit, and rolls back unless the answer is yes. The transaction stays open while it waits, so other sessions' writes to the affected tables may wait too. Through 2.3.7, `Table.delete()` asked this by default, with one difference: it built the cascade and logged the counts before opening its transaction, and only the DELETEs and the question were inside it.
+**Preview inside the delete.** With `prompt=True`, `delete()` also shows a preview inside its transaction: it shows the number of rows to delete from each table, runs the DELETEs, and then asks whether to commit, and rolls back unless the answer is yes. The transaction stays open while it waits, so other sessions' writes to the affected tables may wait too. `prompt=None`, the default, takes its value from `dj.config["safemode"]`, which is on by default, so a delete asks unless it gets `prompt=False` or safemode is off. With `prompt=False`, `delete()` computes no preview of its own: it deletes and commits as soon as the deletes, and the comparison of `verify`, finish. Through 2.3.7, `Table.delete()` asked the same question, with one difference: it built the cascade and logged the counts before opening its transaction, and only the DELETEs and the question were inside it.
+
+**Verifying the counts.** `verify` checks, inside the delete's transaction, that the delete removes the number of rows from each table that the caller expects:
+
+| `verify` | Expected counts |
+|---|---|
+| `False` (default) | None; nothing is compared. |
+| `True` | The result of the diagram's last `counts()`. If `counts()` was never called on the diagram, `delete()` raises `DataJointError` before deleting anything. |
+| a `dict` of counts | The given counts, keyed by full table name as `counts()` returns them. |
+
+After the DELETEs and before the commit, `delete()` compares, table by table, the number of rows it deleted with the expected count; a table missing from either side counts as zero. If any count differs, `delete()` rolls back the entire delete transaction and raises `DataJointError` naming each table whose count differs, with the expected and the deleted count. Only counts are compared, never keys: a delete that removes other rows than the preview saw, in the same number per table, passes. The counts a diagram keeps are those of its own last `counts()`: a copy, `dj.Diagram(d)`, keeps them, and a `+` or `*` result has none until its own `counts()` is called. With `prompt=True`, the counts are compared before the question is asked. With `transaction=False`, the comparison still runs and raises, but the delete cannot roll back on its own; an enclosing transaction, if any, decides.
+
+`verify` does not replace the check of `"enforce"`, which runs again inside the transaction whatever `verify` is: the check compares keys, and so catches a part row whose master row is not deleted even when the counts match. A row inserted concurrently that the delete's restrictions select is caught by `verify` too, since it changes a count ([Concurrency](#concurrency)).
+
+`Table.delete(verify=...)` takes only a `dict` of counts, such as the `counts()` of a preview built with `dj.Diagram.cascade(seed, part_integrity=m)` and the same `m`. It builds its own cascade inside its transaction and has no earlier `counts()` of its own, so `verify=True` raises `DataJointError` before deleting anything, as `Diagram.cascade(self, part_integrity=m).delete(verify=True)` does.
 
 `delete()` raises `DataJointError`, and deletes nothing, unless the diagram is closed downward. It does not fall back to checking the rows instead.
 
@@ -869,7 +885,7 @@ For a combination, the message names each operand's reason, in the order of the 
 `Table.delete(part_integrity=m)` is exactly `Diagram.cascade(self, part_integrity=m).delete()`, in every mode, with no special case: it deletes the same rows and raises the same errors. With `"enforce"`, a delete whose cascade would split an instance raises while the cascade is built, before anything is deleted, with the message of the expansion, as through 2.3.7. With `"ignore"`, it deletes `D1(S)`; building the cascade logs the [`"ignore"` warning](#the-ignore-warning) if that splits an instance, and the delete does not warn again. `Part.delete()` is the same: with `"enforce"`, the cascade from part rows always holds a part row without its master row, since a master is never downstream of its own parts, so it raises unless the seed selects no rows.
 
 !!! version-added "New in 2.4"
-    `Diagram.delete()`, and the tracking of whether a diagram is closed downward.
+    `Diagram.delete()`, the tracking of whether a diagram is closed downward, and the `verify` argument of `Diagram.delete()` and `Table.delete()`.
 
 !!! version-changed "Changed in 2.4"
     Through 2.3.7:
@@ -882,7 +898,7 @@ For a combination, the message names each operand's reason, in the order of the 
     - `d + Table` kept the restriction of a node `d` already held;
     - a diagram could not be deleted; only `Table.delete()` deleted rows;
     - `Table.delete()` built the cascade, and ran the `"enforce"` check, before opening its transaction, and did not run the check again;
-    - `Table.delete()`, by default, logged the per-table counts before opening its transaction, then ran the DELETEs and asked whether to commit with the transaction open; from 2.4 the counts and the question are only for debug or development mode;
+    - `Table.delete()`, by default (`prompt` from `dj.config["safemode"]`, unchanged in 2.4), logged the per-table counts before opening its transaction, then ran the DELETEs and asked whether to commit with the transaction open; from 2.4 the counts are computed inside the transaction too;
     - `Part.delete()` with `"enforce"` raised "Cannot delete from a Part directly" before any traversal, also for a seed that selects no rows.
 
     Kept from 2.3.7: with `part_integrity="enforce"`, `Diagram.cascade()` raises while it is built when the cascade reaches a part row without its master row, and `Table.delete()` raises the same error before deleting anything.
