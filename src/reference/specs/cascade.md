@@ -33,11 +33,13 @@ Entity integrity is decided while the cascade is built, by `expand()`, as for ev
 
 | `part_integrity` | Building the cascade | `delete()` |
 |---|---|---|
-| `"cascade"` (default of `Diagram.cascade()` and `expand()`) | `D(S)`, silent. Whichever member of a master's group the cascade reaches, the whole entity instance goes: a reached row of an owned part lifts to its master, and the master brings all its owned part rows. | Deletes `D(S)`, silent. |
-| `"enforce"` (default of `Table.delete()`) | `D1(S)`, following foreign keys only, if it contains the master row of every owned part row in it; it then equals `D(S)`. Otherwise building the cascade raises `DataJointError`, naming a part table and its master, so `Diagram.cascade()` raises while it is built, and `Table.delete()` raises **before deleting anything**. | A split cannot reach the delete. The check runs again inside the transaction; on a split made by a concurrent insert, the delete rolls back and raises. |
+| `"cascade"` (default of `Table.delete()`, `Diagram.cascade()`, and `expand()`) | `D(S)`, silent. Whichever member of a master's group the cascade reaches, the whole entity instance goes: a reached row of an owned part lifts to its master, and the master brings all its owned part rows. | Deletes `D(S)`, silent. |
+| `"enforce"` | `D1(S)`, following foreign keys only, if it contains the master row of every owned part row in it; it then equals `D(S)`. Otherwise building the cascade raises `DataJointError`, naming a part table and its master, so `Diagram.cascade()` raises while it is built, and `Table.delete()` raises **before deleting anything**. | A split cannot reach the delete. The check runs again inside the transaction; on a split made by a concurrent insert, the delete rolls back and raises. |
 | `"ignore"` | `D1(S)`, following foreign keys only. Masters and parts are treated as plain tables. Building the cascade logs a [warning](diagram.md#the-ignore-warning) when `D1(S)` holds a part row without its master row, and is silent otherwise. | Deletes `D1(S)`: a part row can be deleted while its master and sibling part rows stay. No further warning. |
 
 By [T7](diagram.md#derived-results), `"enforce"` deletes exactly when `D1(S) = D(S)`, that is, when the entity-instance step would add nothing; in that case `"enforce"` and `"cascade"` delete the same rows. Going down, a master row always brings all its part rows, because they reference it, so the only split a cascade can make is a part row without its master row, and that is what `"enforce"` checks. `"cascade"` and `"enforce"` never split an entity instance.
+
+`"cascade"` is the default of every entry point, and the mode for deletes, impact analysis, and exports: `seed.delete()` deletes exactly the rows that `Diagram.cascade(seed)` previews, whole entity instances included. A delete that reaches part rows deletes their masters, the masters' other part rows, and everything that depends on them. Pass `part_integrity="enforce"` to refuse such a delete instead, as `Table.delete()` did by default through 2.3.7.
 
 In every mode, the cascade is closed under foreign keys, so the delete never leaves a row that references a deleted one, and the diagram can be deleted by its own `delete()`. Entity integrity is the mode's job: `"ignore"` is the only mode that can split an instance.
 
@@ -59,6 +61,7 @@ In every mode, the cascade is closed under foreign keys, so the delete never lea
     - With `"ignore"`, building the cascade warns when it splits an entity instance. Through 2.3.7, `"ignore"` never warned.
     - With `prompt=True`, the delete computes its preview, the per-table counts, inside its transaction ([Preview](#preview)). Through 2.3.7, `Table.delete()` logged the counts before opening its transaction; only the DELETEs and the question whether to commit were inside it. `prompt` still defaults to `dj.config["safemode"]`, which is on by default.
     - `Table.delete()` and `Diagram.delete()` take `verify`: the delete compares the number of rows it deleted from each table with the expected counts, and rolls back on any difference ([Delete execution](#delete-execution)).
+    - `Table.delete()` and `Part.delete()` default to `part_integrity="cascade"`, like `Diagram.cascade()`, so a plain `seed.delete()` deletes exactly what a plain `Diagram.cascade(seed)` previews. Through 2.3.7, both defaulted to `"enforce"`, and a delete that reached part rows without their master rows raised. From 2.4, it deletes the whole entity instances: `(Session.Trial & key).delete()` deletes the selected trials' sessions, all their trials, and what depends on them. Pass `part_integrity="enforce"` to keep the 2.3.7 refusal; preview with `Diagram.cascade(seed).counts()`, and delete with `verify`, to see and check what is deleted.
     - `Part.delete(part_integrity=m)` is `Diagram.cascade(self, part_integrity=m).delete()`, like any table's. Through 2.3.7, with `"enforce"` it raised "Cannot delete from a Part directly" before any traversal, also for a seed that selects no rows; from 2.4 the cascade raises, with the message below, whenever the seed selects a part row.
 
     Kept from 2.3.5 and 2.3.7:
@@ -81,7 +84,7 @@ In every mode, the cascade is closed under foreign keys, so the delete never lea
 **The preview as a separate step.** A delete can be previewed before it runs, outside its transaction: build the cascade, inspect it with `counts()`, iteration, or `d[T]`, and then delete it, by its own `delete()` or by `Table.delete()` on the same seed with the same `part_integrity`. This is the recommended dry run for a delete that runs unattended, such as one in a script. Delete with `verify=True`, so that the delete rolls back if it removes a different number of rows from any table than the preview counted, and with `prompt=False`, so that it asks nothing:
 
 ```python
-cascade = dj.Diagram.cascade(Session & {"subject_id": 1}, part_integrity="enforce")
+cascade = dj.Diagram.cascade(Session & {"subject_id": 1})
 cascade.counts()                            # the preview
 cascade.delete(verify=True, prompt=False)   # a separate step, checked against the preview
 ```

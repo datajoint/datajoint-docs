@@ -71,7 +71,7 @@ def trace(cls, table_expr: QueryExpression, part_integrity: str = "cascade") -> 
 
 | Parameter | Type | Description |
 |---|---|---|
-| `table_expr` | `QueryExpression` | The seed: one table with any restriction (see [Seeds](diagram.md#seeds)). |
+| `table_expr` | Table, restricted table, or `Diagram` | The seed: a table, a restricted table, or a diagram (see [Seeds](diagram.md#seeds)). A projection, join, aggregation, union, or `dj.U` expression raises `DataJointError`. |
 | `part_integrity` | `str` | `"cascade"` (default), `"enforce"`, or `"ignore"`; see [`part_integrity` in each direction](diagram.md#part_integrity-in-each-direction). Any other value raises `ValueError`. |
 
 Returns the `Diagram` that `expand(table_expr, "up", part_integrity=part_integrity)` builds. The rest of this page describes the default, `"cascade"`. Like every diagram, it keeps no direction once built. Its nodes are the seed's table and every table reachable upward from it, across all loaded schemas, including the parts of every master reached. Each node holds that table's rows in `U(S)`, possibly none.

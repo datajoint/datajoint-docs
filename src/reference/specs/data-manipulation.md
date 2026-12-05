@@ -304,7 +304,7 @@ def delete(
     self,
     transaction: bool = True,
     prompt: bool | None = None,
-    part_integrity: str = "enforce",
+    part_integrity: str = "cascade",
     verify: bool | dict = False,
 ) -> int
 ```
@@ -315,16 +315,19 @@ def delete(
 |-----------|------|---------|-------------|
 | `transaction` | bool | `True` | Wrap in atomic transaction |
 | `prompt` | bool | `None` | Prompt for confirmation (default: config setting) |
-| `part_integrity` | str | `"enforce"` | Master-part integrity policy (see below) |
+| `part_integrity` | str | `"cascade"` | Master-part integrity policy (see below). Through 2.3.7, the default was `"enforce"` |
 | `verify` | bool or dict | `False` | New in 2.4. A `dict` of expected row counts per table; the delete rolls back and raises if it removes a different number of rows from any table (Section 9.5). `True` raises before the delete starts, since `delete()` has no earlier `counts()` of its own |
 
 **`part_integrity` values:**
 
 | Value | Behavior |
 |-------|----------|
+| `"cascade"` | (default) Also delete masters when parts are deleted, with all their parts: whole entity instances |
 | `"enforce"` | Error if parts would be deleted without masters |
 | `"ignore"` | Allow deleting parts without masters: breaks entity integrity on purpose; building the cascade logs a warning when it splits an entity instance (foreign keys still hold) |
-| `"cascade"` | Also delete masters when parts are deleted |
+
+!!! version-changed "Changed in 2.4"
+    `delete()` defaults to `part_integrity="cascade"`, the default of `dj.Diagram.cascade()`, so `restricted.delete()` deletes exactly what `dj.Diagram.cascade(restricted)` previews. Through 2.3.7, it defaulted to `"enforce"`, and a delete that reached part rows without their master rows raised; from 2.4, it deletes the whole entity instances. Pass `part_integrity="enforce"` to keep the 2.3.7 refusal.
 
 `"ignore"` breaks entity integrity on purpose. Use it only when you intend to split a master from its parts ([Master-Part](master-part.md#44-breaking-integrity-ignore)). It belongs with the other operations on this page that bypass the pipeline's integrity rules: inserting directly into an auto-populated table with `allow_direct_insert=True` ([2.6](#26-auto-populated-tables)), `update1()` ([3](#3-update-operations)), and `delete_quick()` on a part table ([4.7](#47-delete_quick-method)). Each is a deliberate exception to those rules, for the pipeline's overall QA process to review. When the cascade of a delete with `"ignore"` splits an entity instance, building it logs a warning naming the part tables and their masters, before any row is deleted; the delete does not warn again ([The `"ignore"` warning](diagram.md#the-ignore-warning)).
 
@@ -403,26 +406,26 @@ transaction, if any, decides whether the deletes are committed.
 
 ### 4.6 Part Table Constraints
 
-Cannot delete from part tables without deleting from master (by default):
+A delete from a part table also deletes the parts' masters, with all their parts (by default):
 
 ```python
-# Error: cannot delete part without master
+# Delete parts AND cascade up to delete master (the default, "cascade")
 Session.Recording.delete()
+
+# Error: cannot delete part without master
+Session.Recording.delete(part_integrity="enforce")
 
 # Split master-part integrity on purpose (logs a warning)
 Session.Recording.delete(part_integrity="ignore")
-
-# Delete parts AND cascade up to delete master
-Session.Recording.delete(part_integrity="cascade")
 ```
 
 **`part_integrity` parameter:**
 
 | Value | Behavior |
 |-------|----------|
-| `"enforce"` | (default) Error if parts would be deleted without masters |
+| `"cascade"` | (default) Also delete masters when parts are deleted (maintains integrity) |
+| `"enforce"` | Error if parts would be deleted without masters |
 | `"ignore"` | Allow deleting parts without masters: breaks entity integrity on purpose; building the cascade logs a warning when it splits an entity instance (foreign keys still hold) |
-| `"cascade"` | Also delete masters when parts are deleted (maintains integrity) |
 
 ### 4.7 `delete_quick()` Method
 
@@ -544,17 +547,17 @@ Deleting master cascades to parts:
 (Session & {"session_id": 1}).delete()
 ```
 
-Cannot delete parts independently (by default):
+Deleting parts also deletes their masters, with all their parts (by default):
 
 ```python
-# Error
+# Cascade up to also delete master (the default, "cascade")
 Session.Recording.delete()
+
+# Error: parts without their master
+Session.Recording.delete(part_integrity="enforce")
 
 # Split master-part integrity on purpose (logs a warning)
 Session.Recording.delete(part_integrity="ignore")
-
-# Or cascade up to also delete master
-Session.Recording.delete(part_integrity="cascade")
 ```
 
 ---
@@ -678,7 +681,7 @@ rows per table that the preview counted:
 
 ```python
 restricted = Subject & condition
-cascade = dj.Diagram.cascade(restricted, part_integrity="enforce")
+cascade = dj.Diagram.cascade(restricted)
 counts = cascade.counts()  # preview
 cascade.delete(verify=True, prompt=False)
 ```
@@ -689,10 +692,9 @@ inserted in between, it rolls back the whole delete and raises `DataJointError` 
 those tables. `restricted.delete(verify=counts, prompt=False)` does the same with the
 `dict` that `cascade.counts()` returned.
 
-`Table.delete()` defaults to `part_integrity="enforce"` and `Diagram.cascade()` to
-`"cascade"`, so pass the mode to the preview explicitly. Deleting with
-`restricted.delete()` after the preview deletes the same rows when both get
-the same `part_integrity`, unless the data change in between. With `"ignore"`, building
+`Table.delete()` and `Diagram.cascade()` both default to `part_integrity="cascade"`.
+Deleting with `restricted.delete()` after the preview deletes the same rows when both get
+the same `part_integrity`, as they do by default, unless the data change in between. With `"ignore"`, building
 the cascade logs the warning when it splits an entity instance, so the preview logs it,
 and so does `restricted.delete()`, which builds its own cascade; `cascade.delete()` does
 not log it again. `restricted.delete(part_integrity=m)` is exactly

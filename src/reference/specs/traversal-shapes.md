@@ -35,13 +35,13 @@ Each shape has a tiny schema, a few rows, one or more seeds, and the exact rows 
 | [G8](#g8-owning-chains-that-disagree) | Owning chains that disagree | Allowed; the unrenamed master reference decides the instance |
 | [K1](#k1-seed-restricted-by-a-descendant) | Seed restricted by a descendant | Seeds are materialized before deleting |
 | [K2](#k2-self-referencing-seed) | Self-referencing seed | Same, for a seed that reads its own table |
-| [K3](#k3-seed-kinds-give-the-same-rows) | Seed kinds give the same rows | Dict, list, string, subquery, `AndList`, `Not` |
+| [K3](#k3-seed-kinds-give-the-same-rows) | Seed kinds give the same rows | Dict, list, string, subquery, `AndList`, `Not`; projections and joins are refused |
 | [K4](#k4-djtop-seed) | `dj.Top` seed | `Top` is replaced by its keys |
 | [K5](#k5-empty-seeds) | Empty seeds | Nothing in, nothing out |
 | [K6](#k6-unrestricted-seed) | Unrestricted seed | All rows, and a warning for a dict that names no attribute |
-| [K7](#k7-diagram-seeds) | Diagram seeds | Every node's rows are seeds; a downward expansion closes a diagram again |
-| [B1](#b1-bounded-expansions-on-a-diamond) | Bounded expansions on a diamond | `max_steps` with `"both"` bounds the total path, unlike two expansions in turn |
-| [B2](#b2-a-bounded-expansion-through-a-group) | A bounded expansion through a group | Completing a group costs no step |
+| [K7](#k7-diagram-seeds) | Diagram seeds | Every node's rows are seeds; `dj.Diagram(T & cond)` keeps its rows; a downward expansion closes a diagram again |
+| [B1](#b1-bounded-expansions-on-a-diamond) | Bounded expansions on a diamond | `max_steps` is a distance from the seed; with `"both"`, along each down-then-up path, unlike two expansions in turn |
+| [B2](#b2-a-bounded-expansion-through-a-group) | A bounded expansion through a group | Master-part foreign keys cost no step, in every mode |
 | [X1](#x1-unloaded-downstream-schema) | Unloaded downstream schema | Schemas are discovered through foreign keys |
 | [X2](#x2-group-cycle-refused-at-declaration) | Group cycle refused at declaration | An invalid schema in every version: the graph of groups stays acyclic |
 
@@ -364,7 +364,7 @@ The same seed in each `part_integrity` mode:
 | `"enforce"` | Raises: `D1` is `Session.Trial`: (1, 2), a part row without its master, session 1 | Raises: `U1` holds session 1 without its trial (1, 1) |
 | `"ignore"` | Warns. `Session.Trial`: (1, 2) | Warns. `Session.Trial`: (1, 2)<br>`Session`: 1 |
 
-`(Session.Trial & {"trial_id": 2}).delete()` uses `"enforce"` and raises before deleting anything; with `part_integrity="ignore"` building the cascade warns, and the delete removes trial (1, 2) only, and leaves session 1 with trial (1, 1). With `"ignore"`, the only node downward is `Session.Trial`, because the node set has no group step; upward, the nodes are `Session.Trial` and `Session`.
+`(Session.Trial & {"trial_id": 2}).delete()` uses the default, `"cascade"`, and deletes the *down* rows: session 1, both its trials, and review (1, 1). With `part_integrity="enforce"` it raises before deleting anything, as it did by default through 2.3.7; with `part_integrity="ignore"` building the cascade warns, and the delete removes trial (1, 2) only, and leaves session 1 with trial (1, 1). With `"ignore"`, the only node downward is `Session.Trial`, because the node set has no group step; upward, the nodes are `Session.Trial` and `Session`.
 
 ### G2. Part-of-part with two chains
 
@@ -466,7 +466,7 @@ In each `part_integrity` mode, *down* from `Session & {"session_id": 1}` and *up
 | `"enforce"` | Raises: `D1` holds link (3, 1), reached through `other_session`, without session 3 | `Session.Link`: (1, 1)<br>`Session`: 1, 2. Does not raise: session 1's only link is held, and session 2 has none |
 | `"ignore"` | Warns. `Session`: 1<br>`Session.Link`: (1, 1), (3, 1) | The same rows as `"enforce"`. No warning |
 
-`Diagram.cascade(Session & {"session_id": 1}, part_integrity="enforce")` therefore raises, and so does `(Session & {"session_id": 1}).delete()`, whose default is `"enforce"`, before deleting anything. With `"ignore"`, building the cascade warns, and the delete removes link (3, 1) and leaves session 3 without it. Upward, the check of `"enforce"` passes, the rows equal those of `"cascade"`, and `"ignore"` does not warn. With `"enforce"` and `"ignore"`, nothing iterates.
+`Diagram.cascade(Session & {"session_id": 1}, part_integrity="enforce")` therefore raises, and so does `(Session & {"session_id": 1}).delete(part_integrity="enforce")`, before deleting anything; `(Session & {"session_id": 1}).delete()`, with the default `"cascade"`, deletes sessions 1 and 3 and their links. With `"ignore"`, building the cascade warns, and the delete removes link (3, 1) and leaves session 3 without it. Upward, the check of `"enforce"` passes, the rows equal those of `"cascade"`, and `"ignore"` does not warn. With `"enforce"` and `"ignore"`, nothing iterates.
 
 ### G4. Renamed sibling foreign key, chained across three instances
 
@@ -517,7 +517,7 @@ In each `part_integrity` mode:
 | `"enforce"` | Raises: `D1` holds carry (2, 1), reached from step (1, 1), without run 2 | Raises: `U1` holds run 2 without step (2, 1) and carry (2, 1) |
 | `"ignore"` | Warns. `Run`: 1<br>`Run.Step`: (1, 1)<br>`Run.Carry`: (2, 1) | Warns. `Run`: 2 |
 
-`(Run & {"run_id": 1}).delete()` uses `"enforce"` and raises, naming `Run.Carry` and `Run`, before deleting anything. With `"ignore"`, building the cascade warns, and the delete removes run 1, step (1, 1), and carry (2, 1), and leaves run 2 without its carry. Upward, `Run` has no parents, so `U1` is the seed alone.
+`(Run & {"run_id": 1}).delete()` uses the default, `"cascade"`, and deletes the rows of the `"cascade"` row: runs 1, 2, and 3, with their steps and carries. With `part_integrity="enforce"`, it raises, naming `Run.Carry` and `Run`, before deleting anything. With `"ignore"`, building the cascade warns, and the delete removes run 1, step (1, 1), and carry (2, 1), and leaves run 2 without its carry. Upward, `Run` has no parents, so `U1` is the seed alone.
 
 ### G5. Merge table
 
@@ -596,7 +596,7 @@ In each `part_integrity` mode:
 | `"enforce"` | Raises: `D1` holds `Recording.Ephys`: 2 without recording 2 | Raises: `U1` holds recording 1 without its part row `Recording.Ephys`: 1 |
 | `"ignore"` | Warns. `EphysSource`: 2<br>`Recording.Ephys`: 2 | Warns. `Analysis`: 1<br>`Recording`: 1 |
 
-`(EphysSource & {"ephys_id": 2}).delete()` uses `"enforce"` and raises before deleting anything, because the part row would go without its master. With `"ignore"`, building the cascade warns, and the delete removes the source and the part row, and leaves recording 2 with no source and its analysis in place. Upward, a trace with `"ignore"` stops at `Recording`: `EphysSource` is not a node, so `trace[EphysSource]` raises. This is the shape that makes `"cascade"` the default of `trace()`.
+`(EphysSource & {"ephys_id": 2}).delete()` uses the default, `"cascade"`, and deletes the rows of the `"cascade"` row: the source, the whole of recording 2, and its analysis. With `part_integrity="enforce"`, it raises before deleting anything, because the part row would go without its master. With `"ignore"`, building the cascade warns, and the delete removes the source and the part row, and leaves recording 2 with no source and its analysis in place. Upward, a trace with `"ignore"` stops at `Recording`: `EphysSource` is not a node, so `trace[EphysSource]` raises. This is the shape that makes `"cascade"` the default of `trace()`.
 
 ### G6. A part its master does not own
 
@@ -690,7 +690,7 @@ In each `part_integrity` mode, from the same seed:
 | `"enforce"` | Raises: `D1` is part B row (1, 10, 100), without master 1 | Raises: `U1` holds master 1 without part A row (1, 11) and part B row (1, 11, 110) |
 | `"ignore"` | Warns. `Master.PartB`: (1, 10, 100) | Warns. `Master.PartB`: (1, 10, 100)<br>`Master.PartA`: (1, 10)<br>`Master`: 1 |
 
-`(Master.PartB & {"part_b_id": 100}).delete()` uses `"enforce"` and raises before deleting anything, naming `Master.PartB` and `Master`, as in [G1](#g1-part-to-master-lift). Upward with `"ignore"`, part B row (1, 10, 100) reaches its master through part A row (1, 10), along its owning chain.
+`(Master.PartB & {"part_b_id": 100}).delete()` uses the default, `"cascade"`, and deletes the *down* rows: the whole of master 1's instance and its report. With `part_integrity="enforce"`, it raises before deleting anything, naming `Master.PartB` and `Master`, as in [G1](#g1-part-to-master-lift). Upward with `"ignore"`, part B row (1, 10, 100) reaches its master through part A row (1, 10), along its owning chain.
 
 ### G8. Owning chains that disagree
 
@@ -731,7 +731,7 @@ In each `part_integrity` mode:
 | `"enforce"` | Raises: `D1` holds comparison (2, 3), reached through `ref_session`, without session 2 | Raises: `U1` holds session 2 without its comparison (2, 3) |
 | `"ignore"` | Warns. `Session`: 3<br>`Session.Comparison`: (2, 3) | Warns. `Session.Comparison`: (1, 2)<br>`Session`: 1, 2 |
 
-`(Session & {"session_id": 3}).delete()` uses `"enforce"` and raises before deleting anything, because comparison (2, 3) would go without session 2. With `"ignore"`, building the cascade warns, and the delete removes session 3 and comparison (2, 3), and leaves session 2 without that comparison.
+`(Session & {"session_id": 3}).delete()` uses the default, `"cascade"`, and deletes the rows of the `"cascade"` row: sessions 1, 2, and 3, with their comparisons. With `part_integrity="enforce"`, it raises before deleting anything, because comparison (2, 3) would go without session 2. With `"ignore"`, building the cascade warns, and the delete removes session 3 and comparison (2, 3), and leaves session 2 without that comparison.
 
 ---
 
@@ -828,8 +828,11 @@ Each seed below selects sessions (2, 1) and (2, 2), the sessions of subject 2:
 | any of the above | up | `Session`: (2, 1), (2, 2)<br>`Subject`: 2 |
 | `Session & dj.Not(Flag)` after inserting `Flag` (3; NULL) | down | `Session`: (2, 1), (2, 2)<br>`Trial`: (2, 1, 1), (2, 2, 1) |
 | `Session & dj.Not(Flag)` after inserting `Flag` (3; NULL) | up | `Session`: (2, 1), (2, 2)<br>`Subject`: 2 |
+| `Session.proj() & {"subject_id": 2}`, `Session.proj(sid="subject_id") & {"sid": 2}`, or `(Session * Subject) & {"species": "rat"}` | down, up | Raises `DataJointError`: a seed is a table or a restricted table |
 
 **Why.** Literal keys are copied across `Trial`'s foreign key, which is neither renamed nor nullable, and the other kinds cross by restriction; both give the same rows. Upward, only subject 2 is reached, though subject 4 is also a rat, because no selected session references it. In the last two rows, `Flag` holds a row whose `subject_id` is NULL. The complement `Session & dj.Not(Flag)` compiles to `NOT EXISTS` ([#1663](https://github.com/datajoint/datajoint-python/issues/1663)), under which a NULL matches nothing, so the NULL excludes no session and the seed still selects the sessions of subject 2. `expand` takes the rows the database selects for the seed and does not rewrite its condition.
+
+A projection and a join are refused as seeds, although each selects the same sessions; the message points to restricting the table itself, here `Session & {"subject_id": 2}` and `Session & (Subject & {"species": "rat"})`, which are seeds above. Through 2.3.7, a projection of one table was accepted as a seed.
 
 For a delete, the string with a subquery is [materialized](diagram.md#materialization-at-delete-time), because the engine does not parse the tables raw SQL names, although this one reads only `Subject`, an ancestor. The query expression `Session & (Subject & {"species": "rat"})` reads only `Subject` and stays a subquery. `Session - Flag` reads `Flag`, which is neither an ancestor nor a descendant of `Session`, so it is not upstream, and the condition is materialized. Alone, its cascade does not delete from `Flag`, so the keys select the same sessions a subquery would. In `dj.Diagram.cascade(Session - Flag) + dj.Diagram.cascade(Flag & {"flag_id": 1})`, which holds sessions (2, 1) and (2, 2), their trials, and flag 1, one valid order deletes `Flag` first. Evaluated live after that, `Session - Flag` would also select the sessions of subject 1, and `Trial`, which inherits from it, their trials: all would be deleted, with no foreign-key error to stop it. Materialized to the keys of sessions (2, 1) and (2, 2), the condition keeps the delete to the rows the diagram holds.
 
@@ -870,8 +873,11 @@ For a delete, the string with a subquery is [materialized](diagram.md#materializ
 | `dj.Diagram(Subject)` | down, `max_steps=1` | `Subject`: all four rows<br>`Session`: all five rows<br>`Flag`: 1, 2 |
 | `dj.Diagram(Subject)` after inserting `Flag` (3; NULL) | down, `max_steps=1` | The same rows: flag 3 is not reached |
 | `dj.Diagram.cascade(Session & {"subject_id": 2}) - Trial` | down | `Session`: (2, 1), (2, 2)<br>`Trial`: (2, 1, 1), (2, 2, 1) |
+| `dj.Diagram(Session & {"subject_id": 2})` | — (not expanded) | `Session`: (2, 1), (2, 2) |
+| `dj.Diagram(Session & {"subject_id": 2})` | down | `Session`: (2, 1), (2, 2)<br>`Trial`: (2, 1, 1), (2, 2, 1) |
+| `dj.Diagram(Session & {"subject_id": 2}) + (Session & {"subject_id": 3})` | down | `Session`: (2, 1), (2, 2), (3, 1)<br>`Trial`: (2, 1, 1), (2, 2, 1), (3, 1, 1) |
 
-**Why.** A diagram's nodes are all seeds, and a node of a plain diagram holds all rows of its table. Upward from every flag, only the subjects the flags reference are reached, 1 and 3: through 2.3.7, `dj.Diagram(Flag) - 1` drew `Subject` whole. Downward with one step, `Trial` is not a node, and a flag whose `subject_id` is NULL references no subject, so it is not reached. The last seed is a cascade with `Trial` removed, which is not closed downward; expanding it downward again restores the trials of the sessions it holds, and the result is closed downward and can be deleted.
+**Why.** A diagram's nodes are all seeds, and a node of a plain diagram holds all rows of its table. Upward from every flag, only the subjects the flags reference are reached, 1 and 3: through 2.3.7, `dj.Diagram(Flag) - 1` drew `Subject` whole. Downward with one step, `Trial` is not a node, and a flag whose `subject_id` is NULL references no subject, so it is not reached. The last seed is a cascade with `Trial` removed, which is not closed downward; expanding it downward again restores the trials of the sessions it holds, and the result is closed downward and can be deleted. `dj.Diagram(Session & {"subject_id": 2})` is a diagram of one node holding the two sessions of subject 2, not the whole table; expanded downward, it gives the rows of `dj.Diagram.cascade(Session & {"subject_id": 2})`. Adding `Session & {"subject_id": 3}` with `+` adds session (3, 1) to the same node, by the OR rule, before the expansion. Through 2.3.7, `dj.Diagram(Session & {"subject_id": 2})` held all five sessions.
 
 ---
 
@@ -888,8 +894,9 @@ The schema and rows of [S6](#s6-diamond-with-a-shared-key): `Session` and `Impla
 | `dj.Diagram.expand(seed, "both", max_steps=2)` | `Session`: (1, 1)<br>`Recording`: (1, 1, 1)<br>`Subject`: 1<br>`Implant`: (1, 1) |
 | `dj.Diagram.expand(seed, "down", max_steps=1).expand("up", max_steps=1)` | `Session`: (1, 1)<br>`Recording`: (1, 1, 1)<br>`Subject`: 1<br>`Implant`: (1, 1) |
 | `dj.Diagram.expand(seed, "up", max_steps=1).expand("down", max_steps=1)` | `Session`: (1, 1), (1, 2)<br>`Subject`: 1<br>`Implant`: (1, 1), (1, 2)<br>`Recording`: (1, 1, 1) |
+| `dj.Diagram.expand(Recording & {"subject_id": 1, "session_id": 1, "implant_id": 1}, "up", max_steps=1)` | `Recording`: (1, 1, 1)<br>`Session`: (1, 1)<br>`Implant`: (1, 1) |
 
-**Why.** With `"both"`, `max_steps` bounds the whole path, down and then up. With one step, the seed reaches its recording (one step down) and its subject (one step up), but not implant (1, 1), which is one step down to the recording and one step up from it: two steps. `Implant` is not a node. With two steps, the rows equal those of `expand(seed, "both")`. Two expansions in turn each have their own bound: the up step of the fourth call starts from the recording that the down step reached, and reaches implant (1, 1), the other parent of the seed's child. This is what `d + 1 - 1` computes in 2.4. In the last call, the down step starts from subject 1 as well as from the seed, and reaches the subject's other session and implants, but not recording (1, 2, 2), which is two steps from subject 1.
+**Why.** `max_steps` is the distance from the seed. With `"both"`, it bounds the steps along each path from the seed that goes down and then up. With one step, the seed reaches its recording (one step down) and its subject (one step up), but not implant (1, 1), which is one step down to the recording and one step up from it: two steps. `Implant` is not a node. With two steps, the rows equal those of `expand(seed, "both")`. Two expansions in turn each have their own bound: the up step of the fourth call starts from the recording that the down step reached, and reaches implant (1, 1), the other parent of the seed's child. This is what the deprecated `d + 1 - 1` computes in 2.4, now with whole entity instances. In the last call, the down step starts from subject 1 as well as from the seed, and reaches the subject's other session and implants, but not recording (1, 2, 2), which is two steps from subject 1. The last row seeds a recording, which has two parents: both are one step from it, so `max_steps=1` reaches session (1, 1) and implant (1, 1). The bound is a distance from the seed, not a number of steps shared by all paths. Subject 1 is two steps away, through either parent.
 
 ### B2. A bounded expansion through a group
 
@@ -901,10 +908,12 @@ The schema and rows of [G1](#g1-part-to-master-lift). The seed is `seed = Sessio
 | `dj.Diagram.expand(seed, "down", max_steps=1)` | `Session.Trial`: (1, 1), (1, 2)<br>`Session`: 1<br>`Review`: (1, 1) |
 | `dj.Diagram.expand(seed, "down", max_steps=0, part_integrity="ignore")` | Warns. `Session.Trial`: (1, 2) |
 | `dj.Diagram.expand(seed, "down", max_steps=1, part_integrity="ignore")` | Warns. `Session.Trial`: (1, 2) |
-| `dj.Diagram.expand(Session & {"session_id": 1}, "down", max_steps=0, part_integrity="enforce")` | Raises: session 1 without its trials |
+| `dj.Diagram.expand(Session & {"session_id": 1}, "down", max_steps=0, part_integrity="enforce")` | `Session`: 1<br>`Session.Trial`: (1, 1), (1, 2) |
 | `dj.Diagram.expand(Session & {"session_id": 1}, "down", max_steps=1, part_integrity="enforce")` | `Session`: 1<br>`Session.Trial`: (1, 1), (1, 2)<br>`Review`: (1, 1) |
+| `dj.Diagram.expand(seed, "up", max_steps=0, part_integrity="enforce")` | Raises: session 1 without its trial (1, 1) |
+| `dj.Diagram.expand(seed, "up", max_steps=0, part_integrity="ignore")` | Warns. `Session.Trial`: (1, 2)<br>`Session`: 1 |
 
-**Why.** With `"cascade"`, completing the seed's entity instance costs no step, so `max_steps=0` already holds session 1 and its trials, and one step reaches review (1, 1). With `"ignore"`, only foreign keys are followed: no foreign key leads from a trial to its session downward, so no number of steps reaches session 1, and the comparison on the bounded rows finds a part row without its master row. With `"enforce"`, the same comparison raises. The bounded comparison also tests the other kind of split, which a downward closure never makes: from session 1 with `max_steps=0`, the seed holds the master row without its trials, which lie one step further, so `"enforce"` raises (and `"ignore"` would warn). With `max_steps=1`, the step reaches the trials and the review, and the rows are whole.
+**Why.** The foreign key from `Session.Trial` to its master costs no step, in every mode. With `"cascade"`, completing the seed's entity instance belongs to step 0, so `max_steps=0` already holds session 1 and its trials, and one step reaches review (1, 1). With `"ignore"` going down, the free key is followed only in the direction of travel, from a master to its parts: no foreign key leads from a trial down to its session, so no number of steps reaches session 1, and the comparison on the bounded rows finds a part row without its master row. With `"enforce"`, the same comparison would raise. From session 1 going down, the free key brings its trials within step 0, so `"enforce"` holds the whole instance with `max_steps=0` and does not raise, and one step adds the review. Going up, the free key leads from trial (1, 2) to session 1 within step 0, but not to trial (1, 1), which references session 1 and is not reached by going up: the bounded rows hold session 1 without all its trials, so `"enforce"` raises and `"ignore"` warns, as the closure upward would.
 
 ---
 

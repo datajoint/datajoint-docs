@@ -278,21 +278,24 @@ Deleting from master cascades to parts:
 `part_integrity` decides how a delete treats master-part groups. It applies to the delete of every table, not only of Part tables, since a cascade from any table can reach part rows:
 
 ```python
-def delete(self, part_integrity: str = "enforce", ...) -> int
+def delete(self, part_integrity: str = "cascade", ...) -> int
 ```
 
 | Value | Behavior |
 |-------|----------|
-| `"enforce"` | (default) Error if parts deleted without masters |
+| `"cascade"` | (default) Also delete masters when parts are deleted, with all their parts: whole entity instances |
+| `"enforce"` | Error if parts would be deleted without masters |
 | `"ignore"` | Follow foreign keys only, and allow deleting parts without their masters. Breaks entity integrity on purpose: can split entity instances, and building the cascade logs a warning when it does; never leaves a row that references a deleted one |
-| `"cascade"` | Also delete masters when parts are deleted |
 
-### 4.3 Default Behavior (enforce)
+!!! version-changed "Changed in 2.4"
+    `delete()` defaults to `part_integrity="cascade"`, for every table, Part tables included. Through 2.3.7, it defaulted to `"enforce"`, and a delete that reached part rows without their master rows raised. From 2.4, such a delete removes the whole entity instances ([§4.5](#45-cascade-to-master-cascade)). Pass `part_integrity="enforce"` to keep the 2.3.7 refusal ([§4.3](#43-refusing-a-split-enforce)). `seed.delete()` deletes exactly what `dj.Diagram.cascade(seed)` previews.
 
-`Part.delete()` is the delete of any table: `(Session.Trial & cond).delete(part_integrity=m)` is `dj.Diagram.cascade(Session.Trial & cond, part_integrity=m).delete()`. With the default `"enforce"`, the cascade from part rows holds them without their master rows, since a master is never downstream of its own parts, so it raises before anything is deleted, unless the restriction selects no rows:
+### 4.3 Refusing a Split (enforce)
+
+`Part.delete()` is the delete of any table: `(Session.Trial & cond).delete(part_integrity=m)` is `dj.Diagram.cascade(Session.Trial & cond, part_integrity=m).delete()`. With `"enforce"`, the cascade from part rows holds them without their master rows, since a master is never downstream of its own parts, so it raises before anything is deleted, unless the restriction selects no rows:
 
 ```python
-Session.Trial.delete()
+Session.Trial.delete(part_integrity="enforce")
 # DataJointError: Attempt to delete part table `lab`.`session__trial` before its
 # master `lab`.`session`: 3 master row(s) would be kept while losing part rows.
 # Delete from the master first, or use part_integrity='ignore' or 'cascade'.
@@ -303,7 +306,7 @@ A delete that starts at another table can also reach a Part table through the ca
 ```python
 # Suppose Session.Trial also declared `-> Stimulus`.
 # Deleting a stimulus reaches its trials, but not their sessions:
-(Stimulus & {'stimulus_id': 3}).delete()
+(Stimulus & {'stimulus_id': 3}).delete(part_integrity="enforce")
 # DataJointError: Attempt to delete part table `lab`.`session__trial` before its
 # master `lab`.`session`: ...
 ```
@@ -348,9 +351,9 @@ A master is never itself a part ([§7.4](#74-avoiding-deep-nesting)), so the ste
 | Operation | Result |
 |-----------|--------|
 | `Master.delete()` | Deletes master + all parts |
-| `Part.delete()` | Error (default), unless the restriction selects no rows |
+| `Part.delete()` | Deletes parts + masters, with all their parts (default, `"cascade"`) |
+| `Part.delete(part_integrity="enforce")` | Error, unless the restriction selects no rows |
 | `Part.delete(part_integrity="ignore")` | Deletes parts only |
-| `Part.delete(part_integrity="cascade")` | Deletes parts + masters |
 
 ---
 
