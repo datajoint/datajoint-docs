@@ -316,7 +316,7 @@ def delete(
 | `transaction` | bool | `True` | Wrap in atomic transaction |
 | `prompt` | bool | `None` | Prompt for confirmation (default: config setting) |
 | `part_integrity` | str | `"enforce"` | Master-part integrity policy (see below) |
-| `verify` | bool or dict | `False` | New in 2.4. A `dict` of expected row counts per table; the delete rolls back and raises if it removes a different number of rows from any table (Section 9.5). `True` raises, since `delete()` has no earlier `counts()` of its own |
+| `verify` | bool or dict | `False` | New in 2.4. A `dict` of expected row counts per table; the delete rolls back and raises if it removes a different number of rows from any table (Section 9.5). `True` raises before the delete starts, since `delete()` has no earlier `counts()` of its own |
 
 **`part_integrity` values:**
 
@@ -376,8 +376,8 @@ Any other answer repeats the question.
 
 The transaction stays open while the question waits, so other users' writes and schema
 changes on the affected tables may wait too, and reads can queue behind a waiting schema
-change. On a shared server, an unanswered prompt can stall other users, so this mode is
-intended for interactive development. With the default
+change. On a shared server, an unanswered prompt can stall other users, so the prompt suits
+a delete that someone is there to answer. With the default
 `transaction=True`, `prompt=True` inside an ongoing transaction raises `DataJointError`.
 
 From 2.4, the row counts are computed inside the transaction too; through 2.3.7, they
@@ -679,7 +679,7 @@ rows per table that the preview counted:
 ```python
 restricted = Subject & condition
 cascade = dj.Diagram.cascade(restricted, part_integrity="enforce")
-cascade.counts()  # preview
+counts = cascade.counts()  # preview
 cascade.delete(verify=True, prompt=False)
 ```
 

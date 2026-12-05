@@ -116,7 +116,7 @@ Requesting a table that is not a node of the trace raises `DataJointError`. A no
 
 | Method | Behavior |
 |---|---|
-| `trace.counts()` | `dict[str, int]` mapping each node's full table name (e.g. `` `imaging`.`subject` ``) to its row count. Includes the seed. Mirror of `cascade.counts()`. Counts all nodes in one transaction, against one snapshot (from 2.4; through 2.3.7, one query per node, outside any transaction). |
+| `trace.counts()` | `dict[str, int]` mapping each node's full table name (e.g. `` `imaging`.`subject` ``) to its row count. Includes the seed. Mirror of `cascade.counts()`. Counts all nodes in one transaction, against one snapshot; inside a transaction that is already open, such as in `make()`, it reads in that transaction ([`counts()`](diagram.md#counts)). From 2.4; through 2.3.7, one query per node, with no transaction of its own. |
 | `iter(trace)` | Iterate over pre-restricted `FreeTable`s in topological order (parents first). |
 | `trace.prune()` | Remove nodes with zero rows (from 2.4; through 2.3.7 it raised on traces). |
 | `trace1 + trace2` | The union of their rows, table by table: the trace of both seeds ([T2](diagram.md#derived-results)). Any two diagrams combine this way ([Union and intersection](diagram.md#union-and-intersection)). Through 2.3.7, the right operand's rows were dropped. |

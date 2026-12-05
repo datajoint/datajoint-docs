@@ -93,14 +93,14 @@ Its nodes are every table the cascade can reach, including tables with zero matc
 
 ## Delete execution
 
-`Table.delete()` and `Diagram.delete()` run these steps inside one transaction:
+`Table.delete()` and `Diagram.delete()` run these steps inside one transaction. Before the transaction opens, they check `verify`: with `verify=True`, the delete raises when there are no counts to compare with, `Diagram.delete()` when `counts()` was never called on the diagram, and `Table.delete()` always, before it builds its cascade.
 
-1. **Plan.** `Table.delete()` builds the cascade for the seed, as for the preview, inside the transaction; with `"enforce"`, building it runs the check, and raises before any DELETE if it fails; with `"ignore"`, building it logs the [warning](diagram.md#the-ignore-warning) if it splits an instance, there, before any DELETE. `Diagram.delete()` uses the diagram's own plan, the combined plan for a `+` or `*`, and reads the closed-downward flag the diagram carries; if the diagram is not closed downward, it raises before any DELETE. With `verify=True`, the delete raises before any DELETE when there are no counts to compare with: `Diagram.delete()` when `counts()` was never called on the diagram, and `Table.delete()` always.
+1. **Plan.** `Table.delete()` builds the cascade for the seed, as for the preview, inside the transaction; with `"enforce"`, building it runs the check, and raises before any DELETE if it fails; with `"ignore"`, building it logs the [warning](diagram.md#the-ignore-warning) if it splits an instance, there, before any DELETE. `Diagram.delete()` uses the diagram's own plan, the combined plan for a `+` or `*`, and reads the closed-downward flag the diagram carries; if the diagram is not closed downward, it raises before any DELETE.
 2. **Materialize.** Replace every restriction that uses a table not upstream of its own table by the keys it selects, in a temporary table on the server, and, for each `"enforce"` cascade, the master rows its check compares (next section).
 3. **Check again.** For each `"enforce"` cascade in the plan, on its own, run its check again: each row of an owned part table the check compares must have its master row among the master rows that same cascade holds, the materialized keys, and the cascade must hold no rows of the part when the master is not one of its nodes. Rows that another operand of `+` or `*` holds do not count. A part row inserted since the cascade was built can make it fail; then roll back and raise before any DELETE. Nothing is compared for `"ignore"`: its [warning](diagram.md#the-ignore-warning) came from building the cascade, and the delete does not warn again.
 4. **Delete.** With `prompt=True`, first show the per-table counts. Then delete table by table in reverse topological order: leaves first, the seed's table and other ancestors last. With `"cascade"`, owned parts are deleted as the re-expansion of their master's keys; with `"enforce"`, so is each part table the check compares ([The `"enforce"` plan at delete time](diagram.md#one-pass-over-the-graph-of-groups)).
 5. **Verify.** With `verify`, compare the number of rows deleted from each table with its expected count: the diagram's last `counts()` for `verify=True`, or the given `dict` of counts. A table missing from either side counts as zero. If any count differs, roll back the whole delete and raise `DataJointError` naming each table whose count differs. Only counts are compared, never keys.
-6. **Commit**, or roll back on any error. With `prompt=True`, the delete first asks whether to commit, with the transaction open, and rolls back unless the answer is yes.
+6. **Commit**, or roll back on any error. With `prompt=True`, the delete first asks whether to commit, with the transaction open, and rolls back unless the answer is yes. With `transaction=False`, the delete asks nothing, even with `prompt=True`, and neither commits nor rolls back: an enclosing transaction, if any, decides.
 
 ```mermaid
 flowchart TB
@@ -121,9 +121,11 @@ flowchart TB
     G --> V{verify?}
     V -- yes --> VC{rows deleted per table equal the expected counts?}
     VC -- no --> R
-    V -- no --> M{prompt?}
+    V -- no --> M{prompt, and transaction=True?}
     VC -- yes --> M
-    M -- no --> H[commit]
+    M -- no --> T{transaction=False?}
+    T -- no --> H[commit]
+    T -- yes --> TE[leave commit or rollback to the enclosing transaction]
     M -- yes --> Q{commit?}
     Q -- yes --> H
     Q -- no --> N[roll back]
