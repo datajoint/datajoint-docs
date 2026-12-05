@@ -12,7 +12,7 @@ Each shape has a tiny schema, a few rows, one or more seeds, and the exact rows 
 - **Directions.** *down* is `dj.Diagram.expand(seed, "down")`, which equals `Diagram.cascade(seed, part_integrity="cascade")`. *up* is `expand(seed, "up")`, which equals `Diagram.trace(seed)`. *both* is `expand(seed, "both")`.
 - **Schemas.** Each shape is its own schema, declared with `schema = dj.Schema(...)`; table names repeat across shapes. Tables are `dj.Manual` unless the shape says otherwise.
 - **Rows** are written as primary-key tuples, in the order of the primary key. When a column outside the primary key matters, it follows a semicolon: `(1, 2; NULL)` is a row with primary key `(1, 2)` whose foreign-key column is NULL.
-- **Results** list every table in the diagram's node set (the [table-level reach](diagram.md#expanded-diagrams)). *none* means the table is a node with zero rows.
+- **Results** list every table in the diagram's [table-level node set](diagram.md#the-table-level-node-set). *none* means the table is a node with zero rows.
 
 | ID | Shape | What it pins down |
 |---|---|---|
