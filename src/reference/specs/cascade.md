@@ -42,7 +42,7 @@ By [T7](diagram.md#derived-results), `"enforce"` deletes exactly when `D1(S) = D
 In every mode, the cascade is closed under foreign keys, so the delete never leaves a row that references a deleted one, and the diagram can be deleted by its own `delete()`. Entity integrity is the mode's job: `"ignore"` is the only mode that can split an instance.
 
 !!! warning "`part_integrity="ignore"` breaks entity integrity on purpose"
-    A delete with `"ignore"` can remove part rows while their master row and its other part rows stay. Delete with `"ignore"` only when you intend to split a master from its parts, for example to remove a few invalid part rows from an entity you keep. It belongs with the other operations that bypass the pipeline's integrity rules: inserting directly into an auto-populated table with [`allow_direct_insert=True`](data-manipulation.md#26-auto-populated-tables), changing a row in place with [`update1()`](data-manipulation.md#31-update1-method), and [`delete_quick()`](data-manipulation.md#47-delete_quick-method) on a part table. Each is a deliberate exception to those rules, for the pipeline's overall QA process to review. When a cascade with `"ignore"` does split an instance, that is, when `D1(S)` differs from `D(S)`, building it logs a warning, naming each part table it splits and its master ([The `"ignore"` warning](diagram.md#the-ignore-warning)). The warning comes from building the cascade, so the preview shows it, before any row is deleted; reading the cascade and deleting it do not warn again.
+    A delete with `"ignore"` can remove part rows while their master row and its other part rows stay. Delete with `"ignore"` only when you intend to split a master from its parts, for example to remove a few invalid part rows from an entity you keep. It belongs with the other operations that bypass the pipeline's integrity rules: inserting directly into an auto-populated table with [`allow_direct_insert=True`](data-manipulation.md#26-auto-populated-tables), changing a row in place with [`update1()`](data-manipulation.md#31-update1-method), and [`delete_quick()`](data-manipulation.md#47-delete_quick-method) on a part table. Each is a deliberate exception to those rules, for the pipeline's overall QA process to review. When a cascade with `"ignore"` does split an instance, that is, when `D1(S)` differs from `D(S)`, building it logs a warning, naming each part table it splits and its master ([The `"ignore"` warning](diagram.md#the-ignore-warning)). The warning comes from building the cascade, so a preview shows it, before any row is deleted. Reading the cascade, and deleting it by its own `delete()`, do not warn again; `Table.delete()` builds its own cascade, so it warns even after a separate preview of the same seed.
 
 `part_integrity` accepts only `"enforce"`, `"ignore"`, or `"cascade"`; any other value raises `ValueError`.
 
@@ -57,7 +57,7 @@ In every mode, the cascade is closed under foreign keys, so the delete never lea
     - `Diagram.cascade()` is an alias of `Diagram.expand(seed, "down", part_integrity=...)`, and `Diagram.delete()` is new: it deletes a diagram that is closed downward, which every cascade is, in every mode, and so is a `+` or `*` of cascades; it raises for any other diagram. Through 2.3.7, only `Table.delete()` deleted rows, and `prune()` raised on a cascade.
     - `Table.delete()` builds the cascade inside its transaction, and runs the `"enforce"` check again there against materialized master keys. Through 2.3.7, it built the cascade, and ran the check, before opening the transaction.
     - With `"ignore"`, building the cascade warns when it splits an entity instance. Through 2.3.7, `"ignore"` never warned.
-    - In normal use, the preview is a separate step and `delete()` computes none; the preview inside the delete's transaction is kept for debug or development mode ([Preview](#preview)). Through 2.3.7, `Table.delete()` showed it by default.
+    - In normal use, the preview is a separate step and `delete()` computes none; the preview inside the delete's transaction is kept for debug or development mode ([Preview](#preview)). Through 2.3.7, `Table.delete()` did this by default, except that it logged the counts before opening its transaction; the DELETEs and the question whether to commit were inside it.
     - `Part.delete(part_integrity=m)` is `Diagram.cascade(self, part_integrity=m).delete()`, like any table's. Through 2.3.7, with `"enforce"` it raised "Cannot delete from a Part directly" before any traversal, also for a seed that selects no rows; from 2.4 the cascade raises, with the message below, whenever the seed selects a part row.
 
     Kept from 2.3.5 and 2.3.7:
@@ -94,11 +94,11 @@ Its nodes are every table the cascade can reach, including tables with zero matc
 
 `Table.delete()` and `Diagram.delete()` run these steps inside one transaction:
 
-1. **Plan.** `Table.delete()` builds the cascade for the seed, as for the preview, inside the transaction; with `"enforce"`, building it runs the check, and raises before any DELETE if it fails. `Diagram.delete()` uses the diagram's own plan, the combined plan for a `+` or `*`, and reads the closed-downward flag the diagram carries; if the diagram is not closed downward, it raises before any DELETE.
+1. **Plan.** `Table.delete()` builds the cascade for the seed, as for the preview, inside the transaction; with `"enforce"`, building it runs the check, and raises before any DELETE if it fails; with `"ignore"`, building it logs the [warning](diagram.md#the-ignore-warning) if it splits an instance, there, before any DELETE. `Diagram.delete()` uses the diagram's own plan, the combined plan for a `+` or `*`, and reads the closed-downward flag the diagram carries; if the diagram is not closed downward, it raises before any DELETE.
 2. **Materialize.** Replace every restriction that uses a table not upstream of its own table by the keys it selects, in a temporary table on the server, and, for each `"enforce"` cascade, the master rows its check compares (next section).
 3. **Check again.** For each `"enforce"` cascade in the plan, on its own, run its check again: each row of an owned part table the check compares must have its master row among the master rows that same cascade holds, the materialized keys, and the cascade must hold no rows of the part when the master is not one of its nodes. Rows that another operand of `+` or `*` holds do not count. A part row inserted since the cascade was built can make it fail; then roll back and raise before any DELETE. Nothing is compared for `"ignore"`: its [warning](diagram.md#the-ignore-warning) came from building the cascade, and the delete does not warn again.
-4. **Delete.** Delete table by table in reverse topological order: leaves first, the seed's table and other ancestors last. With `"cascade"`, owned parts are deleted as the re-expansion of their master's keys; with `"enforce"`, so is each part table the check compares ([The `"enforce"` plan at delete time](diagram.md#one-pass-over-the-graph-of-groups)).
-5. **Commit**, or roll back on any error. In debug or development mode only, the delete first shows the per-table counts and asks whether to commit, and rolls back unless the answer is yes.
+4. **Delete.** In debug or development mode only, first show the per-table counts. Then delete table by table in reverse topological order: leaves first, the seed's table and other ancestors last. With `"cascade"`, owned parts are deleted as the re-expansion of their master's keys; with `"enforce"`, so is each part table the check compares ([The `"enforce"` plan at delete time](diagram.md#one-pass-over-the-graph-of-groups)).
+5. **Commit**, or roll back on any error. In debug or development mode only, the delete first asks whether to commit, with the transaction open, and rolls back unless the answer is yes.
 
 ```mermaid
 flowchart TB
@@ -110,11 +110,13 @@ flowchart TB
     F --> C{holds an enforce cascade?}
     C -- yes --> D{each enforce cascade: every compared part row's master still held by it?}
     D -- no --> R[roll back and raise, nothing deleted]
-    D -- yes --> G
-    C -- no --> G[DELETE in reverse topological order]
+    D -- yes --> S
+    C -- no --> S{debug or development mode?}
+    S -- yes --> SC[show per-table counts] --> G
+    S -- no --> G[DELETE in reverse topological order]
     G --> M{debug or development mode?}
     M -- no --> H[commit]
-    M -- yes --> Q{show counts; commit?}
+    M -- yes --> Q{commit?}
     Q -- yes --> H
     Q -- no --> N[roll back]
 ```
@@ -163,7 +165,7 @@ The [Traversal Shape Catalog](traversal-shapes.md) gives the rows for the other 
 - **Temporary-table privilege.** A delete that materializes anything creates temporary tables, so the connection needs `CREATE TEMPORARY TABLES` on MySQL, or `TEMP` on PostgreSQL, which `PUBLIC` has by default. Through 2.3.7, a delete needed only `SELECT` and `DELETE` ([Materialization at delete time](diagram.md#materialization-at-delete-time)).
 - **Iterating groups.** With `"cascade"`, the master keys of an iterating group are read while the diagram is built, once per round of the local fixpoint.
 - **Enforce cost.** With `part_integrity="enforce"`, building the cascade runs one query for each owned Part table it reaches, comparing the reached part rows with the reached master rows. A Part table reached only through its owning chain from its master, and not seeded, is skipped, because its reached rows all belong to reached master rows. Every other owned Part table it reaches is compared, and, for a delete, its master's keys are materialized and compared again inside the transaction. Cascade **preview** pays the cost of the first comparison.
-- **Ignore warning cost.** Building a cascade with `"ignore"` runs the first comparison of `"enforce"`, to decide whether to warn: one query per owned Part table it reaches that `"enforce"` would compare, and none in the common case, a seed at a master or at a table whose parts are reached only through their owning chain. It materializes nothing, and the delete runs no comparison for `"ignore"`.
+- **Ignore warning cost.** Building a cascade with `"ignore"` runs the first comparison of `"enforce"`, to decide whether to warn (upward and `"both"` costs are in [The `"ignore"` warning](diagram.md#the-ignore-warning)): one query per owned Part table it reaches that `"enforce"` would compare, and none in the common case, a seed at a master or at a table whose parts are reached only through their owning chain. It materializes nothing, and the delete runs no comparison for `"ignore"`.
 - **Zero-row nodes.** A table the cascade can reach but whose restriction selects nothing appears with a count of 0 in `counts()` and in iteration. This is by design.
 
 ## What is not part of this specification

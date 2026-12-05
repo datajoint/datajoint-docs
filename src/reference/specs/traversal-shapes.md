@@ -10,7 +10,7 @@ Worked examples of `Diagram.expand`, one per schema shape that the [Traversal sp
 Each shape has a tiny schema, a few rows, one or more seeds, and the exact rows `expand` returns. The rows follow from the definitions of `D` and `U` in [Operations](diagram.md#operations); a sentence after each shape says why. The test suite mirrors these shapes one to one, under the same IDs.
 
 - **Directions.** *down* is `dj.Diagram.expand(seed, "down")`, which equals `Diagram.cascade(seed, part_integrity="cascade")`. *up* is `expand(seed, "up")`, which equals `Diagram.trace(seed)`. *both* is `expand(seed, "both")`. All three use `part_integrity="cascade"`, the default of `expand()` and `trace()`.
-- **Modes.** The group shapes also give the rows with `part_integrity="enforce"` and `"ignore"`, which follow foreign keys only (`D1` and `U1`), in both directions. With `"enforce"`, the expansion raises when those rows split an entity instance: downward, when they hold a part row without its master row; upward, when they hold a master row without all of its part rows ([`part_integrity` in each direction](diagram.md#part_integrity-in-each-direction)). Every downward result, in every mode, can be deleted. `"ignore"` breaks entity integrity on purpose: the shapes show where it splits an instance, and an expansion that does so logs a warning while it is built ([The `"ignore"` warning](diagram.md#the-ignore-warning)); use it only when you intend to split a master from its parts.
+- **Modes.** The group shapes also give the rows with `part_integrity="enforce"` and `"ignore"`, which follow foreign keys only (`D1` and `U1`), in both directions. With `"enforce"`, the expansion raises when those rows split an entity instance: downward, when they hold a part row without its master row; upward, when they hold a master row without all of its part rows ([`part_integrity` in each direction](diagram.md#part_integrity-in-each-direction)). Every downward result, in every mode, can be deleted. `"ignore"` breaks entity integrity on purpose: the shapes show where it splits an instance, marked *Warns*, which is exactly where `"enforce"` raises in *down* and *up*; an expansion that splits an instance logs a warning while it is built ([The `"ignore"` warning](diagram.md#the-ignore-warning)); use it only when you intend to split a master from its parts.
 - **Schemas.** Each shape is its own schema, declared with `schema = dj.Schema(...)`; table names repeat across shapes. Tables are `dj.Manual` unless the shape says otherwise.
 - **Rows** are written as primary-key tuples, in the order of the primary key. When a column outside the primary key matters, it follows a semicolon: `(1, 2; NULL)` is a row with primary key `(1, 2)` whose foreign-key column is NULL.
 - **Results** list every table in the diagram's [table-level node set](diagram.md#the-table-level-node-set). *none* means the table is a node with zero rows.
@@ -358,9 +358,9 @@ The same seed in each `part_integrity` mode:
 |---|---|---|
 | `"cascade"` | The *down* rows above | The *up* rows above |
 | `"enforce"` | Raises: `D1` is `Session.Trial`: (1, 2), a part row without its master, session 1 | Raises: `U1` holds session 1 without its trial (1, 1) |
-| `"ignore"` | `Session.Trial`: (1, 2) | `Session.Trial`: (1, 2)<br>`Session`: 1 |
+| `"ignore"` | Warns. `Session.Trial`: (1, 2) | Warns. `Session.Trial`: (1, 2)<br>`Session`: 1 |
 
-`(Session.Trial & {"trial_id": 2}).delete()` uses `"enforce"` and raises before deleting anything; with `part_integrity="ignore"` it deletes trial (1, 2) only, and leaves session 1 with trial (1, 1). With `"ignore"`, the only node downward is `Session.Trial`, because the node set has no group step; upward, the nodes are `Session.Trial` and `Session`.
+`(Session.Trial & {"trial_id": 2}).delete()` uses `"enforce"` and raises before deleting anything; with `part_integrity="ignore"` building the cascade warns, and the delete removes trial (1, 2) only, and leaves session 1 with trial (1, 1). With `"ignore"`, the only node downward is `Session.Trial`, because the node set has no group step; upward, the nodes are `Session.Trial` and `Session`.
 
 ### G2. Part-of-part with two chains
 
@@ -418,7 +418,7 @@ The same seeds in each `part_integrity` mode:
 |---|---|---|
 | `"cascade"` | The *down* rows above | The *up* rows above |
 | `"enforce"` | Raises: `D1` holds Q (1, 10), reached through `ext_id`, without master 1, which is not a node | The *up* rows above. Does not raise: P (1, 100) reaches Q (1, 10) and master 1 by foreign keys, and they are all of master 1's part rows |
-| `"ignore"` | `Ext`: 1<br>`Master.Q`: (1, 10)<br>`Master.P`: (1, 100), (2, 200) | The *up* rows above |
+| `"ignore"` | Warns. `Ext`: 1<br>`Master.Q`: (1, 10)<br>`Master.P`: (1, 100), (2, 200) | The *up* rows above. No warning |
 
 Downward with `"ignore"`, `Ext` 1 reaches Q (1, 10) and P (2, 200), and Q (1, 10) reaches P (1, 100); `Master` is not a node, since it is not a descendant of `Ext`.
 
@@ -460,9 +460,9 @@ In each `part_integrity` mode, *down* from `Session & {"session_id": 1}` and *up
 |---|---|---|
 | `"cascade"` | `Session`: 1, 3<br>`Session.Link`: (1, 1), (3, 1) | The *up* rows above |
 | `"enforce"` | Raises: `D1` holds link (3, 1), reached through `other_session`, without session 3 | `Session.Link`: (1, 1)<br>`Session`: 1, 2. Does not raise: session 1's only link is held, and session 2 has none |
-| `"ignore"` | `Session`: 1<br>`Session.Link`: (1, 1), (3, 1) | The same rows as `"enforce"` |
+| `"ignore"` | Warns. `Session`: 1<br>`Session.Link`: (1, 1), (3, 1) | The same rows as `"enforce"`. No warning |
 
-`Diagram.cascade(Session & {"session_id": 1}, part_integrity="enforce")` therefore raises, and so does `(Session & {"session_id": 1}).delete()`, whose default is `"enforce"`, before deleting anything. With `"ignore"`, the delete removes link (3, 1) and leaves session 3 without it. Upward, the check of `"enforce"` passes, and the rows equal those of `"cascade"`. With `"enforce"` and `"ignore"`, nothing iterates.
+`Diagram.cascade(Session & {"session_id": 1}, part_integrity="enforce")` therefore raises, and so does `(Session & {"session_id": 1}).delete()`, whose default is `"enforce"`, before deleting anything. With `"ignore"`, building the cascade warns, and the delete removes link (3, 1) and leaves session 3 without it. Upward, the check of `"enforce"` passes, the rows equal those of `"cascade"`, and `"ignore"` does not warn. With `"enforce"` and `"ignore"`, nothing iterates.
 
 ### G4. Renamed sibling foreign key, chained across three instances
 
@@ -511,9 +511,9 @@ In each `part_integrity` mode:
 |---|---|---|
 | `"cascade"` | The first row above | The third row above |
 | `"enforce"` | Raises: `D1` holds carry (2, 1), reached from step (1, 1), without run 2 | Raises: `U1` holds run 2 without step (2, 1) and carry (2, 1) |
-| `"ignore"` | `Run`: 1<br>`Run.Step`: (1, 1)<br>`Run.Carry`: (2, 1) | `Run`: 2 |
+| `"ignore"` | Warns. `Run`: 1<br>`Run.Step`: (1, 1)<br>`Run.Carry`: (2, 1) | Warns. `Run`: 2 |
 
-`(Run & {"run_id": 1}).delete()` uses `"enforce"` and raises, naming `Run.Carry` and `Run`, before deleting anything. With `"ignore"`, it deletes run 1, step (1, 1), and carry (2, 1), and leaves run 2 without its carry. Upward, `Run` has no parents, so `U1` is the seed alone.
+`(Run & {"run_id": 1}).delete()` uses `"enforce"` and raises, naming `Run.Carry` and `Run`, before deleting anything. With `"ignore"`, building the cascade warns, and the delete removes run 1, step (1, 1), and carry (2, 1), and leaves run 2 without its carry. Upward, `Run` has no parents, so `U1` is the seed alone.
 
 ### G5. Merge table
 
@@ -590,9 +590,9 @@ In each `part_integrity` mode:
 |---|---|---|
 | `"cascade"` | The second row above | The first row above |
 | `"enforce"` | Raises: `D1` holds `Recording.Ephys`: 2 without recording 2 | Raises: `U1` holds recording 1 without its part row `Recording.Ephys`: 1 |
-| `"ignore"` | `EphysSource`: 2<br>`Recording.Ephys`: 2 | `Analysis`: 1<br>`Recording`: 1 |
+| `"ignore"` | Warns. `EphysSource`: 2<br>`Recording.Ephys`: 2 | Warns. `Analysis`: 1<br>`Recording`: 1 |
 
-`(EphysSource & {"ephys_id": 2}).delete()` uses `"enforce"` and raises before deleting anything, because the part row would go without its master. With `"ignore"`, it deletes the source and the part row, and leaves recording 2 with no source and its analysis in place. Upward, a trace with `"ignore"` stops at `Recording`: `EphysSource` is not a node, so `trace[EphysSource]` raises. This is the shape that makes `"cascade"` the default of `trace()`.
+`(EphysSource & {"ephys_id": 2}).delete()` uses `"enforce"` and raises before deleting anything, because the part row would go without its master. With `"ignore"`, building the cascade warns, and the delete removes the source and the part row, and leaves recording 2 with no source and its analysis in place. Upward, a trace with `"ignore"` stops at `Recording`: `EphysSource` is not a node, so `trace[EphysSource]` raises. This is the shape that makes `"cascade"` the default of `trace()`.
 
 ### G6. A part its master does not own
 
@@ -684,7 +684,7 @@ In each `part_integrity` mode, from the same seed:
 |---|---|---|
 | `"cascade"` | The *down* rows above | The *up* rows above |
 | `"enforce"` | Raises: `D1` is part B row (1, 10, 100), without master 1 | Raises: `U1` holds master 1 without part A row (1, 11) and part B row (1, 11, 110) |
-| `"ignore"` | `Master.PartB`: (1, 10, 100) | `Master.PartB`: (1, 10, 100)<br>`Master.PartA`: (1, 10)<br>`Master`: 1 |
+| `"ignore"` | Warns. `Master.PartB`: (1, 10, 100) | Warns. `Master.PartB`: (1, 10, 100)<br>`Master.PartA`: (1, 10)<br>`Master`: 1 |
 
 `(Master.PartB & {"part_b_id": 100}).delete()` uses `"enforce"` and raises before deleting anything, naming `Master.PartB` and `Master`, as in [G1](#g1-part-to-master-lift). Upward with `"ignore"`, part B row (1, 10, 100) reaches its master through part A row (1, 10), along its owning chain.
 
@@ -725,9 +725,9 @@ In each `part_integrity` mode:
 |---|---|---|
 | `"cascade"` | The second row above | The third row above |
 | `"enforce"` | Raises: `D1` holds comparison (2, 3), reached through `ref_session`, without session 2 | Raises: `U1` holds session 2 without its comparison (2, 3) |
-| `"ignore"` | `Session`: 3<br>`Session.Comparison`: (2, 3) | `Session.Comparison`: (1, 2)<br>`Session`: 1, 2 |
+| `"ignore"` | Warns. `Session`: 3<br>`Session.Comparison`: (2, 3) | Warns. `Session.Comparison`: (1, 2)<br>`Session`: 1, 2 |
 
-`(Session & {"session_id": 3}).delete()` uses `"enforce"` and raises before deleting anything, because comparison (2, 3) would go without session 2. With `"ignore"`, it deletes session 3 and comparison (2, 3), and leaves session 2 without that comparison.
+`(Session & {"session_id": 3}).delete()` uses `"enforce"` and raises before deleting anything, because comparison (2, 3) would go without session 2. With `"ignore"`, building the cascade warns, and the delete removes session 3 and comparison (2, 3), and leaves session 2 without that comparison.
 
 ---
 

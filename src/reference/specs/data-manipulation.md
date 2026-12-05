@@ -361,9 +361,9 @@ Subject.delete()
 
 ### 4.4 Safe Mode
 
-When `prompt=True` (default from config), `delete()` logs the row count of each
-affected table, runs the cascade inside its transaction, and then, if any rows matched,
-asks:
+Through 2.3.7, `prompt` defaults to `dj.config['safemode']`, which is on by default.
+With `prompt=True`, `delete()` logs the row count of each affected table, runs the
+cascade's DELETEs inside its transaction, and then, if any rows matched, asks:
 
 ```text
 Commit deletes? [yes, No]:
@@ -378,16 +378,11 @@ change. On a shared server, an unanswered prompt can stall other users, so this 
 intended for interactive development. With the default
 `transaction=True`, `prompt=True` inside an ongoing transaction raises `DataJointError`.
 
-From 2.4, this preview inside the transaction is kept only for debug or development
-mode (see [#1685](https://github.com/datajoint/datajoint-python/issues/1685)). In normal
-use, the preview is a separate step before the delete, and `delete()` computes none of
-its own (Section 9.5; [Deleting a diagram](diagram.md#deleting-a-diagram)).
-
-Disable for production and automated scripts (Section 9.5):
-
-```python
-Subject.delete(prompt=False)
-```
+From 2.4, this confirmation is kept only for debug or development mode; how that mode is
+selected, and with it the default of `prompt`, is the subject of
+[#1685](https://github.com/datajoint/datajoint-python/issues/1685). In normal use, the
+preview is a separate step before the delete, and `delete()` computes no preview of its
+own and asks nothing (Section 9.5; [Deleting a diagram](diagram.md#deleting-a-diagram)).
 
 ### 4.5 Transaction Control
 
@@ -681,12 +676,12 @@ then delete it:
 restricted = Subject & condition
 cascade = dj.Diagram.cascade(restricted, part_integrity="enforce")
 cascade.counts()  # preview
-cascade.delete(prompt=False)
+cascade.delete()
 ```
 
 `Table.delete()` defaults to `part_integrity="enforce"` and `Diagram.cascade()` to
 `"cascade"`, so pass the mode to the preview explicitly. Deleting with
-`restricted.delete(prompt=False)` after the preview deletes the same rows when both get
+`restricted.delete()` after the preview deletes the same rows when both get
 the same `part_integrity`, unless the data change in between. With `"ignore"`, building
 the cascade logs the warning when it splits an entity instance, so the preview logs it,
 and so does `restricted.delete()`, which builds its own cascade; `cascade.delete()` does

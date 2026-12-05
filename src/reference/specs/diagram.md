@@ -178,13 +178,13 @@ A master row and its part rows are one entity instance ([owned parts](#owned-par
 |---|---|---|---|---|
 | `"cascade"` (default of `expand()`, `cascade()`, and `trace()`) | `D(S)`. Silent | `U(S)`, including the parts of every master reached. Silent | `U(D(S))`. Silent | Deletes `D(S)`. Silent |
 | `"enforce"` (default of `Table.delete()`) | `D1(S)`. Raises on a part row without its master row; otherwise equals `D(S)` | `U1(S)`. Raises on a master row without all its part rows; otherwise equals `U(S)` | Raises if either stage would; otherwise `U(D(S))` | A split cannot reach `delete()`. Checked again inside the transaction; rolls back and raises on a split made by a concurrent insert |
-| `"ignore"` | `D1(S)`. [Warns](#the-ignore-warning) if it holds a part row without its master row | `U1(S)`. Warns if it holds a master row without all its part rows | `U1(D1(S))`. Warns if either stage splits an instance | Deletes `D1(S)`. No further warning |
+| `"ignore"` | `D1(S)`. [Warns](#the-ignore-warning) if it holds a part row without its master row | `U1(S)`. Warns if it holds a master row without all its part rows | `U1(D1(S))`. Warns if the final rows hold a master row without all its part rows; a split in the down stage that the up stage makes whole does not warn | Deletes `D1(S)`. No further warning |
 
 - Only downward expansions can be deleted ([Closed downward](#closed-downward)).
 - Reading a diagram, by `counts()`, iteration, or `d[T]`, never warns about or raises on entity integrity: the expansion has already decided it.
 - `Table.delete(part_integrity=m)` is exactly `Diagram.cascade(self, part_integrity=m).delete()`, so its error or warning comes from building that cascade. The defaults differ: `"enforce"` for `Table.delete()`, `"cascade"` for `cascade()`.
 
-`D1` and `U1` are the closures under foreign keys alone ([Closures](#closures)). `"cascade"` adds whole entity instances, so it never splits one. `"enforce"` and `"ignore"` follow foreign keys only, and make the same comparison at build: `"enforce"` raises when it finds a split, and `"ignore"` warns. The two checks of `"enforce"` are the only ways an instance can be split in each direction:
+`D1` and `U1` are the closures under foreign keys alone ([Closures](#closures)). `"cascade"` adds whole entity instances, so it never splits one. `"enforce"` and `"ignore"` follow foreign keys only, and make the same comparison at build: `"enforce"` raises when it finds a split, and `"ignore"` warns. The one difference is `"both"`: `"enforce"` compares after each stage, and `"ignore"` compares only the final rows. The two checks of `"enforce"` are the only ways an instance can be split in each direction:
 
 - **Down**, a master row always brings all its part rows, because every part row references its master through its owning chain. So the only possible split is a part row without its master row.
 - **Up**, `"enforce"` raises if a master row is held without all its part rows, or a part row without its master row and all its sibling part rows. Following foreign keys upward from a part row always reaches its master row, through the same owning chain, so the effective condition is a master row held without all its part rows.
@@ -222,7 +222,7 @@ The wording of the upward message is not final.
 
 ##### The `"ignore"` warning
 
-An expansion with `"ignore"` logs a warning, while it is built, when, and only when, its rows split an entity instance. It decides by the comparison `"enforce"` makes, above: downward, a part row the expansion holds without its master row; upward, a master row it holds without all its part rows; for `"both"`, a split in either stage. When the comparison finds no split, the expansion logs nothing. The warning names each part table, its master table, and the number of master rows concerned:
+An expansion with `"ignore"` logs a warning, while it is built, when, and only when, its rows split an entity instance. It decides by the comparison `"enforce"` makes, above: downward, a part row the expansion holds without its master row; upward, a master row it holds without all its part rows. For `"both"`, it compares the final rows `U1(D1(S))` only, which are closed upward, so the only split they can hold is a master row without all its part rows. A part row that the down stage holds without its master row does not warn when the up stage brings that master row and all its sibling part rows: the rows the expansion returns are then whole. `"enforce"` raises at either stage, because an `"enforce"` result must equal the `"cascade"` result (T7), and a down-stage split can make it differ even when the final rows are whole. When the comparison finds no split, the expansion logs nothing. The warning names each part table, its master table, and the number of master rows concerned:
 
 ```
 WARNING: part_integrity="ignore": the expansion holds rows of the part table
@@ -237,8 +237,8 @@ WARNING: part_integrity="ignore": the expansion holds rows of the master
 The wording of both warnings is not final.
 
 - **Where it is decided.** In `expand()`, and so in `cascade()` and `trace()`, for every use of the rows: a delete, an export, or a lineage report. The warning reports what the rows are, before anything uses them.
-- **Cost.** Building an expansion with `"ignore"` runs the comparison of `"enforce"`: downward, one query per owned part table that is the seed or that the expansion reaches through a reference other than its owning chain; upward, one query per owned part of each master table it holds rows of. The common downward case, a seed at a master or at a table whose parts are reached only through their owning chain, runs none. Each query counts the distinct master keys concerned. The comparison materializes nothing and changes nothing the diagram holds: the rows are `D1(S)`, `U1(S)`, or `U1(D1(S))`, with or without a warning.
-- **What does not warn.** Reading the diagram, by `counts()`, iteration, `d[T]`, or display, never warns. Nor does `delete()`: the expansion that built the diagram has already warned, so `Table.delete(part_integrity="ignore")` warns once, while it builds `cascade(self, part_integrity="ignore")`, before any row is deleted. A `+` or `*` does not compare again or warn: each operand warned, or raised, when it was built ([Union and intersection](#union-and-intersection)).
+- **Cost.** Building an expansion with `"ignore"` runs the comparison of `"enforce"`: downward, one query per owned part table that is the seed or that the expansion reaches through a reference other than its owning chain; upward, and for `"both"` on its final rows, one query per owned part of each master table it holds rows of. The common downward case, a seed at a master or at a table whose parts are reached only through their owning chain, runs none. Upward there is no such case: a trace that passes through a master with parts usually holds it without some of its part rows, so an `"ignore"` trace through such a master usually warns, as an `"enforce"` one usually raises ([`trace()`](#diagramtrace-class-method)). Each query counts the distinct master keys concerned. The comparison materializes nothing and changes nothing the diagram holds: the rows are `D1(S)`, `U1(S)`, or `U1(D1(S))`, with or without a warning.
+- **What does not warn.** Reading the diagram, by `counts()`, iteration, `d[T]`, or display, never warns. Nor does `delete()`: the expansion that built the diagram has already warned, so `Table.delete(part_integrity="ignore")` warns once, while it builds `cascade(self, part_integrity="ignore")` inside its transaction, before any row is deleted. Each build warns: a preview built separately and a `Table.delete()` on the same seed are two builds, and each logs the warning; deleting the preview by its own `delete()` logs it once. A `+` or `*` does not compare again or warn: each operand warned, or raised, when it was built ([Union and intersection](#union-and-intersection)).
 - **When it is read.** The warning reflects the database when the diagram was built. A delete with `"ignore"` does not compare again inside its transaction: `"ignore"` already permits a split, so a part row inserted since the build can be deleted without its master row, and no warning reports it ([Concurrency](#concurrency)).
 
 !!! version-changed "Changed in 2.4"
@@ -490,7 +490,7 @@ Each exists, because an intersection of sets with any of these properties has th
 | `expand(seed, "up")` | `U(S)` |
 | `expand(seed, "both")` | `U(D(S))`, the upward closure of the downward closure |
 
-These are the rows with `part_integrity="cascade"`, the default of `expand()`. With `"ignore"`, the rows are `D1(S)`, `U1(S)`, and `U1(D1(S))`, and the expansion warns when they split an entity instance, which for `"down"` and `"up"` is exactly when they differ from the rows with `"cascade"`. With `"enforce"`, they are the same; for `"down"` and `"up"`, the expansion raises exactly when they differ from the rows with `"cascade"`, and for `"both"` it raises when either stage would, which can happen even when the final rows equal `U(D(S))` ([`part_integrity` in each direction](#part_integrity-in-each-direction), T7).
+These are the rows with `part_integrity="cascade"`, the default of `expand()`. With `"ignore"`, the rows are `D1(S)`, `U1(S)`, and `U1(D1(S))`, and the expansion warns when they split an entity instance, which for `"down"` and `"up"` is exactly when they differ from the rows with `"cascade"`; for `"both"`, it warns only when the final rows split one, and they can differ from `U(D(S))` without a warning. With `"enforce"`, they are the same; for `"down"` and `"up"`, the expansion raises exactly when they differ from the rows with `"cascade"`, and for `"both"` it raises when either stage would, which can happen even when the final rows equal `U(D(S))` ([`part_integrity` in each direction](#part_integrity-in-each-direction), T7).
 
 **Why `both` is `U(D(S))`.** An export region must stand on its own: every foreign key in it must resolve inside it, and every entity instance in it must be whole. `U(D(S))` is the smallest such region that contains everything that depends on `S` (T6). The other two combinations fail:
 
@@ -513,7 +513,7 @@ By T7, `"enforce"` deletes `D(S)` when the entity-instance step would add nothin
 
 The delete decides nothing about entity integrity that the cascade has not already decided. With `"enforce"`, a split raises while the cascade is built; with `"ignore"`, the cascade [warns](#the-ignore-warning) while it is built, when `D1(S)` differs from `D(S)`, and the delete does not warn again.
 
-**Preview.** In normal use, the preview of a delete is a separate step: build the cascade, inspect it with `counts()`, iteration, or `d[T]`, and then delete it, or delete the same seed with `Table.delete()` and the same `part_integrity`. The delete itself computes no preview. The preview inside the delete's transaction, described under [Deleting a diagram](#deleting-a-diagram), is kept only for debug or development mode.
+**Preview.** In normal use, the preview of a delete is a separate step: build the cascade, inspect it with `counts()`, iteration, or `d[T]`, and then delete it, or delete the same seed with `Table.delete()` and the same `part_integrity`, which builds the cascade again, and with `"ignore"` warns again. The delete itself computes no preview. The preview inside the delete's transaction, described under [Deleting a diagram](#deleting-a-diagram), is kept only for debug or development mode.
 
 #### Trace
 
@@ -848,7 +848,7 @@ d.counts()   # the preview: rows per table
 d.delete()   # a separate step
 ```
 
-In debug or development mode (see [#1685](https://github.com/datajoint/datajoint-python/issues/1685)), `delete()` also shows a preview inside its transaction: it shows the number of rows to delete from each table, runs the DELETEs, and then asks whether to commit, and rolls back unless the answer is yes. The transaction stays open while it waits, so other sessions' writes to the affected tables may wait too. This is the confirmation that `Table.delete()` asks by default through 2.3.7.
+In debug or development mode (see [#1685](https://github.com/datajoint/datajoint-python/issues/1685)), `delete()` also shows a preview inside its transaction: it shows the number of rows to delete from each table, runs the DELETEs, and then asks whether to commit, and rolls back unless the answer is yes. The transaction stays open while it waits, so other sessions' writes to the affected tables may wait too. Through 2.3.7, `Table.delete()` asked this by default, with one difference: it built the cascade and logged the counts before opening its transaction, and only the DELETEs and the question were inside it.
 
 `delete()` raises `DataJointError`, and deletes nothing, unless the diagram is closed downward. It does not fall back to checking the rows instead.
 
@@ -882,7 +882,7 @@ For a combination, the message names each operand's reason, in the order of the 
     - `d + Table` kept the restriction of a node `d` already held;
     - a diagram could not be deleted; only `Table.delete()` deleted rows;
     - `Table.delete()` built the cascade, and ran the `"enforce"` check, before opening its transaction, and did not run the check again;
-    - `Table.delete()` showed the per-table counts inside its transaction and asked whether to commit, by default; from 2.4 it does so only in debug or development mode;
+    - `Table.delete()`, by default, logged the per-table counts before opening its transaction, then ran the DELETEs and asked whether to commit with the transaction open; from 2.4 the counts and the question are only for debug or development mode;
     - `Part.delete()` with `"enforce"` raised "Cannot delete from a Part directly" before any traversal, also for a seed that selects no rows.
 
     Kept from 2.3.7: with `part_integrity="enforce"`, `Diagram.cascade()` raises while it is built when the cascade reaches a part row without its master row, and `Table.delete()` raises the same error before deleting anything.
