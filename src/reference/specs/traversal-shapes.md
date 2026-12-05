@@ -9,7 +9,8 @@ Worked examples of `Diagram.expand`, one per schema shape that the [Traversal sp
 
 Each shape has a tiny schema, a few rows, one or more seeds, and the exact rows `expand` returns. The rows follow from the definitions of `D` and `U` in [Operations](diagram.md#operations); a sentence after each shape says why. The test suite mirrors these shapes one to one, under the same IDs.
 
-- **Directions.** *down* is `dj.Diagram.expand(seed, "down")`, which equals `Diagram.cascade(seed, part_integrity="cascade")`. *up* is `expand(seed, "up")`, which equals `Diagram.trace(seed)`. *both* is `expand(seed, "both")`.
+- **Directions.** *down* is `dj.Diagram.expand(seed, "down")`, which equals `Diagram.cascade(seed, part_integrity="cascade")`. *up* is `expand(seed, "up")`, which equals `Diagram.trace(seed)`. *both* is `expand(seed, "both")`. All three use `part_integrity="cascade"`, the default of `expand()` and `trace()`.
+- **Modes.** The group shapes also give the rows with `part_integrity="enforce"` and `"ignore"`, which follow foreign keys only (`D1` and `U1`), in both directions. With `"enforce"`, the expansion raises when those rows split an entity instance: downward, when they hold a part row without its master row; upward, when they hold a master row without all of its part rows ([`part_integrity` in each direction](diagram.md#part_integrity-in-each-direction)). Every downward result, in every mode, can be deleted.
 - **Schemas.** Each shape is its own schema, declared with `schema = dj.Schema(...)`; table names repeat across shapes. Tables are `dj.Manual` unless the shape says otherwise.
 - **Rows** are written as primary-key tuples, in the order of the primary key. When a column outside the primary key matters, it follows a semicolon: `(1, 2; NULL)` is a row with primary key `(1, 2)` whose foreign-key column is NULL.
 - **Results** list every table in the diagram's [table-level node set](diagram.md#the-table-level-node-set). *none* means the table is a node with zero rows.
@@ -351,15 +352,15 @@ class Review(dj.Manual):
 
 **Why.** The lift selects the sessions that have a matching trial, `Session & (Session.Trial & {"trial_id": 2})`: only session 1. Sessions 2 and 3, and review (2, 1), are untouched. Through 2.3.4, the upward copy of `trial_id = 2` named no attribute of `Session` and selected every session; 2.3.5 fixed it ([#1591](https://github.com/datajoint/datajoint-python/issues/1591)). Upward, the instance is read whole, so trial (1, 1) comes with trial (1, 2).
 
-The same seed under each `part_integrity` mode of `Diagram.cascade(seed, part_integrity=...)`:
+The same seed in each `part_integrity` mode:
 
-| `part_integrity` | Rows | Closed downward | Delete |
-|---|---|---|---|
-| `"cascade"` | The *down* rows above | Yes | `delete()` deletes them |
-| `"enforce"` | `Session.Trial`: (1, 2) | No: it excluded session 1, with trial (1, 1) and review (1, 1) | The diagram's `delete()` raises, naming `Session.Trial` and `Session`. `Session.Trial.delete()` raises "Cannot delete from a Part directly" before any traversal |
-| `"ignore"` | `Session.Trial`: (1, 2), the same rows as `"enforce"` | No | The diagram's `delete()` raises; `(Session.Trial & {"trial_id": 2}).delete(part_integrity="ignore")` deletes trial (1, 2) only |
+| `part_integrity` | *down* | *up* |
+|---|---|---|
+| `"cascade"` | The *down* rows above | The *up* rows above |
+| `"enforce"` | Raises: `D1` is `Session.Trial`: (1, 2), a part row without its master, session 1 | Raises: `U1` holds session 1 without its trial (1, 1) |
+| `"ignore"` | `Session.Trial`: (1, 2) | `Session.Trial`: (1, 2)<br>`Session`: 1 |
 
-Building and previewing the cascade raise in no mode. With `"enforce"` and `"ignore"`, the only node is `Session.Trial`: the node set has no group step.
+`(Session.Trial & {"trial_id": 2}).delete()` uses `"enforce"` and raises before deleting anything; with `part_integrity="ignore"` it deletes trial (1, 2) only, and leaves session 1 with trial (1, 1). With `"ignore"`, the only node downward is `Session.Trial`, because the node set has no group step; upward, the nodes are `Session.Trial` and `Session`.
 
 ### G2. Part-of-part with two chains
 
@@ -443,7 +444,15 @@ class Session(dj.Manual):
 
 **Why.** Link (1, 1) lifts through its owning attribute to session 1, not to session 2. Deleting session 1 then deletes link (3, 1), which points to it, and so the rest of instance 3. Upward, link (1, 1) reads session 2, a parent, but not link (3, 1), a child. The second foreign key maps `other_session`, which is not an owning attribute, onto the master's key; it can leave the entity instance, so this is an [iterating group](diagram.md#iterating-groups), closed by a local fixpoint. Here, the master keys of the delete grow as {1}, {1, 3}, and a third round adds nothing.
 
-With `part_integrity="enforce"`, `Diagram.cascade(Session & {"session_id": 1})` holds `Session`: 1 and `Session.Link`: (1, 1), (3, 1), without lifting link (3, 1). It excludes session 3, so it is not closed downward, and `(Session & {"session_id": 1}).delete()` raises before deleting anything: it would delete link (3, 1) without session 3.
+In each `part_integrity` mode, *down* from `Session & {"session_id": 1}` and *up* from the seed above:
+
+| `part_integrity` | *down* from `Session & {"session_id": 1}` | *up* from `Session.Link & {"session_id": 1}` |
+|---|---|---|
+| `"cascade"` | `Session`: 1, 3<br>`Session.Link`: (1, 1), (3, 1) | The *up* rows above |
+| `"enforce"` | Raises: `D1` holds link (3, 1), reached through `other_session`, without session 3 | `Session.Link`: (1, 1)<br>`Session`: 1, 2. Does not raise: session 1's only link is held, and session 2 has none |
+| `"ignore"` | `Session`: 1<br>`Session.Link`: (1, 1), (3, 1) | The same rows as `"enforce"` |
+
+`Diagram.cascade(Session & {"session_id": 1})`, with its default `"enforce"`, therefore raises, and so does `(Session & {"session_id": 1}).delete()`, before deleting anything. With `"ignore"`, the delete removes link (3, 1) and leaves session 3 without it. Upward, the check of `"enforce"` passes, and the rows equal those of `"cascade"`. With `"enforce"` and `"ignore"`, nothing iterates.
 
 ### G4. Renamed sibling foreign key, chained across three instances
 
@@ -486,7 +495,15 @@ A `Carry` row of one run references a `Step` row of an earlier run. Declaring `R
 
 **Why.** Deleting run 1 deletes step (1, 1), so carry (2, 1), which references it, and so the rest of run 2; that reaches carry (3, 1) and run 3. Run 4 is untouched. One pass over the group would stop at run 1. `Carry`'s reference to `Step` maps `prev_run`, not `Carry`'s owning attribute `run_id`, onto `Step`'s owning attribute, so this is an [iterating group](diagram.md#iterating-groups), and the engine repeats the group step until the master keys stop growing. They grow as {1}, {1, 2}, {1, 2, 3}, and a fourth round adds nothing. Upward the chain runs the other way, from run 2 back to run 1.
 
-With `part_integrity="enforce"`, `Diagram.cascade(Run & {"run_id": 1})` holds `Run`: 1, `Run.Step`: (1, 1), and `Run.Carry`: (2, 1), reached from step (1, 1) without lifting it to run 2. It excludes runs 2 and 3, steps (2, 1) and (3, 1), and carry (3, 1), so it is not closed downward: its `delete()` raises, naming `Run.Carry` and `Run`, and so does `(Run & {"run_id": 1}).delete()`, before deleting anything. Building and previewing it do not raise.
+In each `part_integrity` mode:
+
+| `part_integrity` | *down* from `Run & {"run_id": 1}` | *up* from `Run & {"run_id": 2}` |
+|---|---|---|
+| `"cascade"` | The first row above | The third row above |
+| `"enforce"` | Raises: `D1` holds carry (2, 1), reached from step (1, 1), without run 2 | Raises: `U1` holds run 2 without step (2, 1) and carry (2, 1) |
+| `"ignore"` | `Run`: 1<br>`Run.Step`: (1, 1)<br>`Run.Carry`: (2, 1) | `Run`: 2 |
+
+`(Run & {"run_id": 1}).delete()` uses `"enforce"` and raises, naming `Run.Carry` and `Run`, before deleting anything. With `"ignore"`, it deletes run 1, step (1, 1), and carry (2, 1), and leaves run 2 without its carry. Upward, `Run` has no parents, so `U1` is the seed alone.
 
 ### G5. Merge table
 
@@ -555,7 +572,17 @@ trace[EphysSource]      # ephys source 1
 trace[ImagingSource]    # empty: a node with zero rows, not an error
 ```
 
-**Why.** Upward, recording 1 brings its whole instance. Its `Ephys` part row references the source that produced the recording, so `trace[EphysSource]` resolves ([#1481](https://github.com/datajoint/datajoint-python/issues/1481)). Downward, deleting ephys source 2 deletes the part row that names it, so the whole of recording 2, and its analysis. With `part_integrity="enforce"`, `Diagram.cascade(EphysSource & {"ephys_id": 2})` holds `EphysSource`: 2 and `Recording.Ephys`: 2, and nothing else: it excludes recording 2 and its analysis, so it is not closed downward, and the delete raises before deleting anything, because the part row would go without its master.
+**Why.** Upward, recording 1 brings its whole instance. Its `Ephys` part row references the source that produced the recording, so `trace[EphysSource]` resolves ([#1481](https://github.com/datajoint/datajoint-python/issues/1481)). Downward, deleting ephys source 2 deletes the part row that names it, so the whole of recording 2, and its analysis.
+
+In each `part_integrity` mode:
+
+| `part_integrity` | *down* from `EphysSource & {"ephys_id": 2}` | *up* from `Analysis & {"recording_id": 1}` |
+|---|---|---|
+| `"cascade"` | The second row above | The first row above |
+| `"enforce"` | Raises: `D1` holds `Recording.Ephys`: 2 without recording 2 | Raises: `U1` holds recording 1 without its part row `Recording.Ephys`: 1 |
+| `"ignore"` | `EphysSource`: 2<br>`Recording.Ephys`: 2 | `Analysis`: 1<br>`Recording`: 1 |
+
+`(EphysSource & {"ephys_id": 2}).delete()` uses `"enforce"` and raises before deleting anything, because the part row would go without its master. With `"ignore"`, it deletes the source and the part row, and leaves recording 2 with no source and its analysis in place. Upward, a trace with `"ignore"` stops at `Recording`: `EphysSource` is not a node, so `trace[EphysSource]` raises. This is the shape that makes `"cascade"` the default of `trace()`.
 
 ### G6. A part its master does not own
 
@@ -591,7 +618,7 @@ A part like this declared before 2.4 loads with a warning, once per table and pr
 | `Probe.Channel & {"channel_id": 1}` | up | `Probe.Channel`: 1<br>`Probe`: 1 |
 | `Probe & {"probe_id": 1}` | down | `Probe`: 1<br>`Probe.Channel`: 1, 2 |
 
-**Why.** As a plain table, the channel reaches its probe only as a parent: downward nothing lifts, and upward channel 2 is not part of channel 1's instance. Deleting the probe still deletes its channels, as children. With `part_integrity="enforce"`, the cascade from channel 1 excludes nothing, because only owned parts lift, so it is closed downward and deleting channel 1 does not raise.
+**Why.** As a plain table, the channel reaches its probe only as a parent: downward nothing lifts, and upward channel 2 is not part of channel 1's instance. Deleting the probe still deletes its channels, as children. With `part_integrity="enforce"`, the cascade from channel 1 does not raise, because the check applies only to owned parts, and deleting channel 1 deletes it alone.
 
 ### G7. Owned part-of-part with renamed attributes
 
@@ -639,7 +666,17 @@ class Report(dj.Manual):
 | `Master.PartB & {"part_b_id": 100}` | down | `Master.PartB`: (1, 10, 100), (1, 11, 110)<br>`Master`: 1<br>`Master.PartA`: (1, 10), (1, 11)<br>`Report`: (1, 1) |
 | `Master.PartB & {"part_b_id": 100}` | up | `Master.PartB`: (1, 10, 100), (1, 11, 110)<br>`Master`: 1<br>`Master.PartA`: (1, 10), (1, 11) |
 
-**Why.** The lift renames the owning attribute onto the master's key, `Master & R(PartB).proj(master_id="src_master")`, and selects master 1 in one step. Master 1 brings its whole instance, including part B row (1, 11, 110), which the seed did not name, and, downward, its report. The reference from `PartB` to `PartA` maps `src_master` onto `PartA`'s owning attribute, so the group needs no iteration. With `part_integrity="enforce"`, `Diagram.cascade(Master.PartB & {"part_b_id": 100})` holds `Master.PartB`: (1, 10, 100) only. It excludes master 1, part A rows (1, 10) and (1, 11), part B row (1, 11, 110), and report (1, 1), so it is not closed downward, and its `delete()` raises, naming `Master.PartB` and `Master`. `(Master.PartB & {"part_b_id": 100}).delete()` raises "Cannot delete from a Part directly" before any traversal, as in [G1](#g1-part-to-master-lift).
+**Why.** The lift renames the owning attribute onto the master's key, `Master & R(PartB).proj(master_id="src_master")`, and selects master 1 in one step. Master 1 brings its whole instance, including part B row (1, 11, 110), which the seed did not name, and, downward, its report. The reference from `PartB` to `PartA` maps `src_master` onto `PartA`'s owning attribute, so the group needs no iteration.
+
+In each `part_integrity` mode, from the same seed:
+
+| `part_integrity` | *down* | *up* |
+|---|---|---|
+| `"cascade"` | The *down* rows above | The *up* rows above |
+| `"enforce"` | Raises: `D1` is part B row (1, 10, 100), without master 1 | Raises: `U1` holds master 1 without part A row (1, 11) and part B row (1, 11, 110) |
+| `"ignore"` | `Master.PartB`: (1, 10, 100) | `Master.PartB`: (1, 10, 100)<br>`Master.PartA`: (1, 10)<br>`Master`: 1 |
+
+`(Master.PartB & {"part_b_id": 100}).delete()` uses `"enforce"` and raises before deleting anything, naming `Master.PartB` and `Master`, as in [G1](#g1-part-to-master-lift). Upward with `"ignore"`, part B row (1, 10, 100) reaches its master through part A row (1, 10), along its owning chain.
 
 ### G8. Owning chains that disagree
 
@@ -670,7 +707,17 @@ Each comparison relates its session to a reference session. Both foreign keys ar
 | `Session & {"session_id": 3}` | down | `Session`: 1, 2, 3<br>`Session.Comparison`: (1, 2), (2, 3) |
 | `Session.Comparison & {"session_id": 1}` | up | `Session.Comparison`: (1, 2), (2, 3)<br>`Session`: 1, 2, 3 |
 
-**Why.** Comparison (1, 2) lifts to session 1, through its owning attribute, and not to session 2. Downward from session 3, comparison (2, 3) references it, so the delete takes the whole of session 2's instance; comparison (1, 2) references session 2, so the delete takes session 1 as well. Session 4 is untouched. Upward, comparison (1, 2) depends on sessions 1 and 2, and session 2's instance brings comparison (2, 3), which depends on session 3. With `part_integrity="enforce"`, `Diagram.cascade(Session & {"session_id": 3})` holds `Session`: 3 and `Session.Comparison`: (2, 3), reached through `ref_session` without lifting it to session 2. It excludes sessions 1 and 2 and comparison (1, 2), so it is not closed downward: its `delete()` raises, and so does `(Session & {"session_id": 3}).delete()`, before deleting anything, because comparison (2, 3) would go without session 2.
+**Why.** Comparison (1, 2) lifts to session 1, through its owning attribute, and not to session 2. Downward from session 3, comparison (2, 3) references it, so the delete takes the whole of session 2's instance; comparison (1, 2) references session 2, so the delete takes session 1 as well. Session 4 is untouched. Upward, comparison (1, 2) depends on sessions 1 and 2, and session 2's instance brings comparison (2, 3), which depends on session 3.
+
+In each `part_integrity` mode:
+
+| `part_integrity` | *down* from `Session & {"session_id": 3}` | *up* from `Session.Comparison & {"session_id": 1}` |
+|---|---|---|
+| `"cascade"` | The second row above | The third row above |
+| `"enforce"` | Raises: `D1` holds comparison (2, 3), reached through `ref_session`, without session 2 | Raises: `U1` holds session 2 without its comparison (2, 3) |
+| `"ignore"` | `Session`: 3<br>`Session.Comparison`: (2, 3) | `Session.Comparison`: (1, 2)<br>`Session`: 1, 2 |
+
+`(Session & {"session_id": 3}).delete()` uses `"enforce"` and raises before deleting anything, because comparison (2, 3) would go without session 2. With `"ignore"`, it deletes session 3 and comparison (2, 3), and leaves session 2 without that comparison.
 
 ---
 
@@ -724,14 +771,19 @@ class Flag(dj.Manual):
 
 Subject 4 has no sessions.
 
+The schema has no master-part groups, so every row below is the same in all three `part_integrity` modes, and `"enforce"` never raises. What the K shapes pin down is the seed, and, for a delete, which restrictions are [materialized](diagram.md#materialization-at-delete-time).
+
 ### K1. Seed restricted by a descendant
 
 | Seed | Direction | Rows returned |
 |---|---|---|
 | `Subject & (Session & "quality = 0")` | down | `Subject`: 1, 2<br>`Session`: (1, 1), (1, 2), (2, 1), (2, 2)<br>`Trial`: (1, 1, 1), (1, 2, 1), (2, 1, 1), (2, 2, 1)<br>`Flag`: 1 |
 | `Subject & (Session & "quality = 0")` | up | `Subject`: 1, 2 |
+| `Subject - (Session & "quality = 0")` | down | `Subject`: 3, 4<br>`Session`: (3, 1)<br>`Trial`: (3, 1, 1)<br>`Flag`: 2 |
 
-**Why.** The seed selects subjects 1 and 2, each with a session of quality 0, and *down* takes all their sessions, not only those. The seed's condition reads `Session`, which the delete empties before `Subject`, so the seed is materialized to the keys of subjects 1 and 2 before the first DELETE. Evaluated live, the DELETE on `Subject` would match nothing, and the subjects would remain ([#1496](https://github.com/datajoint/datajoint-python/issues/1496)).
+**Why.** The seed selects subjects 1 and 2, each with a session of quality 0, and *down* takes all their sessions, not only those. The seed's condition reads `Session`, a table downstream of `Subject`, which the delete deletes from first, so the seed is materialized to the keys of subjects 1 and 2 before the first DELETE. Evaluated live, the DELETE on `Subject` would match nothing, and the subjects would remain ([#1496](https://github.com/datajoint/datajoint-python/issues/1496)).
+
+The anti-restriction in the last row selects the subjects with no session of quality 0, subjects 3 and 4, and compiles to `NOT EXISTS`. It reads `Session` as well, so it is materialized too. Evaluated live, it would select more rows once sessions are deleted. In `dj.Diagram.cascade(Subject - (Session & "quality = 0")) + dj.Diagram.cascade(Session & {"subject_id": 2})`, the sessions of subject 2 are deleted before `Subject`; the live condition would then also select subject 2, and the DELETE on `Subject` would remove it, although the diagram does not hold it. Materialized, the condition keeps the keys of subjects 3 and 4.
 
 ### K2. Self-referencing seed
 

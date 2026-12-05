@@ -676,12 +676,13 @@ restricted.delete(prompt=False)
 ```
 
 If `delete()` gets a `part_integrity`, pass the same value to the preview so that both
-cover the same rows. With `part_integrity="enforce"`, `delete()` raises
-`DataJointError` when the cascade would delete a part row whose master row is not also
-deleted, before any row is deleted. From 2.4 the preview does not raise: it holds the
-part rows the cascade reaches, without their masters' instances, and cannot itself be
-deleted. Through 2.3.7, the preview raised the same error; through 2.3.6, the check ran
-only in `delete()`, after the deletes, and compared tables rather than rows.
+cover the same rows: `restricted.delete(part_integrity=m)` is exactly
+`dj.Diagram.cascade(restricted, part_integrity=m).delete()`. With
+`part_integrity="enforce"`, building the cascade raises `DataJointError` when it would
+delete a part row whose master row is not also deleted, so the preview raises, and
+`delete()` raises before any row is deleted, as through 2.3.7. From 2.4, `delete()` also
+runs the check again inside its transaction. Through 2.3.6, the check ran only in
+`delete()`, after the deletes, and compared tables rather than rows.
 
 See [Delete Data](../../how-to/delete-data.md#interactive-and-production-deletes).
 

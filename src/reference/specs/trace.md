@@ -10,7 +10,7 @@ The two are designed as a unit. `trace` is the underlying graph operation; `self
 !!! version-added "New in DataJoint 2.3"
     Introduced together. Existing code that does not use these features is unaffected.
 
-`Diagram.trace(seed)` is an alias of `Diagram.expand(seed, "up")`. The rows it selects are defined once, in the [Diagram specification](diagram.md#closures); this page specifies the upstream-specific behavior and the `self.upstream` surface. For the downstream case, see the [Cascade Specification](cascade.md). For `make()` itself, see the [AutoPopulate Specification](autopopulate.md).
+`Diagram.trace(seed, part_integrity="cascade")` is an alias of `Diagram.expand(seed, "up", part_integrity=part_integrity)`. The rows it selects are defined once, in the [Diagram specification](diagram.md#closures); this page specifies the upstream-specific behavior and the `self.upstream` surface. For the downstream case, see the [Cascade Specification](cascade.md). For `make()` itself, see the [AutoPopulate Specification](autopopulate.md).
 
 ## Why this exists
 
@@ -42,6 +42,8 @@ The two directions are exact mirrors ([T3](diagram.md#derived-results)): a row `
 
 The master lift ([R2](diagram.md#r2-the-master-lift)) applies upward as it does downward: a row of an owned part brings its master and the master's owned part rows, and a master row brings its owned part rows. A part that its master does not own, declared before 2.4, is a plain table ([owned parts](diagram.md#owned-parts-and-entity-instances)). Parallel foreign keys are each crossed on their own. A group whose references can leave the entity instance is closed by a local fixpoint ([iterating groups](diagram.md#iterating-groups)).
 
+This is `part_integrity="cascade"`, the default of `trace()`. With `"ignore"`, a trace follows foreign keys only and holds `U1(S)`: a master row it reaches comes without the part rows it does not reach by foreign keys. With `"enforce"`, it follows foreign keys only and raises `DataJointError` if it holds a master row without all of its part rows; a part row always brings its master, through its owning chain, so that is the only split it can find ([`part_integrity` in each direction](diagram.md#part_integrity-in-each-direction)). Most traces that pass through a master with parts would raise with `"enforce"`, which is why `"cascade"` is the default.
+
 ### The `make()` read/write boundary
 
 DataJoint's `make(self, key)` convention has always been:
@@ -63,15 +65,16 @@ This is the **read/write boundary**: data flows in from declared ancestors and o
 
 ```python
 @classmethod
-def trace(cls, table_expr: QueryExpression) -> Diagram:
+def trace(cls, table_expr: QueryExpression, part_integrity: str = "cascade") -> Diagram:
     ...
 ```
 
 | Parameter | Type | Description |
 |---|---|---|
 | `table_expr` | `QueryExpression` | The seed: one table with any restriction (see [Seeds](diagram.md#seeds)). |
+| `part_integrity` | `str` | `"cascade"` (default), `"enforce"`, or `"ignore"`; see [`part_integrity` in each direction](diagram.md#part_integrity-in-each-direction). Any other value raises `ValueError`. |
 
-Returns the `Diagram` that `expand(table_expr, "up")` builds. Like every diagram, it keeps no direction once built. Its nodes are the seed's table and every table reachable upward from it, across all loaded schemas, including the parts of every master reached. Each node holds that table's rows in `U(S)`, possibly none.
+Returns the `Diagram` that `expand(table_expr, "up", part_integrity=part_integrity)` builds. The rest of this page describes the default, `"cascade"`. Like every diagram, it keeps no direction once built. Its nodes are the seed's table and every table reachable upward from it, across all loaded schemas, including the parts of every master reached. Each node holds that table's rows in `U(S)`, possibly none.
 
 ### Behavior
 
@@ -82,6 +85,8 @@ Returns the `Diagram` that `expand(table_expr, "up")` builds. Like every diagram
 The trace stays symbolic: no rows are read until a node is indexed, counted, or fetched. The exceptions are the master keys of an [iterating group](diagram.md#iterating-groups) and the keys of a `dj.Top` seed, which are read while the trace is built.
 
 !!! version-changed "Changed in 2.4"
+    `trace()` takes `part_integrity`. Through 2.3.7, it took only `table_expr`.
+
     A trace includes all owned parts of every master it reaches, and the ancestors of those parts ([#1481](https://github.com/datajoint/datajoint-python/issues/1481)). In 2.3 it included a part only if the part lay on a foreign-key path to the seed. Upward crossings are always restrictions; 2.3 copied some conditions upward, which is correct only for keys of existing child rows.
 
 ### Indexing: `trace[T]`
