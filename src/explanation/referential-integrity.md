@@ -97,13 +97,12 @@ shows what the cascade will remove and asks for confirmation, because the
 reach can be large.
 
 Deletion is designed to remove a master and its parts as one entity. Deleting
-a master row removes all of its part rows. A delete that reaches part rows,
-whether issued on the part table or reaching the part through another of its
-parents, extends under the default `part_integrity="cascade"` to their master,
-to all of its parts, and to everything downstream of them. With
-`part_integrity="enforce"`, such a delete is refused instead: the check
-compares rows and refuses before anything is deleted. Through 2.3.7,
-`"enforce"` was the default. The
+a master row removes all of its part rows. A delete that would remove part
+rows and leave their master, whether issued on the part table or reaching the part through
+another of its parents, is refused under the default
+`part_integrity="enforce"`. With `part_integrity="cascade"`, the delete
+extends to the master, to all of its parts, and to everything downstream of
+them. The check compares rows and refuses before anything is deleted; the
 [cascade specification](../reference/specs/cascade.md#part_integrity-modes)
 describes the three modes.
 

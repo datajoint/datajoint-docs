@@ -165,11 +165,11 @@ with it. When a master and its parts are populated together by `make()`
 composite is never committed; for Manual master-part sets this atomicity is
 maintained by convention (a single transaction). Deletion is designed to keep
 the composite whole in either case. Deleting a master row removes all of its
-parts. A delete that reaches part rows, whether issued on the part table or
-reaching the part through another of its parents, extends by default
-(`part_integrity="cascade"`) to their master and all of its parts. With
-`part_integrity="enforce"`, the default through 2.3.7, such a delete is refused
-before anything is deleted.
+parts. A delete that would remove part rows and leave their master, whether
+issued on the part table or reaching the part through another of its parents,
+is refused by default, before anything is deleted. With
+`part_integrity="cascade"` the delete extends to the master and all of its
+parts.
 
 !!! version-changed "Changed in 2.3.7"
     Through 2.3.6, the default check compared tables rather than rows, and ran
