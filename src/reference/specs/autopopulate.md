@@ -361,10 +361,13 @@ DataJoint 2.3 introduced `self.upstream` (and the underlying [`Diagram.trace`](d
 
 `self.upstream` behavior:
 
-- **Lifecycle:** the framework records the current key before invoking `make()`; `self.upstream` is built as `Diagram.trace(self & key)` on first access and cleared afterward — including when `make()` raises. Accessing it outside `make()` raises `DataJointError`.
+- **Lifecycle:** the framework records the current key before invoking `make()`; `self.upstream` is built on first access as the upward closure of the rows the new row will reference through its primary key, and cleared afterward — including when `make()` raises. Accessing it outside `make()` raises `DataJointError`.
 - **Lazy:** the trace diagram is built at most once per `make()` call — on first `self.upstream` access. `make()` implementations that never read `self.upstream` never build the trace, and no SQL fires until an ancestor is accessed and fetched. Fetch results are not cached — reading the same ancestor twice issues two queries.
 - **Tripartite:** `self.upstream` is available across all tripartite phases (`make_fetch`, `make_compute`, `make_insert`) of the same `make()` call.
-- **Scope:** it exposes declared ancestors only. A table's own Parts are descendants, not ancestors — read them directly as `self.PartName`.
+- **Scope:** it exposes the ancestors of the primary-key parents, including the parts of every ancestor master and the tables reached through them. A table's own Parts are written by `make()`, not read. A table reached only through a secondary foreign key (a *made reference*, whose value `make()` chooses) is not exposed; read it by its declared key, `(Model & {"model_id": model_id}).fetch1()`, and store that key in the new row. See [`self.upstream`](trace.md#2-selfupstream-inside-make) for the full rule.
+
+!!! version-changed "Changed in 2.4"
+    In 2.3, `self.upstream` was `Diagram.trace(self & key)`. From 2.4 it starts from the primary-key parents' rows and serves the parts of ancestor masters and the tables reached through them.
 
 ### 4.5 Tripartite Make Pattern
 

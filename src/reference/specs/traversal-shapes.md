@@ -146,7 +146,7 @@ class Session(dj.Manual):
 | `Surgery & {"subject_id": 1}` | down | `Surgery`: (1, 1), (1, 2)<br>`Session`: (1, 1), (1, 3) |
 | `Session & {"subject_id": 1, "session_id": 2}` | up | `Session`: (1, 2)<br>`Subject`: 1<br>`Surgery`: none |
 
-**Why.** Session (1, 2) has `subject_id` set and `surgery_id` NULL, so it references no surgery (A2). Downward, the foreign key has a nullable column, so the key `{"subject_id": 1}` is not copied, and `Session` is restricted by the restricted surgeries; a copy would also delete session (1, 2) ([#1590](https://github.com/datajoint/datajoint-python/issues/1590)). Upward, session (1, 2) reaches its subject but no surgery.
+**Why.** Session (1, 2) has `subject_id` set and `surgery_id` NULL, so it references no surgery ([nullable references](diagram.md#nullable-references)). Downward, the foreign key has a nullable column, so the key `{"subject_id": 1}` is not copied, and `Session` is restricted by the restricted surgeries; a copy would also delete session (1, 2) ([#1590](https://github.com/datajoint/datajoint-python/issues/1590)). Upward, session (1, 2) reaches its subject but no surgery.
 
 ### S4. Renamed foreign key
 
