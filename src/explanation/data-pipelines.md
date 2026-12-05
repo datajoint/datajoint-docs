@@ -57,6 +57,9 @@ same direction: collapsing every module's tables into a single node must itself 
 > **All foreign key relationships within a schema MUST form a DAG.**
 >
 > **Dependencies between schemas (foreign keys + imports) MUST also form a DAG.**
+>
+> **Master-part groups MUST also form a DAG:** with each master and its parts taken as one
+> node, no group depends on itself.
 
 This constraint is fundamental to DataJoint's design. It ensures:
 
@@ -64,6 +67,12 @@ This constraint is fundamental to DataJoint's design. It ensures:
 - **Clear lineage** — Every result traces back to its inputs
 - **Safe deletion** — Cascading deletes follow the DAG without cycles
 - **Predictable computation** — `populate()` can determine correct execution order
+
+A foreign key can reference only a table that is already declared, so foreign keys cannot
+form a cycle. Master-part groups need a check of their own: through 2.3, a part whose
+reference closed a cycle of groups was accepted by mistake
+([#1619](https://github.com/datajoint/datajoint-python/issues/1619)); from 2.4 its declaration
+raises an error ([Schema rules](../reference/specs/diagram.md#schema-rules-at-declaration)).
 
 ## The Relational Workflow Model
 

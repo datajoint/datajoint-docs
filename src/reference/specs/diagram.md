@@ -578,7 +578,7 @@ Every row of an owned part can be reached from its master row by `child` steps a
 
 Conversely, an entity-closed set is lift-closed and part-complete. So an `"enforce"` expansion `"down"` or `"up"` raises exactly when its rows are not entity-closed, and otherwise holds the rows of `"cascade"`. For `"both"`, only one direction of this holds: if neither stage raises, `D1(S) = D(S)` and then `U1(D(S)) = U(D(S))`, but a stage can raise although the final rows are entity-closed. For example, in [G1](traversal-shapes.md#g1-part-to-master-lift), the seed `Session.Trial & {"session_id": 3}` gives `D1 = {trial (3, 1)}`, a part row without its master, so the downward stage raises, although `U1` of it, trial (3, 1) and session 3, is the whole instance. A part row held without its master row is the only split possible downward, and a master row held without all its part rows the only split possible upward, which is why each check of `"enforce"` looks only for that one.
 
-**T8, ordering.** `topo_sort` succeeds if and only if the graph of groups `Q` is acyclic. The **graph of groups** `Q` is the table-level foreign-key graph with each master and its owned parts merged into a single node; a part that is not owned stays a node of its own.
+**T8, ordering.** `topo_sort` succeeds if and only if the graph of groups `Q` is acyclic. The **graph of groups** `Q` is the table-level foreign-key graph with each master and its owned parts merged into a single node; a part that is not owned stays a node of its own. In a valid schema, `Q` is acyclic ([Schema rules](#schema-rules-at-declaration)).
 
 `topo_sort` keeps each owned part right after its master, so it sorts the table graph after adding, for each owned part, an edge from each of the part's parents outside its group to its master. The master reaches each owned part along its owning chain, so a cycle in `Q` becomes a cycle in that graph. Conversely, a cycle in that graph cannot stay inside one group, because foreign keys between tables never form a cycle, so it maps to a cycle in `Q`.
 
@@ -594,10 +594,20 @@ These results assume that both operands are evaluated against the same database 
 
 ### Schema rules at declaration
 
+Every DataJoint schema, in every version, obeys two rules of acyclicity:
+
+- **Foreign keys form no cycle.** No table depends on itself through foreign keys.
+- **Master-part groups form no cycle.** Treat each master and the parts it owns as one node, the graph of groups `Q` ([T8](#derived-results)). The groups must not depend on each other in a cycle: no group depends on itself.
+
+A schema that breaks either rule is invalid. The second rule is what lets DataJoint keep each master and its parts together in every order it uses to delete, drop, or trace (T8).
+
 The declaration of a part table is checked before any table is created. Two rules apply.
 
-1. **A part must be owned.** It must reference its master in its primary key, directly or through owned sibling parts, possibly under renamed attributes. A part that references its master only through a secondary or nullable foreign key, or not at all, or only through a part that is not owned, is refused with `DataJointError` ([G6](traversal-shapes.md#g6-a-part-its-master-does-not-own)).
-2. **The graph of groups stays acyclic.** An owned part may reference its master, an owned part of the same master, or a table that does not depend on its master, with groups taken whole. A reference to any other table would make the group its own ancestor, and the declaration is refused with a message that names the part, the parent, and the cycle ([#1619](https://github.com/datajoint/datajoint-python/issues/1619); [X2](traversal-shapes.md#x2-group-cycle-refused-at-declaration)).
+1. **A part must be owned.** It must reference its master in its primary key, directly or through owned sibling parts, possibly under renamed attributes. A part that references its master only through a secondary or nullable foreign key, or not at all, or only through a part that is not owned, is refused with `DataJointError` ([#1619](https://github.com/datajoint/datajoint-python/issues/1619); [G6](traversal-shapes.md#g6-a-part-its-master-does-not-own)).
+2. **The graph of groups stays acyclic.** An owned part may reference its master, an owned part of the same master, or a table that does not depend on its master, with groups taken whole. A reference to any other table would make the group its own ancestor, and the declaration is refused with a `DataJointError` that names the part, the referenced table, and the cycle ([#1619](https://github.com/datajoint/datajoint-python/issues/1619); [X2](traversal-shapes.md#x2-group-cycle-refused-at-declaration)). Two masters whose owned parts reference each other's masters form such a cycle too.
+
+!!! version-changed "Fixed in 2.4"
+    Earlier versions did not check the second rule, and accepted a part whose reference closes a cycle of groups ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)). Such a schema was invalid all along: once it was declared, every cascading delete, every drop, `Diagram.trace()`, and `Schema.list_tables()` on the connection failed with a `networkx` error. 2.4 refuses the declaration.
 
 The following are **allowed**, and make the group an [iterating group](#iterating-groups):
 
@@ -605,13 +615,19 @@ The following are **allowed**, and make the group an [iterating group](#iteratin
 - a renamed reference from one part to a sibling part that points into another entity instance ([G4](traversal-shapes.md#g4-renamed-sibling-foreign-key-chained-across-three-instances));
 - owning chains that map the master's key onto different attributes of the part. The [tie-break](#owned-parts-and-entity-instances) chooses the owning attributes.
 
-Tables declared before 2.4 that break a rule are not refused when they load:
-
-- a part that is not owned loads with a warning, once per table and process, and is traversed as a plain table;
-- a schema whose graph of groups has a cycle loads with a warning. `expand()`, `cascade()`, `trace()`, `delete()`, and `drop()` raise `DataJointError`, naming the cycle, only when the tables they reach include it. `schema.drop()` is a drop of every table in the schema and raises the same way. Drawing the diagram and listing the schema's tables do not raise: they order the tables of the cycle by name.
+A part that is not owned, declared before 2.4, is not refused when it loads: it loads with a warning, once per table and process, and is traversed as a plain table.
 
 !!! version-changed "Changed in 2.4"
     Ownership decides which parts belong to a master's group ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)). In 2.3, every part was grouped with its master by its table name, and a part that its master does not own was accepted. A part its master does not own, declared before 2.4, no longer brings its master into a delete with `part_integrity="cascade"`, and `"enforce"` never raises on its account.
+
+#### Invalid schemas created before 2.4
+
+A cycle of groups declared before 2.4 makes its schema invalid; it exists only because earlier versions did not check ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)). Such a schema still loads, so that the cycle can be found and repaired:
+
+- **Loading** logs a warning, once per cycle and process, that names the cycle and the repair: drop a part whose reference closes it.
+- **Listing and drawing** work. Listing the schema's tables and drawing its diagram order the tables of the cycle by name.
+- **Traversal that reaches the cycle raises.** `expand()`, `cascade()`, `trace()`, `delete()`, and `drop()` raise `DataJointError`, naming the cycle, when the tables they reach contain it: when those tables, with each master and its owned parts among them taken as one node, still form a cycle. `schema.drop()` is a drop of every table in the schema and raises the same way. Operations whose tables do not contain the cycle work as usual.
+- **Dropping the part that closes the cycle works,** because it is the repair. `Master.Part.drop(part_integrity="ignore")` reaches only the part and the tables that depend on it, which never include its master, so the tables it orders contain no cycle. `Master.Part.drop_quick()` also works, for a part that no other table references. Copy the part's rows first if they are still needed. To keep the reference, declare it on a table downstream of both the master and the referenced table, not on a part of the master.
 
 ### Computation
 

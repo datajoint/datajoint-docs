@@ -29,7 +29,7 @@ Each shape has a tiny schema, a few rows, one or more seeds, and the exact rows 
 | [G3](#g3-a-second-renamed-foreign-key-to-its-own-master) | A second, renamed foreign key to its own master | Allowed; only the owning reference lifts, and the group iterates |
 | [G4](#g4-renamed-sibling-foreign-key-chained-across-three-instances) | Renamed sibling foreign key, chained across three instances | Allowed; the group iterates across instances |
 | [G5](#g5-merge-table) | Merge table | A trace reaches the parts of an ancestor master |
-| [G6](#g6-a-part-its-master-does-not-own) | A part its master does not own | Refused at declaration; one declared earlier is a plain table |
+| [G6](#g6-a-part-its-master-does-not-own) | A part its master does not own | Refused at declaration from 2.4; one declared earlier is a plain table |
 | [G7](#g7-owned-part-of-part-with-renamed-attributes) | Owned part-of-part with renamed attributes | The lift renames the owning attributes |
 | [G8](#g8-owning-chains-that-disagree) | Owning chains that disagree | Allowed; the unrenamed master reference decides the instance |
 | [K1](#k1-seed-restricted-by-a-descendant) | Seed restricted by a descendant | Seeds are materialized before deleting |
@@ -39,7 +39,7 @@ Each shape has a tiny schema, a few rows, one or more seeds, and the exact rows 
 | [K5](#k5-empty-seeds) | Empty seeds | Nothing in, nothing out |
 | [K6](#k6-unrestricted-seed) | Unrestricted seed | All rows, and a warning for a dict that names no attribute |
 | [X1](#x1-unloaded-downstream-schema) | Unloaded downstream schema | Schemas are discovered through foreign keys |
-| [X2](#x2-group-cycle-refused-at-declaration) | Group cycle refused at declaration | The graph of groups stays acyclic |
+| [X2](#x2-group-cycle-refused-at-declaration) | Group cycle refused at declaration | An invalid schema in every version: the graph of groups stays acyclic |
 
 ---
 
@@ -613,7 +613,7 @@ class Probe(dj.Manual):
 
 `Probe.Channel` references its master only through a secondary foreign key, so the master does not own it.
 
-**Result.** From 2.4, declaring `Probe.Channel` raises `DataJointError` before any table is created: a part must reference its master in its primary key, directly or through owned sibling parts. A nullable reference, `-> [nullable] master`, or no reference to the master at all, is refused the same way. Moving the reference into the primary key, as `-> master` or renamed as `-> master.proj(host_id="probe_id")`, makes the part owned.
+**Result.** From 2.4, declaring `Probe.Channel` raises `DataJointError` before any table is created ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)): a part must reference its master in its primary key, directly or through owned sibling parts. A nullable reference, `-> [nullable] master`, or no reference to the master at all, is refused the same way. Moving the reference into the primary key, as `-> master` or renamed as `-> master.proj(host_id="probe_id")`, makes the part owned.
 
 A part like this declared before 2.4 loads with a warning, once per table and process, and is traversed as a plain table: no lift and no entity instance. With these rows:
 
@@ -900,6 +900,10 @@ class Score(dj.Manual):
 
 ### X2. Group cycle refused at declaration
 
+This is not a schema to traverse: it breaks a rule of every DataJoint schema, that master-part groups do not depend on each other in a cycle ([Schema rules](diagram.md#schema-rules-at-declaration)). It shows the two shapes of [#1619](https://github.com/datajoint/datajoint-python/issues/1619) that close such a cycle; each raises at declaration.
+
+**An owned part that references a table downstream of its own master.**
+
 ```python
 @schema
 class Session(dj.Manual):
@@ -944,11 +948,53 @@ class Session(dj.Manual):
         """
 ```
 
-**Result.** Declaring `Session.Note` raises `DataJointError` before any table is created. The message names the part (`Session.Note`), its parent (`Review`), and the cycle: `Session` → `Review` → `Session.Note`, which belongs to `Session`'s group. No rows change.
+**Result.** Declaring `Session.Note` raises `DataJointError` before any table is created. The message names the part (`Session.Note`), the referenced table (`Review`), and the cycle: `Session` → `Review` → `Session.Note`, which belongs to `Session`'s group. No rows change.
 
-A schema declared before 2.4 that already has such a cycle loads with a warning. `expand()`, `cascade()`, `trace()`, `delete()`, and `drop()` raise `DataJointError`, naming the cycle, when the tables they reach include it.
+**Two masters whose parts reference each other's masters.**
 
-**Why.** `Session.Note` is owned, because `-> master` is in its primary key. An owned part may reference its master, an owned part of the same master, or a table that does not depend on its master, with groups taken whole ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)). `Review` depends on `Session`, so `Session.Note` would make the group its own ancestor: a cycle in the graph of groups `Q`, and DataJoint could no longer order these tables for delete, drop, or trace (T8). Two groups whose owned parts reference each other's masters form the same kind of cycle and are refused the same way. A part that is not owned is refused at declaration ([G6](#g6-a-part-its-master-does-not-own)); one declared before 2.4 is a plain table, so its references cannot close a group cycle.
+```python
+@schema
+class Rig(dj.Manual):
+    definition = """
+    rig_id : int32
+    """
+
+
+@schema
+class Protocol(dj.Manual):
+    definition = """
+    protocol_id : int32
+    """
+
+    class Approved(dj.Part):
+        definition = """
+        -> master
+        -> Rig
+        """
+```
+
+Later, a new part is added to `Rig` that references `Protocol`:
+
+```python
+@schema
+class Rig(dj.Manual):
+    definition = """
+    rig_id : int32
+    """
+
+    class Default(dj.Part):
+        definition = """
+        -> master
+        ---
+        -> Protocol
+        """
+```
+
+**Result.** Declaring `Rig.Default` raises `DataJointError` before any table is created. The message names the part (`Rig.Default`), the referenced table (`Protocol`), and the cycle: `Rig` → `Protocol.Approved`, which belongs to `Protocol`'s group, → `Rig.Default`, which belongs to `Rig`'s group. No foreign key closes a cycle between tables; the cycle is between the two groups.
+
+**Why.** Both new parts are owned, because `-> master` is in their primary keys. An owned part may reference its master, an owned part of the same master, or a table that does not depend on its master, with groups taken whole. `Review` depends on `Session`, so `Session.Note` would make `Session`'s group its own ancestor. `Protocol`'s group depends on `Rig` through `Protocol.Approved`, so `Rig.Default` would make each group the other's ancestor. Either way the graph of groups `Q` would have a cycle, and DataJoint could not order these tables for delete, drop, or trace (T8). A part that is not owned is refused at declaration too ([G6](#g6-a-part-its-master-does-not-own)); one declared before 2.4 is a plain table, so its references cannot close a cycle of groups.
+
+**Created before 2.4.** Earlier versions accepted both declarations by mistake, because they did not check ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)). A schema that holds such a cycle is invalid. In 2.4 it loads with a warning that names the cycle and the repair; listing its tables and drawing its diagram work. Any traversal whose tables contain the cycle raises `DataJointError` naming it: `Session.delete()` and `dj.Diagram.trace(Review)` both do, while operations on tables outside the cycle work. Dropping the part that closes the cycle works and repairs the schema: `Session.Note.drop(part_integrity="ignore")` reaches only `Session.Note`, so the tables it orders contain no cycle ([Invalid schemas created before 2.4](diagram.md#invalid-schemas-created-before-24)).
 
 ---
 

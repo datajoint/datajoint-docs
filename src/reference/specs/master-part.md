@@ -76,7 +76,9 @@ The `-> master` reference:
 
 ### 1.5 Ownership
 
-A part must reference its master **in its primary key**, directly (`-> master`, possibly renamed, as `-> master.proj(m_id="session_idx")`) or through another part of the same master that does. The master then **owns** the part. A part that references its master only through a secondary or nullable foreign key, or not at all, is refused at declaration with `DataJointError`, before any table is created.
+A part must reference its master **in its primary key**, directly (`-> master`, possibly renamed, as `-> master.proj(m_id="session_idx")`) or through another part of the same master that does. The master then **owns** the part. A part that references its master only through a secondary or nullable foreign key, or not at all, is refused at declaration with `DataJointError`, before any table is created ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)).
+
+A master and the parts it owns form a **group**, which acts as one node in the schema's graph. The groups must not depend on each other in a cycle, just as tables must not depend on each other through foreign keys in a cycle. A part may reference its master, another part the same master owns, or a table that does not depend on its master. A part that references a table downstream of its own master, or two masters whose parts reference each other's masters, would form a cycle, and the declaration raises `DataJointError` naming the part, the referenced table, and the cycle ([Schema rules](diagram.md#schema-rules-at-declaration)).
 
 The part's attributes that carry the master's key are its **owning attributes**. A master row and the part rows whose owning attributes equal its key form one **entity instance**: they are inserted together and deleted together. When a part references its master in its primary key more than once, an owning chain with no renamed reference (`-> master`, or a reference to a part owned that way) decides the owning attributes. The [Diagram specification](diagram.md#owned-parts-and-entity-instances) gives the full rule, and the references a part may make to other rows of its own master or of a sibling part.
 
@@ -102,7 +104,10 @@ class Session(dj.Manual):
 ```
 
 !!! version-changed "Changed in 2.4"
-    A part that its master does not own is refused at declaration. Through 2.3 it was accepted. One declared earlier still loads, with a warning, and behaves as a plain table: deleting it with `part_integrity="cascade"` does not delete its master, and `"enforce"` never raises on its account.
+    A part that its master does not own is refused at declaration ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)). Through 2.3 it was accepted. One declared earlier still loads, with a warning, and behaves as a plain table: deleting it with `part_integrity="cascade"` does not delete its master, and `"enforce"` never raises on its account.
+
+!!! version-changed "Fixed in 2.4"
+    Earlier versions did not check that groups form no cycle, and accepted by mistake a part whose reference closes one ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)). 2.4 refuses it at declaration. A schema created earlier with such a cycle loads with a warning and can be repaired by dropping that part ([Invalid schemas created before 2.4](diagram.md#invalid-schemas-created-before-24)).
 
 ### 1.6 In Diagrams
 
