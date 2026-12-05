@@ -280,7 +280,7 @@ class Spectrum(dj.Computed):
     definition = """
     -> Recording
     ---
-    spectrum : longblob
+    spectrum : <blob>
     """
 
     class Bin(dj.Part):

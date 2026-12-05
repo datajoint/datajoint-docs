@@ -74,6 +74,40 @@ The `-> master` reference:
 - Creates foreign key constraint to master
 - Enforces ON DELETE RESTRICT (by default)
 
+### 1.5 Ownership
+
+A part must reference its master **in its primary key**, directly (`-> master`, possibly renamed, as `-> master.proj(m_id="session_idx")`) or through another part of the same master that does. The master then **owns** the part. A part that references its master only through a secondary or nullable foreign key, or not at all, is refused at declaration with `DataJointError`, before any table is created.
+
+The part's attributes that carry the master's key are its **owning attributes**. A master row and the part rows whose owning attributes equal its key form one **entity instance**: they are inserted together and deleted together. When a part references its master in its primary key more than once, the unrenamed `-> master` decides the owning attributes. The [Diagram specification](diagram.md#owned-parts-and-entity-instances) gives the full rule, and the references a part may make to other rows of its own master or of a sibling part.
+
+```python
+@schema
+class Session(dj.Manual):
+    definition = """
+    subject_id : varchar(16)
+    session_idx : int16
+    """
+
+    class Trial(dj.Part):          # owned: -> master in the primary key
+        definition = """
+        -> master
+        trial_idx : int32
+        """
+
+    class Lick(dj.Part):           # owned through Trial, an owned part
+        definition = """
+        -> Session.Trial
+        lick_idx : int32
+        """
+```
+
+!!! version-changed "Changed in 2.4"
+    A part that its master does not own is refused at declaration. Through 2.3 it was accepted. One declared earlier still loads, with a warning, and behaves as a plain table: deleting it with `part_integrity="cascade"` does not delete its master, and the `"enforce"` check skips it.
+
+### 1.6 In Diagrams
+
+`dj.Diagram` draws a master and its parts in one shaded, unlabeled group, and names each part without its master's prefix inside it (`Trial`, not `Session.Trial`). See [Master-Part Grouping](diagram.md#master-part-grouping) in the Diagram specification.
+
 ---
 
 ## 2. Integrity Constraints
@@ -173,6 +207,53 @@ class ProcessedSession(dj.Computed):
         self.insert1({**key, 'n_trials': len(trials)})
         self.TrialResult.insert(results)
 ```
+
+#### Parts carry new dimensions
+
+An auto-populated master introduces new dimensions only through its parts. A `Computed` or `Imported` table's primary key comes entirely from its dependencies, because `populate()` calls `make()` once per key of its key source. When one `make()` call produces several results that each need an identifier, that identifier goes in a part table, and the master row records the call as a whole.
+
+The master row is also what records that the computation ran. A computation that yields zero items still inserts its master row, with no part rows. If the items were stored in the master table itself, a call that yields none would leave no row, and its key would be computed again on every `populate()`.
+
+A part's key does one of two things:
+
+- **It adds an attribute**, a new dimension, as `blob_idx` does below. The part is underlined in the diagram, and the edge from its master is thin.
+- **It adds no attribute of its own**, because it has one row per row of another table, as `Spectrum` below has one row per `Scan`. The edge from that table is thick, and the part is not underlined.
+
+```python
+@schema
+class Detection(dj.Computed):
+    definition = """
+    -> Image
+    ---
+    num_blobs : int32
+    """
+
+    class Blob(dj.Part):
+        definition = """
+        -> master
+        blob_idx : int32      # a new dimension within the detection
+        ---
+        x : float32
+        y : float32
+        """
+
+
+@schema
+class Analysis(dj.Computed):
+    definition = """
+    -> Recording
+    """
+
+    class Spectrum(dj.Part):
+        definition = """
+        -> master
+        -> Recording.Scan     # one spectrum per scan of the recording
+        ---
+        power : <blob>
+        """
+```
+
+See [Entity Integrity](../../explanation/entity-integrity.md#autopopulated-tables-introduce-dimensions-only-through-part-tables) for the rule and its reasoning.
 
 ---
 
