@@ -279,7 +279,7 @@ def delete(self, part_integrity: str = "enforce", ...) -> int
 | Value | Behavior |
 |-------|----------|
 | `"enforce"` | (default) Error if parts deleted without masters |
-| `"ignore"` | Follow foreign keys only, and allow deleting parts without their masters. Breaks entity integrity on purpose: can split entity instances, and logs a warning when it does; never leaves a row that references a deleted one |
+| `"ignore"` | Follow foreign keys only, and allow deleting parts without their masters. Breaks entity integrity on purpose: can split entity instances, and building the cascade logs a warning when it does; never leaves a row that references a deleted one |
 | `"cascade"` | Also delete masters when parts are deleted |
 
 ### 4.3 Default Behavior (enforce)
@@ -320,7 +320,7 @@ Going down, a master row always brings all its part rows, so a part row without 
 
 `"ignore"` breaks entity integrity on purpose: a master row can stay with only some, or none, of its part rows. Use it only when you intend to split a master from its parts, for example to remove a few invalid part rows from an entity you keep. Like inserting directly into an auto-populated table with `allow_direct_insert=True`, changing a row with `update1()`, or `delete_quick()` on a part table, it bypasses the pipeline's integrity rules: each such delete is a deliberate exception, for the pipeline's overall QA process to review ([Data Manipulation](data-manipulation.md#41-delete-method)).
 
-When the delete does split an entity instance, it logs a warning before it deletes any row, naming each part table it splits, its master table, and the number of master rows that stay while losing part rows ([The `"ignore"` warning](diagram.md#delete)).
+When the delete does split an entity instance, building its cascade logs a warning, before any row is deleted, naming each part table it splits, its master table, and the number of master rows concerned. The delete itself does not warn again ([The `"ignore"` warning](diagram.md#the-ignore-warning)).
 
 The delete is `dj.Diagram.cascade(..., part_integrity="ignore").delete()`: the cascade follows foreign keys only, so it leaves no row that references a deleted one, but it does not keep master-part groups whole.
 
