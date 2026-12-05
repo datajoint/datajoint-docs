@@ -88,6 +88,9 @@ The trace stays symbolic: no rows are read until a node is indexed, counted, or 
 
 The primary user-facing operation. Returns the table pre-restricted to its rows in the trace. For a class, the result is an instance of that class, so its methods and part-table attributes keep working.
 
+!!! version-changed "Changed in 2.4"
+    A class key returns an instance of the user's class, `T() & condition`. Through 2.3.7, it returned a `FreeTable`.
+
 ```python
 trace = dj.Diagram.trace(MyChild & key)
 session = trace[Session]              # QueryExpression: Session restricted to the rows MyChild & key depends on
@@ -108,9 +111,9 @@ Requesting a table that is not a node of the trace raises `DataJointError`. A no
 
 | Method | Behavior |
 |---|---|
-| `trace.counts()` | `dict[str, int]` mapping each node's full table name (e.g. `` `imaging`.`subject` ``) to its row count. Includes the seed. Mirror of `cascade.counts()`. |
+| `trace.counts()` | `dict[str, int]` mapping each node's full table name (e.g. `` `imaging`.`subject` ``) to its row count. Includes the seed. Mirror of `cascade.counts()`. Counts all nodes in one query (from 2.4; through 2.3.7, one query per node). |
 | `iter(trace)` | Iterate over pre-restricted `FreeTable`s in topological order (parents first). |
-| `trace.prune()` | Remove nodes with zero rows. Allowed on traces, unlike cascades (new in 2.4). |
+| `trace.prune()` | Remove nodes with zero rows. Allowed on traces, unlike cascades (from 2.4; through 2.3.7 it raised on traces). |
 | `trace1 + trace2` | For two traces, the union of their rows, table by table (new in 2.4). |
 
 All `QueryExpression` operators (`join`, `aggr`, `proj`, `restrict`, `&`, `*`) work on the values returned by `trace[T]`. The trace is a *view* into the graph; the returned `QueryExpression`s are first-class.
@@ -224,7 +227,7 @@ An entity instance in `U(S_k)` is whole. If a primary-key parent is a part row, 
 
 A table in this set can hold zero rows for a key; indexing it returns an empty expression. Requesting any other table raises `DataJointError`:
 
-- tables that are not ancestors of `self`;
+- tables outside this set;
 - `self`'s own table and parts, which `make()` writes. Read nothing from them in `make()`;
 - tables reached only through `self`'s secondary foreign keys, or through its parts' references to tables other than `self` and its parts, and the tables above them. These are **made references**: `make()` chooses their values, so they are not known before it runs. Read such a table by its declared key, `(Model & {"model_id": model_id}).fetch1()`, and store that key in the new row, which then references the row it read. The error message says so.
 

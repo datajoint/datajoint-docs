@@ -93,8 +93,8 @@ dj.Diagram(ComputedTable) - 10
 
 **Note:** Order matters. `diagram + 1 - 1` may differ from `diagram - 1 + 1`.
 
-!!! version-added "New in 2.4"
-    On a diagram returned by `expand()`, `cascade()`, or `trace()`, only `d1 + d2` of two diagrams with the same direction is defined; the other operators raise. See [Expanded diagrams](#expanded-diagrams).
+!!! version-changed "Changed in 2.4"
+    On a diagram returned by `expand()`, `cascade()`, or `trace()`, only `d1 + d2` of two diagrams with the same direction is defined; the other operators raise. Through 2.3.7, the operators applied to diagrams returned by `cascade()` and `trace()` as well, and `d1 + d2` dropped the right operand's restrictions. See [Expanded diagrams](#expanded-diagrams).
 
 ### Collapsing Schemas
 
@@ -134,13 +134,13 @@ A diagram can compute, for a restricted table, the rows a delete must remove, th
 ### `Diagram.expand()` (class method)
 
 ```python
-dj.Diagram.expand(seed, direction="down")
+dj.Diagram.expand(seed, direction)
 ```
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `seed` | QueryExpression | — | One table with any restriction (see [Seeds](#seeds)) |
-| `direction` | str | `"down"` | `"down"`, `"up"`, or `"both"` |
+| `direction` | str | — (required) | `"down"`, `"up"`, or `"both"`. There is no default, because the three directions select very different rows. |
 
 **Returns:** a `Diagram` whose nodes are the tables the expansion can reach, each holding the rows of that table in the expansion.
 
@@ -185,7 +185,10 @@ The preview of `(table_expr).delete(part_integrity=...)`: `expand(table_expr, "d
     `Diagram.cascade()` checks `part_integrity="enforce"` itself. Through 2.3.6, the preview never raised this error; only `Table.delete()` checked, after deleting.
 
 !!! version-changed "Changed in 2.4"
-    With `"cascade"`, a master joins the delete only if one of its part rows did ([#1591](https://github.com/datajoint/datajoint-python/issues/1591)). The `"enforce"` check is unchanged from 2.3.7, except that it applies only to [owned parts](#owned-parts-and-entity-instances).
+    - The `"enforce"` check is unchanged from 2.3.7, except that it applies only to [owned parts](#owned-parts-and-entity-instances).
+    - The preview is symbolic. Through 2.3.7, `cascade()` read the keys of every lifted master, and of every seed restricted by a subquery, while it was built. From 2.4 it reads rows while it is built only for [iterating groups](#iterating-groups) and `dj.Top` seeds, and a delete [materializes](#materialization-at-delete-time) the rest inside its transaction.
+
+    Kept from 2.3.5: with `"cascade"`, a master joins the delete only if one of its part rows did ([#1591](https://github.com/datajoint/datajoint-python/issues/1591)).
 
 ```python
 # Preview the impact of a delete across all loaded schemas
@@ -223,7 +226,7 @@ Returns table `T` restricted to its rows in the expansion, in every direction:
 The condition names exactly `T`'s primary key, so the result can be restricted further, fetched, or used as a new seed. Indexing raises `DataJointError` if `T` is not a node of the diagram. A node can hold zero rows; indexing it returns an empty expression.
 
 !!! version-changed "Changed in 2.4"
-    In 2.3, indexing worked only on diagrams returned by `trace()`.
+    A class key returns an instance of the user's class, `T() & condition`. Through 2.3.7, it returned a `FreeTable`, and indexing worked only on diagrams returned by `trace()`.
 
 ### `counts()`
 
@@ -235,10 +238,15 @@ Returns the number of rows each node holds, without modifying data. All nodes ar
 
 **Returns:** `dict[str, int]` — full table name to row count. Nodes with no rows map to 0.
 
+On a diagram restricted with the deprecated `restrict()`, `counts()` counts the restricted tables.
+
 ```python
 counts = dj.Diagram.cascade(Session & {"subject_id": 1}).counts()
 # {'`lab`.`session`': 3, '`lab`.`trial`': 45, '`lab`.`processed_data`': 45}
 ```
+
+!!! version-changed "Changed in 2.4"
+    All nodes are counted in one query. Through 2.3.7, `counts()` ran one query per node.
 
 ### `prune()`
 
@@ -246,9 +254,14 @@ counts = dj.Diagram.cascade(Session & {"subject_id": 1}).counts()
 diag.prune()
 ```
 
-Removes the nodes that hold zero rows from the diagram. No table or data is modified. On a diagram that was not expanded, it removes physically empty tables.
+Removes the nodes that hold zero rows from the diagram. No table or data is modified; `prune()` queries the database for the counts. On a diagram that was not expanded, it removes physically empty tables. After the deprecated `restrict()`, it removes the tables whose restricted query selects no rows; the underlying graph is kept, so later `restrict()` calls can still seed at any table of the diagram.
+
+**Returns:** a new `Diagram` without the empty nodes.
 
 **Constraints:** `prune()` raises on a `down` diagram, including any diagram returned by `cascade()`. A delete must keep every table it can reach, because a table that is empty when the diagram is built can gain rows before the delete runs. `prune()` is allowed on `up` and `both` diagrams.
+
+!!! version-changed "Changed in 2.4"
+    `prune()` is allowed on `up` diagrams, including those returned by `trace()`. Through 2.3.7, it raised on any diagram returned by `cascade()` or `trace()`.
 
 ```python
 # Export region around one subject, without empty tables
@@ -279,7 +292,28 @@ Each iteration yields a `FreeTable` restricted to the node's rows. Only nodes in
 diag.restrict(table_expr)
 ```
 
-Restricts a full diagram for export: the restriction propagates downstream, and where several restricted ancestors meet, a row is kept only if it matches all of them (AND). The full diagram is preserved, including ancestors and unrelated tables, so `restrict()` can be chained from other seeds. It cannot be called on a diagram produced by `cascade()`.
+Restricts a full diagram for export: the restriction propagates downstream, and where several restricted ancestors meet, a row is kept only if it matches all of them (AND). The full diagram is preserved, including ancestors and unrelated tables, so `restrict()` can be chained from other seeds.
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `table_expr` | QueryExpression | — | A restricted table expression |
+
+**Returns:** a new `Diagram` with the restriction applied. The graph is not trimmed.
+
+**Constraints:**
+
+- Chainable: each call adds the conditions of another seed, and the conditions that meet at a table combine with AND.
+- Cannot be called on a diagram produced by `cascade()`, `trace()`, or `expand()`.
+- `table_expr.full_table_name` must be a node of the diagram.
+
+```python
+# Chain restrictions from two seeds (AND where they meet)
+restricted = (
+    dj.Diagram(schema)
+    .restrict(Subject & {"species": "mouse"})
+    .restrict(Session & "session_date > '2024-01-01'")
+)
+```
 
 ### Unloaded schemas
 
@@ -329,8 +363,10 @@ The **owning attributes** of an owned part are the part's attributes that its ow
 
 A part can have several owning chains, and they can map the master's key onto different attributes. Its owning attributes then come from:
 
-1. a reference to the master in its primary key that is not renamed (`-> master`), if it has one;
+1. an owning chain with no renamed reference in it, which maps the master's key onto the master's own attribute names: `-> master`, or a reference to an owned part that is itself owned this way, if it has one;
 2. otherwise, the owning reference whose attributes come first in the part's heading, which follows the order of the definition.
+
+Owning chains of the first kind all map the master's key onto the same attributes, so they never disagree with each other.
 
 The other owning chains remain ordinary references. They make the group an [iterating group](#iterating-groups).
 
@@ -390,7 +426,7 @@ Each exists, because an intersection of sets closed downward (or upward) is clos
 | `"ignore"` | `D1(S)`. A part row can be deleted while its master and sibling part rows stay. |
 | `"enforce"` (default) | `D1(S)`, if it is **lift-closed**: it contains `master(r)` for every owned part row `r` in it. Otherwise `Diagram.cascade()` and `Table.delete()` raise before deleting anything, naming a part table and its master. |
 
-By T7, `enforce` deletes `D(S)` when the entity-instance step would add nothing to `D1(S)`, and refuses otherwise. `"cascade"` and `"enforce"` therefore never split an entity instance; `"ignore"` can, and the caller is responsible for the consequences.
+By T7, `enforce` deletes `D(S)` when the entity-instance step would add nothing to `D1(S)`, and refuses otherwise. `"cascade"` and `"enforce"` therefore never split an entity instance, also when other sessions insert rows during the delete ([Concurrency](#concurrency)); `"ignore"` can, and the caller is responsible for the consequences.
 
 #### Trace
 
@@ -470,10 +506,10 @@ The following are **allowed**, and make the group an [iterating group](#iteratin
 Tables declared before 2.4 that break a rule are not refused when they load:
 
 - a part that is not owned loads with a warning, once per table and process, and is traversed as a plain table;
-- a schema whose graph of groups has a cycle loads with a warning. `expand()`, `cascade()`, `trace()`, `delete()`, and `drop()` raise `DataJointError`, naming the cycle, only when the tables they reach include it.
+- a schema whose graph of groups has a cycle loads with a warning. `expand()`, `cascade()`, `trace()`, `delete()`, and `drop()` raise `DataJointError`, naming the cycle, only when the tables they reach include it. `schema.drop()` is a drop of every table in the schema and raises the same way. Drawing the diagram and listing the schema's tables do not raise: they order the tables of the cycle by name.
 
 !!! version-changed "Changed in 2.4"
-    Ownership decides which parts belong to a master's group ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)). In 2.3, every part was grouped with its master by its table name, and a part that its master does not own was accepted. A part-of-part chain with renamed attributes now lifts to its master ([G7](traversal-shapes.md#g7-owned-part-of-part-with-renamed-attributes)). A part its master does not own, declared before 2.4, no longer brings its master into a delete with `part_integrity="cascade"`, and the `enforce` check skips it.
+    Ownership decides which parts belong to a master's group ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)). In 2.3, every part was grouped with its master by its table name, and a part that its master does not own was accepted. A part its master does not own, declared before 2.4, no longer brings its master into a delete with `part_integrity="cascade"`, and the `enforce` check skips it.
 
 ### Computation
 
@@ -483,8 +519,8 @@ The engine computes the rows above as restrictions on tables, without reading th
 
 The nodes of an expanded diagram are the tables that can hold rows of the expansion, whether or not they do for this seed:
 
-- `down`: the seed's table, every table reached from it by following foreign keys from parent to child, and the master and all owned parts of every group that has a reached member;
-- `up`: the same, following foreign keys from child to parent. These are the ancestors of the seed's group in the graph of groups, each group taken whole, so they include the parts of every ancestor master and the ancestors of those parts;
+- `down`: the seed's node in the [graph of groups](#derived-results) `Q` (its group, or the seed's table if it belongs to none) and that node's descendants in `Q`, each group taken whole: its master and all its owned parts. So they include the master of every owned part reached through a foreign key, and that master's descendants, such as `Review` in [G1](traversal-shapes.md#g1-part-to-master-lift) and `Report` in [G7](traversal-shapes.md#g7-owned-part-of-part-with-renamed-attributes);
+- `up`: the seed's node in `Q` and its ancestors in `Q`, each group taken whole, so they include the parts of every ancestor master and the ancestors of those parts;
 - `both`: the `up` node set of the `down` node set;
 - `D1` (`cascade()` with `"enforce"` or `"ignore"`): the `down` node set without the group step.
 
@@ -502,8 +538,10 @@ This is a row-value match on `e`'s attributes, so a child row with a NULL in any
 
 **The copy shortcut.** A term of `R(P)` that is **literal keys** (a dict, a list of dicts, or the result of `.keys()`) may instead be applied to `C` unchanged, but only when every name in every key is an attribute of `e`, `e` is not renamed, and `e` is not nullable. Then each child row holds the same values under the same names as the parent row it references, and it references one, so the copied keys select exactly the children. A string condition or a query expression always crosses by restriction: it can name attributes the child holds for other reasons, or match on more attributes in the child than in the parent. [S3](traversal-shapes.md#s3-nullable-foreign-key-sharing-a-primary-key-column) shows the nullable case, [S4](traversal-shapes.md#s4-renamed-foreign-key) the renamed case, and [S7](traversal-shapes.md#s7-diamond-reached-through-a-secondary-foreign-key) a key on an attribute the child holds through a different parent.
 
-!!! note
-    The 2.3 engine copied the compiled SQL predicate of any condition whose attributes were among the foreign key's, including strings and query expressions. This caused rows to be deleted outside the cascade ([#1591](https://github.com/datajoint/datajoint-python/issues/1591)) and seeds to fail ([#1610](https://github.com/datajoint/datajoint-python/issues/1610), [#1784](https://github.com/datajoint/datajoint-python/issues/1784)). In 2.4 only literal keys are copied.
+!!! version-changed "Changed in 2.4"
+    Only literal keys are copied. 2.3.7 also copies a string condition, such as `"subject_id = 2"`, across an unrenamed foreign key in the child's primary key that carries every attribute the condition names; from 2.4 such a condition crosses by restriction and selects the same rows.
+
+    Kept from 2.3.5 and 2.3.7: through 2.3.4, the engine copied the compiled SQL predicate of any condition whose attributes were among the foreign key's, which deleted rows outside the cascade ([#1590](https://github.com/datajoint/datajoint-python/issues/1590), [#1591](https://github.com/datajoint/datajoint-python/issues/1591)). 2.3.5 limited copying as above, and 2.3.7 replaced seeds restricted by a subquery or by `dj.Top` with the keys they select ([#1610](https://github.com/datajoint/datajoint-python/issues/1610), [#1784](https://github.com/datajoint/datajoint-python/issues/1784)).
 
 **Parallel foreign keys** combine with OR: a child row is reached if any of its foreign keys references a restricted row.
 
@@ -515,13 +553,13 @@ P & R(C).proj(<e's attributes in C, renamed to their names in P>)
 
 This selects the parent rows referenced by at least one restricted child row, and no parent through a child row whose `e` has a NULL column. A condition on the child is never copied to the parent: it describes child rows, and copied to the parent it would select parents that no restricted child references ([S2](traversal-shapes.md#s2-secondary-foreign-key), [S3](traversal-shapes.md#s3-nullable-foreign-key-sharing-a-primary-key-column)).
 
-The one shortcut upward applies to keys read from the child table itself (for example `(C & cond).keys()`) that include every attribute of `e`: these may be relabeled through `attr_map_e`. They name existing child rows, so the relabeled keys name exactly the referenced parents. A key dict written by the user may name rows that do not exist, so it crosses upward by restriction too ([K5](traversal-shapes.md#k5-empty-seeds)).
+The one shortcut upward applies to keys the engine read from the child table itself, while building or running the traversal: the keys that replace a `dj.Top` seed, the master keys read for an [iterating group](#iterating-groups), and keys [materialized](#materialization-at-delete-time) for a delete. Such keys that include every attribute of `e` may be relabeled through `attr_map_e`: they name existing child rows, so the relabeled keys name exactly the referenced parents. Every key that comes from the seed crosses upward by restriction, including the result of `.keys()`: the engine cannot tell it from a key dict written by hand, which may name rows that do not exist ([K5](traversal-shapes.md#k5-empty-seeds)).
 
 #### R2, the master lift
 
 For a master `M` and an owned part `Pi` with owning attributes `o1, o2, …` that map onto `M`'s key attributes `m1, m2, …`:
 
-- **lift:** `M & R(Pi).proj(m1="o1", m2="o2", …)` — the masters of the restricted part rows. For a part owned through `-> master`, this is `M & R(Pi).proj()`.
+- **lift:** `M & R(Pi).proj(m1="o1", m2="o2", …)` — the masters of the restricted part rows. For a part owned through `-> master`, the owning attributes are the master's own key attributes, and this is `M & R(Pi).proj(m1, m2, …)`, projected onto them.
 - **re-expand:** `Pi & R(M).proj(o1="m1", o2="m2", …)` — every part row of the restricted masters.
 
 Every owned part row holds its owning attributes, so the lift is one step, with no walk along the foreign keys between parts ([G2](traversal-shapes.md#g2-part-of-part-with-two-chains), [G7](traversal-shapes.md#g7-owned-part-of-part-with-renamed-attributes)). The lift uses the owning attributes only; a part's other references to its master are crossed by R1 ([G3](traversal-shapes.md#g3-a-second-renamed-foreign-key-to-its-own-master)). The lift is existential: a master joins only if at least one of its part rows did ([G1](traversal-shapes.md#g1-part-to-master-lift)).
@@ -545,7 +583,7 @@ A group is **iterating** when some foreign key between two of its tables does no
 - in [G4](traversal-shapes.md#g4-renamed-sibling-foreign-key-chained-across-three-instances), a `Carry` row of run 2 references a `Step` row of run 1 through `prev_run`, which is not an owning attribute of `Carry`;
 - a part with a second owning chain that maps the master's key onto attributes other than its owning attributes.
 
-An iterating group is closed by a **local fixpoint**: the engine repeats the group step, crossing the group's internal references by R1 and lifting and re-expanding, until the master keys stop growing. The rows are the same as the definitions give; only the number of steps differs. To know when to stop, the engine reads the group's master keys when the diagram is built. This is the only step of a traversal that reads rows before a delete, and it happens only for iterating groups. Every other group takes the one exact pass.
+An iterating group is closed by a **local fixpoint**: the engine repeats the group step, crossing the group's internal references by R1 and lifting and re-expanding, until the master keys stop growing. The rows are the same as the definitions give; only the number of steps differs. To know when to stop, the engine reads the group's master keys when the diagram is built. Apart from the keys of a `dj.Top` seed ([Seeds](#seeds)), this is the only step of a traversal that reads rows before a delete, and it happens only for iterating groups. Every other group takes the one exact pass.
 
 #### Seeds
 
@@ -553,7 +591,7 @@ An iterating group is closed by a **local fixpoint**: the engine repeats the gro
 - A projection of one restricted table, with or without renamed attributes, is accepted and stands for the rows of that table it selects. Joins, aggregations, unions, and `dj.U` expressions are refused as seeds; they can appear inside the restriction.
 - A `dj.Top` seed is first replaced by the primary keys it selects ([K4](traversal-shapes.md#k4-djtop-seed)).
 - A dict that names none of the table's attributes means all rows, as in any restriction ([Query Algebra §2.4](query-algebra.md#24-dictionary-conditions)). As a seed, it raises a warning ([K6](traversal-shapes.md#k6-unrestricted-seed)).
-- The seed's rows are what the database selects for the seed expression: the engine builds the seed's node from the seed expression's own SQL, not by applying its conditions again to another copy of the table. In particular, `expand` does not reinterpret SQL's `NOT IN` with a NULL in the list ([K3](traversal-shapes.md#k3-seed-kinds-give-the-same-rows)).
+- The seed's rows are the rows the database selects for the seed expression: the engine builds the seed's node from the seed expression's own SQL, not by applying its conditions again to another copy of the table, and it does not rewrite the seed's conditions. A complement such as `Session - Flag` selects what its compiled form selects ([K3](traversal-shapes.md#k3-seed-kinds-give-the-same-rows)).
 - Literal keys and live conditions give the same rows ([K3](traversal-shapes.md#k3-seed-kinds-give-the-same-rows)).
 
 #### The plan
@@ -567,15 +605,20 @@ Traversal and preview (`counts()`, iteration, `d[T]`) stay symbolic, apart from 
 Before the first DELETE, inside the delete's transaction, the engine therefore **materializes** each node whose own terms read a table deleted no later than the node itself, replacing its restriction by the keys it selects:
 
 - every lifted master, because a part is deleted before its master;
-- every seed whose restriction reads another table or its own table, through a subquery or a query expression ([K1](traversal-shapes.md#k1-seed-restricted-by-a-descendant), [K2](traversal-shapes.md#k2-self-referencing-seed)).
+- every seed whose restriction reads another table or its own table, through a subquery or a query expression ([K1](traversal-shapes.md#k1-seed-restricted-by-a-descendant), [K2](traversal-shapes.md#k2-self-referencing-seed));
+- with `part_integrity="enforce"`, every master whose parts the check compares, that is, owned parts the delete reaches through a reference other than their owning chain. The check then compares the reached part rows with these keys, and those parts are deleted as the re-expansion of these keys ([Concurrency](#concurrency)).
 
-The terms a node inherits through R1 from a parent are safe: the parent is deleted after its children, so it still holds its rows. Materialized keys are held on the database server where it allows, and otherwise applied in chunks. The rows deleted are the rows the preview holds, unless the data change in between.
+The terms a node inherits through R1 from a parent are safe: the parent is deleted after its children, so it still holds its rows. A master reached only through R1 therefore stays symbolic. Materialized keys are held on the database server where it allows, and otherwise applied in chunks. The rows deleted are the rows the preview holds, unless the data change in between.
 
 #### Concurrency
 
-- Part rows are deleted as the re-expansion of their materialized master keys. A part row inserted by another session after that DELETE makes the master's DELETE fail on its foreign key (`ON DELETE RESTRICT`), so the transaction rolls back and the part row is never left without its master.
+- With `"cascade"` and `"enforce"`, each owned part is deleted as the re-expansion of its master's restriction, never by the terms it reached on its own. That restriction is materialized when it holds a lift (`"cascade"`) or when the `enforce` check compares the master's parts; otherwise it inherits its terms from parents that are deleted after it. So a part row that another session inserts during the delete is deleted only together with its master:
+    - if the part row's master is not being deleted, the row stays; if it references a row that is being deleted, that row's DELETE fails on its foreign key (`ON DELETE RESTRICT`);
+    - if its master is being deleted and the part DELETE has already run, the master's DELETE fails on the part's foreign key.
+
+    Either way the transaction rolls back, and no entity instance is split.
 - The foreign-key error message names concurrent inserts and tables the connection cannot see as the likely causes.
-- `enforce` checks `D1(S)` before any DELETE. Once the check passes, the rows are `D(S)` by T7.
+- `enforce` checks `D1(S)` before any DELETE, against the materialized master keys. When the check passes, the rows are `D(S)` at that moment, by T7; the rule above keeps it so until the commit.
 
 ### Expanded diagrams
 
@@ -590,7 +633,12 @@ A diagram returned by `expand()`, `cascade()`, or `trace()` is an **expanded dia
 - **`prune()`** raises for `down`, including `cascade()`, and is allowed for `up` and `both`.
 
 !!! version-changed "Changed in 2.4"
-    In 2.3, copying a diagram dropped its direction, and `d1 + d2` silently dropped the right operand's restrictions.
+    Through 2.3.7:
+
+    - copying a diagram dropped its direction, and `d1 + d2` silently dropped the right operand's restrictions;
+    - `d[T]` worked only on diagrams returned by `trace()`, and returned a `FreeTable` for a class key;
+    - `counts()` ran one query per node;
+    - `prune()` raised on diagrams returned by `trace()` as well as `cascade()`.
 
 ### Retiring `restrict`
 
@@ -749,6 +797,7 @@ A master and its parts are one entity: a master row and its part rows are insert
 
 - **Grouping.** Within its schema's cluster, a master and its parts that the diagram shows are enclosed in a nested, unlabeled cluster with a light fill (`#F3F5F8` in the light theme, `#2A313D` in the dark theme) and no border. Edges are drawn over it.
 - **Part labels.** Inside the group, a part shows its own name only (`Scan`, not `Acquisition.Scan`), because the group carries the membership. A part shown without its master is labeled `Master.Part`.
+- **Ownership.** The group holds the parts the master [owns](#owned-parts-and-entity-instances), the same group that delete and trace use. From 2.4, a part its master does not own, declared before 2.4, is drawn outside the group and labeled `Master.Part` ([G6](traversal-shapes.md#g6-a-part-its-master-does-not-own)).
 - **Layout.** The master and its parts share a rank, so the direction of the layout reads as derivation and the other direction as containment. A part that references a sibling part is left off that rank, so the chain inside the group descends.
 - **Edges.** A master-to-part edge follows the ordinary [weight rule](#edge-styles). A part almost always adds a key attribute, so the edge is thin, and the part is underlined when it introduces a dimension.
 
