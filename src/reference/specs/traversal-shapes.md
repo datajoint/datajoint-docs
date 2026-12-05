@@ -462,7 +462,7 @@ In each `part_integrity` mode, *down* from `Session & {"session_id": 1}` and *up
 | `"enforce"` | Raises: `D1` holds link (3, 1), reached through `other_session`, without session 3 | `Session.Link`: (1, 1)<br>`Session`: 1, 2. Does not raise: session 1's only link is held, and session 2 has none |
 | `"ignore"` | `Session`: 1<br>`Session.Link`: (1, 1), (3, 1) | The same rows as `"enforce"` |
 
-`Diagram.cascade(Session & {"session_id": 1})`, with its default `"enforce"`, therefore raises, and so does `(Session & {"session_id": 1}).delete()`, before deleting anything. With `"ignore"`, the delete removes link (3, 1) and leaves session 3 without it. Upward, the check of `"enforce"` passes, and the rows equal those of `"cascade"`. With `"enforce"` and `"ignore"`, nothing iterates.
+`Diagram.cascade(Session & {"session_id": 1}, part_integrity="enforce")` therefore raises, and so does `(Session & {"session_id": 1}).delete()`, whose default is `"enforce"`, before deleting anything. With `"ignore"`, the delete removes link (3, 1) and leaves session 3 without it. Upward, the check of `"enforce"` passes, and the rows equal those of `"cascade"`. With `"enforce"` and `"ignore"`, nothing iterates.
 
 ### G4. Renamed sibling foreign key, chained across three instances
 

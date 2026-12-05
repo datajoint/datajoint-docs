@@ -12,7 +12,7 @@ Schema visualization as directed acyclic graphs, and traversal of the rows they 
 2. **Graph algebra**: A diagram is a set of tables, each holding a set of rows; set operators combine diagrams table by table
 3. **Visual encoding**: Table tiers distinguished by shape and color
 4. **Flexible layout**: Configurable direction and schema grouping
-5. **One traversal**: `cascade` and `trace` are aliases of `expand` downward and upward (`cascade` with its own `part_integrity` default), defined once in the [Traversal specification](#traversal-specification)
+5. **One traversal**: `cascade` and `trace` are aliases of `expand` downward and upward, with the same `part_integrity` default, `"cascade"`, defined once in the [Traversal specification](#traversal-specification)
 
 ---
 
@@ -227,21 +227,24 @@ dj.Diagram.expand(Session & {"subject_id": 1, "session_id": 2}, "up")[Subject]
 ### `Diagram.cascade()` (class method)
 
 ```python
-dj.Diagram.cascade(table_expr, part_integrity="enforce")
+dj.Diagram.cascade(table_expr, part_integrity="cascade")
 ```
 
-An alias of `expand(table_expr, "down", part_integrity=part_integrity)`, with `"enforce"` as its default. It is the preview of `(table_expr).delete(part_integrity=...)`: it loads every schema downstream of the seed and holds the rows the delete would remove. In every mode, the diagram it returns is closed downward and can be [deleted](#deleting-a-diagram) itself, and `(table_expr).delete(part_integrity=m)` is exactly `Diagram.cascade(table_expr, part_integrity=m).delete()`.
+An alias of `expand(table_expr, "down", part_integrity=part_integrity)`, with the same default, `"cascade"`. It is the preview of `(table_expr).delete(part_integrity=...)` for the same mode; because `Table.delete()` defaults to `"enforce"`, the preview of a plain `(table_expr).delete()` is `Diagram.cascade(table_expr, part_integrity="enforce")`. It it loads every schema downstream of the seed and holds the rows the delete would remove. In every mode, the diagram it returns is closed downward and can be [deleted](#deleting-a-diagram) itself, and `(table_expr).delete(part_integrity=m)` is exactly `Diagram.cascade(table_expr, part_integrity=m).delete()`.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `table_expr` | QueryExpression | — | The seed, e.g. `Session & {"subject_id": 1}` |
-| `part_integrity` | str | `"enforce"` | Master-part integrity policy |
+| `part_integrity` | str | `"cascade"` | Master-part integrity policy |
 
 | `part_integrity` | Rows | Splits an entity instance |
 |---|---|---|
-| `"cascade"` | `D(S)`, the same rows as `expand(table_expr, "down")` | Never |
-| `"enforce"` (default) | `D1(S)`, which then equals `D(S)`. Raises `DataJointError` while the diagram is built if `D1(S)` holds a part row without its master row | Never |
+| `"cascade"` (default) | `D(S)`, the same rows as `expand(table_expr, "down")` | Never |
+| `"enforce"` | `D1(S)`, which then equals `D(S)`. Raises `DataJointError` while the diagram is built if `D1(S)` holds a part row without its master row | Never |
 | `"ignore"` | `D1(S)`: the rows reached through foreign keys alone | Can: a part row without its master row and its other part rows |
+
+!!! version-changed "Changed in 2.4"
+    `Diagram.cascade()` defaults to `part_integrity="cascade"`, the same default as `expand()`. Through 2.3.7 it defaulted to `"enforce"`. `Table.delete()` keeps `"enforce"` as its default.
 
 `part_integrity` accepts only `"enforce"`, `"ignore"`, or `"cascade"`; any other value raises `ValueError`. The modes are defined under [`part_integrity` in each direction](#part_integrity-in-each-direction), and the [Cascade Specification](cascade.md) covers the delete itself.
 
@@ -501,7 +504,7 @@ These are the rows with `part_integrity="cascade"`, the default of `expand()`. W
 
 #### Delete
 
-`Table.delete(part_integrity=m)` is exactly `Diagram.cascade(self, part_integrity=m).delete()`, in every mode: it builds the cascade, and deletes its rows in **one transaction**. A diagram that is [closed downward](#closed-downward), such as any cascade or a `+` or `*` of cascades, is deleted by its own [`delete()`](#deleting-a-diagram).
+`Table.delete(part_integrity=m)` is exactly `Diagram.cascade(self, part_integrity=m).delete()`, in every mode. The two differ only in their defaults: `Table.delete()` defaults to `"enforce"`, so a delete that names no mode refuses to widen to masters the caller did not select, while `Diagram.cascade()` defaults to `"cascade"`. `Table.delete()` builds the cascade, and deletes its rows in **one transaction**. A diagram that is [closed downward](#closed-downward), such as any cascade or a `+` or `*` of cascades, is deleted by its own [`delete()`](#deleting-a-diagram).
 
 | `part_integrity` | Deletes |
 |---|---|
@@ -749,7 +752,7 @@ The rows deleted are the rows the preview holds, unless the data change in betwe
 
 ### Expanded diagrams
 
-A diagram returned by `expand()`, `cascade()`, or `trace()` is an **expanded diagram**. `cascade(seed, part_integrity="enforce")` is an alias of `expand(seed, "down", part_integrity=part_integrity)` with its own default, so `cascade(seed)` is `expand(seed, "down", part_integrity="enforce")`, not `expand(seed, "down")`. `trace(seed, part_integrity="cascade")` is an alias of `expand(seed, "up", part_integrity=part_integrity)`.
+A diagram returned by `expand()`, `cascade()`, or `trace()` is an **expanded diagram**. `cascade(seed, part_integrity="cascade")` is an alias of `expand(seed, "down", part_integrity=part_integrity)`, with the same default, so `cascade(seed)` is `expand(seed, "down")`. `trace(seed, part_integrity="cascade")` is an alias of `expand(seed, "up", part_integrity=part_integrity)`.
 
 The direction is an argument of the construction only. The diagram that `expand()` returns is a [value](#operators) like any other: a set of nodes, each holding rows. It keeps no direction, and no operator depends on one. Its nodes are the [table-level node set](#the-table-level-node-set) of the seed's table, and a node may hold zero rows.
 

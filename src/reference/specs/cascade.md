@@ -31,8 +31,8 @@ DataJoint loads its foreign-key structure into a directed acyclic graph (`Connec
 
 | `part_integrity` | Deletes |
 |---|---|
-| `"cascade"` | `D(S)`. Whichever member of a master's group the cascade reaches, the whole entity instance goes: a reached row of an owned part lifts to its master, and the master brings all its owned part rows. |
-| `"enforce"` (default) | `D1(S)`, following foreign keys only, if it contains the master row of every owned part row in it; it then equals `D(S)`. Otherwise building the cascade raises `DataJointError`, naming a part table and its master, so `Diagram.cascade()` raises while it is built, and `Table.delete()` raises **before deleting anything**. |
+| `"cascade"` (default of `Diagram.cascade()` and `expand()`) | `D(S)`. Whichever member of a master's group the cascade reaches, the whole entity instance goes: a reached row of an owned part lifts to its master, and the master brings all its owned part rows. |
+| `"enforce"` (default of `Table.delete()`) | `D1(S)`, following foreign keys only, if it contains the master row of every owned part row in it; it then equals `D(S)`. Otherwise building the cascade raises `DataJointError`, naming a part table and its master, so `Diagram.cascade()` raises while it is built, and `Table.delete()` raises **before deleting anything**. |
 | `"ignore"` | `D1(S)`, following foreign keys only. Masters and parts are treated as plain tables, so a part row can be deleted while its master and sibling part rows stay. This is the explicit choice to split instances, and the caller is responsible for the consequences. |
 
 By [T7](diagram.md#derived-results), `"enforce"` deletes exactly when `D1(S) = D(S)`, that is, when the entity-instance step would add nothing; in that case `"enforce"` and `"cascade"` delete the same rows. Going down, a master row always brings all its part rows, because they reference it, so the only split a cascade can make is a part row without its master row, and that is what `"enforce"` checks. `"cascade"` and `"enforce"` never split an entity instance.
