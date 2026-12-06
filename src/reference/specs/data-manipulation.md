@@ -277,7 +277,7 @@ Trial.insert1({"trial_id": 1, "stimulus": "new_stim"})
 ComputedResults.populate()
 ```
 
-**On a part table:** a part may reference its master through a secondary foreign key, as in `segment_id : uuid` followed by `---` and `-> master` ([Master-Part](master-part.md#15-belonging-to-the-master)). `update1()` can change such a foreign key, or a secondary foreign key to another part of the same master, and so move the row to another entity instance: the part row leaves one master's set of parts and joins another's. Like `part_integrity="ignore"` on a delete ([4](#4-delete-operations)), this bypasses compositional integrity, and is a deliberate exception for the pipeline's overall QA process to review. To move a member from one entity to another, delete both entities and insert them again.
+**On a part table:** a part may reference its master through a secondary foreign key, as in `segment_id : uuid` followed by `---` and `-> master` ([Master-Part](master-part.md#15-belonging-to-the-master)). `update1()` can change such a foreign key, or a secondary foreign key to another part of the same master, and so move the row to another entity instance: the part row leaves one master's set of parts and joins another's. Only that row moves: no other part of the same master can reference a part that carries the master's key among its secondary attributes ([Schema rules](diagram.md#schema-rules-at-declaration)). Like `part_integrity="ignore"` on a delete ([4](#4-delete-operations)), this bypasses compositional integrity, and is a deliberate exception for the pipeline's overall QA process to review. To move a member from one entity to another, delete both entities and insert them again.
 
 ### 3.6 Why No Bulk Update?
 

@@ -30,7 +30,7 @@ Each shape has a tiny schema, a few rows, one or more seeds, and the exact rows 
 | [G3](#g3-a-second-renamed-foreign-key-to-its-own-master) | A second, renamed foreign key to its own master | Refused at declaration in 2.4 ([X3](#x3-part-references-that-leave-the-entity-instance-refused-at-declaration)); declared earlier, the renamed reference is an ordinary foreign key |
 | [G4](#g4-renamed-sibling-foreign-key-chained-across-three-instances) | Renamed sibling foreign key, chained across three instances | Refused at declaration in 2.4 ([X3](#x3-part-references-that-leave-the-entity-instance-refused-at-declaration)); declared earlier, the group takes a fixpoint across instances |
 | [G5](#g5-merge-table) | Merge table | A trace reaches the parts of an ancestor master |
-| [G6](#g6-a-part-its-master-does-not-own) | A part its master does not own | A part with only a nullable reference to its master is refused at declaration from 2.4; one declared earlier is a plain table |
+| [G6](#g6-a-part-its-master-does-not-own) | A part with no required foreign key to its master | A part with only a nullable reference to its master is refused at declaration from 2.4; one declared earlier is a plain table |
 | [G7](#g7-part-of-part-with-renamed-attributes) | Part-of-part with renamed attributes | The lift renames the attributes that carry the master's key |
 | [G8](#g8-two-chains-to-the-master-that-disagree) | Two chains to the master that disagree | Refused at declaration in 2.4 ([X3](#x3-part-references-that-leave-the-entity-instance-refused-at-declaration)); declared earlier, the unrenamed master reference decides the instance |
 | [G9](#g9-part-with-its-own-primary-key) | Part with its own primary key | A required secondary foreign key to the master is enough to belong to it |
@@ -607,7 +607,7 @@ In each `part_integrity` mode:
 
 `(EphysSource & {"ephys_id": 2}).delete()` uses the default, `"cascade"`, and deletes the rows of the `"cascade"` row: the source, the whole of recording 2, and its analysis. With `part_integrity="enforce"`, it raises before deleting anything, because the part row would go without its master. With `"ignore"`, building the cascade warns, and the delete removes the source and the part row, and leaves recording 2 with no source and its analysis in place. Upward, a trace with `"ignore"` stops at `Recording`: `EphysSource` is not a node, so `trace[EphysSource]` raises. This is the shape that makes `"cascade"` the default of `trace()`.
 
-### G6. A part its master does not own
+### G6. A part with no required foreign key to its master {#g6-a-part-its-master-does-not-own}
 
 ```python
 @schema
@@ -628,7 +628,7 @@ class Probe(dj.Manual):
 
 **Result.** From 2.4, declaring `Probe.Channel` raises `DataJointError` before any table is created ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)): a part must reference its master through a foreign key that is not nullable, directly or through other parts of the same master. A part with no reference to the master at all is refused the same way. Declaring the reference as required, `-> master`, in the primary key or below `---` ([G9](#g9-part-with-its-own-primary-key)), or renamed as `-> master.proj(host_id="probe_id")`, makes it a part of its master.
 
-A part like this declared before 2.4 loads with a warning, once per table and process, and is traversed as a plain table: no lift and no entity instance. With these rows:
+A part like this declared before 2.4 loads with a warning, once per table and process, and is traversed as a plain table: no lift and no entity instance. For ordering only, it stays with its master's group, as through 2.3 ([Parts declared before 2.4 that 2.4 refuses](diagram.md#parts-declared-before-24-that-24-refuses)). With these rows:
 
 | Table | Columns | Rows |
 |---|---|---|
@@ -784,6 +784,8 @@ In each `part_integrity` mode, from the seed `Session.Segment & {"segment_id": 1
 | `"cascade"` | The *down* rows above | The *up* rows above |
 | `"enforce"` | Raises: `D1` is segment 10, without session 1 | Raises: `U1` holds session 1 without segment 11 |
 | `"ignore"` | Warns. `Session.Segment`: 10 | Warns. `Session.Segment`: 10<br>`Session`: 1 |
+
+No other part of `Session` can reference `Session.Segment`: a foreign key to it would copy only `segment_id`, map no attribute onto the master's key, and could point to a segment of another session, so the declaration is refused ([X3](#x3-part-references-that-leave-the-entity-instance-refused-at-declaration)). A table outside the group may reference it.
 
 `update1()` can change a segment's `session_id`, which moves the segment to another entity instance; it is a deliberate exception to compositional integrity ([Data Manipulation](data-manipulation.md#35-when-to-use-updates)).
 
@@ -1127,19 +1129,20 @@ class Rig(dj.Manual):
 
 **Result.** Declaring `Rig.Default` raises `DataJointError` before any table is created. The message names the part (`Rig.Default`), the referenced table (`Protocol`), and the cycle between the two groups: `Rig`'s group → `Protocol`'s group, through the foreign key `Rig` → `Protocol.Approved`, and `Protocol`'s group → `Rig`'s group, through the foreign key `Protocol` → `Rig.Default`. No foreign key closes a cycle between tables; the cycle is between the groups.
 
-**Why.** Both new parts belong to their masters, through `-> master`. A part may reference its master, another part of the same master, or a table that does not depend on its master, with groups taken whole. `Review` depends on `Session`, so `Session.Note` would make `Session`'s group its own ancestor. `Protocol`'s group depends on `Rig` through `Protocol.Approved`, so `Rig.Default` would make each group the other's ancestor. Either way the graph of groups `Q` would have a cycle, and DataJoint could not order these tables for delete, drop, or trace (T8). A part with no chain of required foreign keys to its master is refused at declaration too ([G6](#g6-a-part-its-master-does-not-own)); one declared before 2.4 is a plain table, so its references cannot close a cycle of groups.
+**Why.** Both new parts belong to their masters, through `-> master`. A part may reference its master, another part of the same master, or a table that does not depend on its master, with groups taken whole. `Review` depends on `Session`, so `Session.Note` would make `Session`'s group its own ancestor. `Protocol`'s group depends on `Rig` through `Protocol.Approved`, so `Rig.Default` would make each group the other's ancestor. Either way the graph of groups `Q` would have a cycle, and DataJoint could not order these tables for delete, drop, or trace (T8). A part with no chain of required foreign keys to its master is refused at declaration too ([G6](#g6-a-part-its-master-does-not-own)); one declared before 2.4 is ordered with its master's group, as through 2.3, so its references count toward cycles of groups as they did then.
 
 **Created before 2.4.** Earlier versions accepted both declarations by mistake, because they did not check ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)). A schema that holds such a cycle is invalid. In 2.4 it loads with a warning that names the cycle and the repair; listing its tables and drawing its diagram work. Any traversal whose tables contain the cycle raises `DataJointError` naming it: `Session.delete()` and `dj.Diagram.trace(Review)` both do, while operations on tables outside the cycle work. Dropping the part that closes the cycle works and repairs the schema: `Session.Note.drop(part_integrity="ignore")` reaches only `Session.Note`, so the tables it orders contain no cycle ([Invalid schemas created before 2.4](diagram.md#invalid-schemas-created-before-24)).
 
 ### X3. Part references that leave the entity instance, refused at declaration
 
-These are not schemas to traverse in 2.4: each part's foreign keys inside its group map different attributes onto the master's key, so some foreign key inside the group can connect two entity instances ([Schema rules](diagram.md#schema-rules-at-declaration), rule 2). A part cannot reference other rows of its master table: that would break the independence of the entity instances in the same table.
+These are not schemas to traverse in 2.4: each part's foreign keys inside its group map different attributes onto the master's key, or one maps none, so some foreign key inside the group can connect two entity instances ([Schema rules](diagram.md#schema-rules-at-declaration), rule 2). A part cannot reference other rows of its master table: that would break the independence of the entity instances in the same table.
 
 | Shape | Part | Foreign key refused | Attribute that carries the master's key |
 |---|---|---|---|
 | [G3](#g3-a-second-renamed-foreign-key-to-its-own-master) | `Session.Link` | `-> master.proj(other_session="session_id")` | `session_id` |
 | [G4](#g4-renamed-sibling-foreign-key-chained-across-three-instances) | `Run.Carry` | `-> Run.Step.proj(prev_run="run_id", prev_step="step_id")` | `run_id` |
 | [G8](#g8-two-chains-to-the-master-that-disagree) | `Session.Comparison` | `-> master.proj(ref_session="session_id")` | `session_id` |
+| [G9](#g9-part-with-its-own-primary-key) | a part of `Session` that declares `-> master.Segment` | `-> master.Segment` | `session_id` in `Session.Segment`, a secondary attribute, onto which the foreign key maps nothing |
 
 **Result.** Each declaration raises `DataJointError` before any table is created, naming the part, the foreign key, and the attributes. For G3:
 
@@ -1152,7 +1155,7 @@ Declare a reference to another row of the master in a table downstream of the ma
 
 The wording of the message is not final.
 
-**Why.** Every other foreign key in these parts maps the attribute named in the last column onto the master's key; the refused one maps a different attribute, so it can point to another row of the master table, or to a part row of another instance. With each group taken as one node, such a reference would let one entity instance reference another instance of the same group, as a table referencing itself would. Declared as a table of its own downstream of the master, the same relation is allowed: for G8, a table with `-> Session` and `-> Session.proj(ref_session="session_id")` in its primary key relates two sessions, each its own instance.
+**Why.** Every other foreign key in these parts maps the attribute named in the last column onto the master's key; the refused one maps a different attribute, or, for the G9 row, none, because a foreign key to a part copies only its primary key, so it can point to another row of the master table, or to a part row of another instance. With each group taken as one node, such a reference would let one entity instance reference another instance of the same group, as a table referencing itself would. Declared as a table of its own downstream of the master, the same relation is allowed: for G8, a table with `-> Session` and `-> Session.proj(ref_session="session_id")` in its primary key relates two sessions, each its own instance.
 
 **Declared before 2.4.** Earlier versions accepted these parts. They load with a warning and keep their groups; the refused foreign key is an ordinary foreign key, and each such group is closed by a local fixpoint under `"cascade"`. G3, G4, and G8 give their rows ([Parts declared before 2.4 that 2.4 refuses](diagram.md#parts-declared-before-24-that-24-refuses)).
 
