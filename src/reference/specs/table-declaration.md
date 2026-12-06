@@ -511,6 +511,9 @@ class Session(dj.Entry):
 
 - Reference same table multiple times with different attribute names
 - Useful for self-referential or multi-reference patterns
+- In a part table, `-> master.proj(m_id='session_idx')` references the master under renamed attributes
+
+The reference is a projection of one table with no restriction. The declaration reads from it the primary key, the type, comment, and original name of each key attribute, and the one table it names, which it takes as the referenced table and, on PostgreSQL, as the schema of an enum type in the key. A projection is a plain query expression, not a table ([Query Algebra §3.8](query-algebra.md#38-what-a-projection-returns)), and these definitions declare the same tables in 2.4 as through 2.3.7. A reference that carries a restriction is refused.
 
 ### 6.8 Referential Actions
 
