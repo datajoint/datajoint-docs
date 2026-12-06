@@ -9,7 +9,7 @@ Worked examples of `Diagram.expand`, one per schema shape that the [Traversal sp
 
 Each shape has a tiny schema, a few rows, one or more seeds, and the exact rows `expand` returns. The rows follow from the definitions of `D` and `U` in [Operations](diagram.md#operations); a sentence after each shape says why. The test suite mirrors these shapes one to one, under the same IDs.
 
-- **Directions.** *down* is `dj.Diagram.expand(seed, "down")`, which equals `Diagram.cascade(seed, part_integrity="cascade")`. *up* is `expand(seed, "up")`, which equals `Diagram.trace(seed)`. *both* is `expand(seed, "both")`. All three use `part_integrity="cascade"`, the default of `expand()` and `trace()`.
+- **Directions.** *down* is `dj.Diagram.expand(seed, "down")`, which equals `Diagram.cascade(seed, part_integrity="cascade")`. *up* is `expand(seed, "up")`, which equals `Diagram.trace(seed)`. *down, then up* is `dj.Diagram.expand(dj.Diagram.expand(seed, "down"), "up")`, the region an export takes, `U(D(S))`; there is no direction `"both"`. All three use `part_integrity="cascade"`, the default of `expand()` and `trace()`.
 - **Modes.** The group shapes also give the rows with `part_integrity="enforce"` and `"ignore"`, which follow foreign keys only (`D1` and `U1`), in both directions. With `"enforce"`, the expansion raises when those rows split an entity instance: downward, when they hold a part row without its master row; upward, when they hold a master row without all of its part rows ([`part_integrity` in each direction](diagram.md#part_integrity-in-each-direction)). Every downward result without `max_steps`, in every mode, can be deleted. `"ignore"` breaks entity integrity on purpose: the shapes show where it splits an instance, marked *Warns*, which is exactly where `"enforce"` raises in *down* and *up*; an expansion that splits an instance logs a warning while it is built ([The `"ignore"` warning](diagram.md#the-ignore-warning)); use it only when you intend to split a master from its parts.
 - **Bounds.** The B shapes, and some rows of K7, pass `max_steps` ([Bounded expansions](diagram.md#bounded-expansions-max_steps)), written as, for example, *down, `max_steps=1`*.
 - **Schemas.** Each shape is its own schema, declared with `schema = dj.Schema(...)`; table names repeat across shapes. Tables are `dj.Manual` unless the shape says otherwise.
@@ -42,7 +42,7 @@ Each shape has a tiny schema, a few rows, one or more seeds, and the exact rows 
 | [K6](#k6-unrestricted-seed) | Unrestricted seed | All rows, and a warning for a dict that names no attribute |
 | [K7](#k7-diagram-seeds) | Diagram seeds | Every node's rows are seeds; `dj.Diagram(T & cond)` keeps its rows; a downward expansion closes a diagram again |
 | [K8](#k8-diagram-difference) | Diagram difference | `d1 - d2` removes rows by primary key and keeps every node; a cascade minus a trace can be deleted, a cascade minus a cascade or a restricted table cannot |
-| [B1](#b1-bounded-expansions-on-a-diamond) | Bounded expansions on a diamond | `max_steps` is a distance from the seed; with `"both"`, along each down-then-up path, unlike two expansions in turn |
+| [B1](#b1-bounded-expansions-on-a-diamond) | Bounded expansions on a diamond | `max_steps` is a distance from the seed; the one-step neighborhood, a sum of a downward and an upward expansion, differs from two expansions in turn |
 | [B2](#b2-a-bounded-expansion-through-a-group) | A bounded expansion through a group | Foreign keys between members of an entity instance cost no step, in every mode |
 | [X1](#x1-unloaded-downstream-schema) | Unloaded downstream schema | Schemas are discovered through foreign keys |
 | [X2](#x2-group-cycle-refused-at-declaration) | Group cycle refused at declaration | An invalid schema in every version: the graph of groups stays acyclic |
@@ -217,9 +217,9 @@ class Synapse(dj.Manual):
 |---|---|---|
 | `Neuron & {"neuron_id": 1}` | down | `Neuron`: 1<br>`Synapse`: (1, 2), (3, 1) |
 | `Synapse & {"neuron_id": 1, "target_id": 2}` | up | `Synapse`: (1, 2)<br>`Neuron`: 1, 2 |
-| `Neuron & {"neuron_id": 1}` | both | `Neuron`: 1, 2, 3<br>`Synapse`: (1, 2), (3, 1) |
+| `Neuron & {"neuron_id": 1}` | down, then up | `Neuron`: 1, 2, 3<br>`Synapse`: (1, 2), (3, 1) |
 
-**Why.** The two foreign keys are separate edges, and a synapse is reached if either one references neuron 1; combining them with AND would select only synapses from neuron 1 to itself, of which there are none. *both* adds neurons 2 and 3, the other ends of the exported synapses; `D(S) ∪ U(S)` would leave them out.
+**Why.** The two foreign keys are separate edges, and a synapse is reached if either one references neuron 1; combining them with AND would select only synapses from neuron 1 to itself, of which there are none. *down, then up* adds neurons 2 and 3, the other ends of the exported synapses; `D(S) ∪ U(S)` would leave them out.
 
 ### S6. Diamond with a shared key
 
@@ -268,10 +268,10 @@ class Recording(dj.Manual):
 |---|---|---|
 | `Subject & {"subject_id": 1}` | down | `Subject`: 1<br>`Session`: (1, 1), (1, 2)<br>`Implant`: (1, 1), (1, 2)<br>`Recording`: (1, 1, 1), (1, 2, 2) |
 | `Implant & {"subject_id": 1, "implant_id": 1}` | down | `Implant`: (1, 1)<br>`Recording`: (1, 1, 1) |
-| `Implant & {"subject_id": 1, "implant_id": 1}` | both | `Implant`: (1, 1)<br>`Recording`: (1, 1, 1)<br>`Subject`: 1<br>`Session`: (1, 1) |
+| `Implant & {"subject_id": 1, "implant_id": 1}` | down, then up | `Implant`: (1, 1)<br>`Recording`: (1, 1, 1)<br>`Subject`: 1<br>`Session`: (1, 1) |
 | `Recording & {"subject_id": 1, "session_id": 2, "implant_id": 2}` | up | `Recording`: (1, 2, 2)<br>`Session`: (1, 2)<br>`Implant`: (1, 2)<br>`Subject`: 1 |
 
-**Why.** From `Subject`, both paths carry the same `subject_id`, and their union is the result; nothing is intersected. *both* from the implant adds session (1, 1), the other parent of the exported recording, and the subject.
+**Why.** From `Subject`, both paths carry the same `subject_id`, and their union is the result; nothing is intersected. *down, then up* from the implant adds session (1, 1), the other parent of the exported recording, and the subject.
 
 ### S7. Diamond reached through a secondary foreign key
 
@@ -314,7 +314,7 @@ A session belongs to a lab through its primary key and uses a rig, which may bel
 |---|---|---|
 | `Lab & {"lab_id": 1}` | down | `Lab`: 1<br>`Rig`: 10<br>`Session`: (1, 1), (2, 1) |
 | `Session & {"lab_id": 2, "session_id": 1}` | up | `Session`: (2, 1)<br>`Rig`: 10<br>`Lab`: 1, 2 |
-| `Rig & {"rig_id": 10}` | both | `Rig`: 10<br>`Session`: (2, 1)<br>`Lab`: 1, 2 |
+| `Rig & {"rig_id": 10}` | down, then up | `Rig`: 10<br>`Session`: (2, 1)<br>`Lab`: 1, 2 |
 
 **Why.** Session (2, 1) belongs to lab 2 but uses rig 10 of lab 1, so it reaches the seed only through `Rig`. The key on `Rig`, `{"lab_id": 1}`, passed from `Lab`, reads `lab_id`, a secondary attribute of `Rig` that `Session`'s foreign key to `Rig` does not carry, so it is not passed again: `Session` takes `rig_id IN (SELECT rig_id FROM Rig WHERE lab_id = 1)`, OR `lab_id = 1` passed from `Lab` itself. Passing the key on `Rig` would match sessions on their own `lab_id` and miss session (2, 1), and the DELETE on `Rig` would then fail on its foreign key.
 
@@ -514,7 +514,7 @@ A `Carry` row of one run references a `Step` row of an earlier run.
 | `Run & {"run_id": 1}` | down | `Run`: 1, 2, 3<br>`Run.Step`: (1, 1), (2, 1), (3, 1)<br>`Run.Carry`: (2, 1), (3, 1) |
 | `Run & {"run_id": 2}` | down | `Run`: 2, 3<br>`Run.Step`: (2, 1), (3, 1)<br>`Run.Carry`: (2, 1), (3, 1) |
 | `Run & {"run_id": 2}` | up | `Run`: 1, 2<br>`Run.Step`: (1, 1), (2, 1)<br>`Run.Carry`: (2, 1) |
-| `Run & {"run_id": 2}` | both | `Run`: 1, 2, 3<br>`Run.Step`: (1, 1), (2, 1), (3, 1)<br>`Run.Carry`: (2, 1), (3, 1) |
+| `Run & {"run_id": 2}` | down, then up | `Run`: 1, 2, 3<br>`Run.Step`: (1, 1), (2, 1), (3, 1)<br>`Run.Carry`: (2, 1), (3, 1) |
 
 **Why.** Deleting run 1 deletes step (1, 1), so carry (2, 1), which references it, and so the rest of run 2; that reaches carry (3, 1) and run 3. Run 4 is untouched. One pass over the group would stop at run 1. `Carry`'s reference to `Step` maps `prev_run`, not `run_id`, the attribute that carries the master's key in `Carry`, onto `Step`'s `run_id`, so the engine closes the group by a local fixpoint: it repeats the group step until the master keys stop growing. They grow as {1}, {1, 2}, {1, 2, 3}, and a fourth round adds nothing. Upward the chain runs the other way, from run 2 back to run 1.
 
@@ -884,7 +884,7 @@ Each seed below selects sessions (2, 1) and (2, 2), the sessions of subject 2:
 | any of the above | up | `Session`: (2, 1), (2, 2)<br>`Subject`: 2 |
 | `Session & dj.Not(Flag)` after inserting `Flag` (3; NULL) | down | `Session`: (2, 1), (2, 2)<br>`Trial`: (2, 1, 1), (2, 2, 1) |
 | `Session & dj.Not(Flag)` after inserting `Flag` (3; NULL) | up | `Session`: (2, 1), (2, 2)<br>`Subject`: 2 |
-| `Session.proj() & {"subject_id": 2}`, `Session.proj(sid="subject_id") & {"sid": 2}`, or `(Session * Subject) & {"species": "rat"}` | down, up | Raises `DataJointError`: a seed is a table or a restricted table |
+| `Session.proj() & {"subject_id": 2}`, `Session.proj(sid="subject_id") & {"sid": 2}`, or `(Session * Subject) & {"species": "rat"}` | down, up | Raises `DataJointError`: a seed is a restricted table or another diagram |
 
 **Why.** `Trial`'s foreign key to `Session` is required and lies in its primary key. The dict, the list, the query expression, and `Not` read only `subject_id` or `session_id`, attributes of `Session`'s primary key, so they are passed to `Trial` unchanged; the string, and the `AndList` that contains one, are not parsed, so `Trial` is restricted by a subquery over `Session` ([R1, down](diagram.md#down-from-a-parent-to-a-child)). Both give the same rows. Upward, only subject 2 is reached, though subject 4 is also a rat, because no selected session references it. In the last two rows, `Flag` holds a row whose `subject_id` is NULL. The complement `Session & dj.Not(Flag)` compiles to `NOT EXISTS` ([#1663](https://github.com/datajoint/datajoint-python/issues/1663)), under which a NULL matches nothing, so the NULL excludes no session and the seed still selects the sessions of subject 2. `expand` takes the rows the database selects for the seed and does not rewrite its condition.
 
@@ -947,6 +947,7 @@ For a delete, the string with a subquery is [materialized](diagram.md#materializ
 | `dj.Diagram(Flag - "subject_id = 1")`, after inserting `Flag` (3; NULL) | `Flag`: 2 | No |
 | `dj.Diagram(schema) - Trial` | `Subject`, `Session`, `Flag`: all rows<br>`Trial`: none | No |
 | `(dj.Diagram(schema) - Trial).prune()` | `Subject`, `Session`, `Flag`: all rows. `Trial` is not a node | No |
+| `dj.Diagram(schema).remove(Trial)` | `Subject`, `Session`, `Flag`: all rows. `Trial` is not a node | No |
 
 **Why.** In the first row, the trace holds trial (1, 2, 1), session (1, 2), and subject 1, the rows the trial depends on. The difference keeps the rest of the cascade: session (1, 1), its trial, and flag 1. `Subject` stays a node, with no rows: `-` keeps every node of its left operand. A trace is closed upward: the rows it holds reference only rows it holds, so none of them references a row the difference deletes, and no row outside the cascade references one either. Deleting the difference removes session (1, 1), trial (1, 1, 1), and flag 1, and keeps subject 1 for session (1, 2).
 
@@ -956,7 +957,7 @@ In the fourth row, the trace is the seed alone, subjects 1 and 2, since `Subject
 
 In the fifth row, flag 3's `subject_id` is NULL. The difference removes the rows the restricted table holds, flag 1, and only those, so flag 3 stays. The sixth row is the anti-restriction of the table, which negates the condition's text: `NOT (subject_id = 1)` is NULL on flag 3, not true, so flag 3 is dropped. The two differ only on rows where the condition tests a NULL.
 
-In the last two rows, `dj.Diagram(Trial)` holds all rows of `Trial`, so the difference leaves `Trial` as a node that holds no rows; `-` never removes a node. Through 2.3.7, `dj.Diagram(schema) - Trial` removed the node. `prune()` removes it, together with any other node that holds no rows; here every other table has rows.
+In the last three rows, `dj.Diagram(Trial)` holds all rows of `Trial`, so the difference leaves `Trial` as a node that holds no rows; `-` never removes a node. Through 2.3.7, `dj.Diagram(schema) - Trial` removed the node. `prune()` removes it, together with any other node that holds no rows; here every other table has rows. `remove(Trial)` takes `Trial` out directly, whatever rows it holds, and is the 2.4 form of the 2.3.7 idiom. None of them deletes data.
 
 ---
 
@@ -969,13 +970,12 @@ The schema and rows of [S6](#s6-diamond-with-a-shared-key): `Session` and `Impla
 | Call | Rows returned |
 |---|---|
 | `dj.Diagram.expand(seed, "down", max_steps=0)` | `Session`: (1, 1) |
-| `dj.Diagram.expand(seed, "both", max_steps=1)` | `Session`: (1, 1)<br>`Recording`: (1, 1, 1)<br>`Subject`: 1 |
-| `dj.Diagram.expand(seed, "both", max_steps=2)` | `Session`: (1, 1)<br>`Recording`: (1, 1, 1)<br>`Subject`: 1<br>`Implant`: (1, 1) |
+| `dj.Diagram.expand(seed, "down", max_steps=1) + dj.Diagram.expand(seed, "up", max_steps=1)` | `Session`: (1, 1)<br>`Recording`: (1, 1, 1)<br>`Subject`: 1 |
 | `dj.Diagram.expand(dj.Diagram.expand(seed, "down", max_steps=1), "up", max_steps=1)` | `Session`: (1, 1)<br>`Recording`: (1, 1, 1)<br>`Subject`: 1<br>`Implant`: (1, 1) |
 | `dj.Diagram.expand(dj.Diagram.expand(seed, "up", max_steps=1), "down", max_steps=1)` | `Session`: (1, 1), (1, 2)<br>`Subject`: 1<br>`Implant`: (1, 1), (1, 2)<br>`Recording`: (1, 1, 1) |
 | `dj.Diagram.expand(Recording & {"subject_id": 1, "session_id": 1, "implant_id": 1}, "up", max_steps=1)` | `Recording`: (1, 1, 1)<br>`Session`: (1, 1)<br>`Implant`: (1, 1) |
 
-**Why.** `max_steps` is the distance from the seed. With `"both"`, it bounds the steps along each path from the seed that goes down and then up. With one step, the seed reaches its recording (one step down) and its subject (one step up), but not implant (1, 1), which is one step down to the recording and one step up from it: two steps. `Implant` is not a node. With two steps, the rows equal those of `expand(seed, "both")`. Two nested expansions each have their own bound: the up step in the fourth row starts from the recording that the inner down step reached, and reaches implant (1, 1), the other parent of the seed's child. This nested chain replaces 2.3.7's `d + 1 - 1`, which is removed in 2.4; unlike it, the chain carries rows and keeps entity instances whole. In the fifth row, the down step starts from subject 1 as well as from the seed, and reaches the subject's other session and implants, but not recording (1, 2, 2), which is two steps from subject 1. The last row seeds a recording, which has two parents: both are one step from it, so `max_steps=1` reaches session (1, 1) and implant (1, 1). The bound is a distance from the seed, not a number of steps shared by all paths. Subject 1 is two steps away, through either parent.
+**Why.** `max_steps` is the distance from the seed. The second row is the one-step neighborhood: each expansion counts one step from the seed, so the seed reaches its recording (one step down) and its subject (one step up), but not implant (1, 1), which is one step down to the recording and one step up from it: two steps. `Implant` is not a node. Two nested expansions each have their own bound: the up step in the third row starts from the recording that the inner down step reached, and reaches implant (1, 1), the other parent of the seed's child. This nested chain replaces 2.3.7's `d + 1 - 1`, which is removed in 2.4; unlike it, the chain carries rows and keeps entity instances whole. In the fourth row, the down step starts from subject 1 as well as from the seed, and reaches the subject's other session and implants, but not recording (1, 2, 2), which is two steps from subject 1. The last row seeds a recording, which has two parents: both are one step from it, so `max_steps=1` reaches session (1, 1) and implant (1, 1). The bound is a distance from the seed, not a number of steps shared by all paths. Subject 1 is two steps away, through either parent.
 
 ### B2. A bounded expansion through a group
 

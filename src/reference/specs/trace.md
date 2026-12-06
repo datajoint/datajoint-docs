@@ -71,7 +71,7 @@ def trace(cls, table_expr: Table | Diagram, part_integrity: str = "cascade") -> 
 
 | Parameter | Type | Description |
 |---|---|---|
-| `table_expr` | Table, restricted table, or `Diagram` | The seed: a table, a restricted table, or a diagram (see [Seeds](diagram.md#seeds)). A projection, join, aggregation, union, or `dj.U` expression raises `DataJointError`. |
+| `table_expr` | Restricted table or `Diagram` | The seed: a restricted table, where a table alone is `T & True`, or another diagram (see [Seeds](diagram.md#seeds)). A projection, join, aggregation, union, or `dj.U` expression raises `DataJointError`. |
 | `part_integrity` | `str` | `"cascade"` (default), `"enforce"`, or `"ignore"`; see [`part_integrity` in each direction](diagram.md#part_integrity-in-each-direction). Any other value raises `ValueError`. |
 
 Returns the `Diagram` that `expand(table_expr, "up", part_integrity=part_integrity)` builds. The rest of this page describes the default, `"cascade"`. Like every diagram, it keeps no direction once built. Its nodes are the seed's table and every table reachable upward from it, across all loaded schemas, including the parts of every master reached. Each node holds that table's rows in `U(S)`, possibly none.
@@ -119,6 +119,7 @@ Requesting a table that is not a node of the trace raises `DataJointError`. A no
 | `trace.counts()` | `dict[str, int]` mapping each node's full table name (e.g. `` `imaging`.`subject` ``) to its row count. Includes the seed. Mirror of `cascade.counts()`. Counts all nodes in one transaction, against one snapshot; inside a transaction that is already open, such as in `make()`, it reads in that transaction ([`counts()`](diagram.md#counts)). From 2.4; through 2.3.7, one query per node, with no transaction of its own. |
 | `iter(trace)` | Iterate over pre-restricted `FreeTable`s in topological order (parents first). |
 | `trace.prune()` | Remove nodes with zero rows (from 2.4; through 2.3.7 it raised on traces). |
+| `trace.remove(X)` | Take the tables of `X`, a table or another diagram, out of the diagram; they hold no rows and are not drawn. No data is deleted. The result is not closed upward ([`remove()`](diagram.md#remove)). New in 2.4. |
 | `trace1 + trace2` | The union of their rows, table by table: the trace of both seeds ([T2](diagram.md#derived-results)). Any two diagrams combine this way ([Union and intersection](diagram.md#union-and-intersection)). Through 2.3.7, the right operand's rows were dropped. |
 | `trace1 * trace2` | The intersection of their rows, table by table, over the tables both reach: the rows both seeds depend on. Through 2.3.7, the right operand's rows were dropped. |
 | `trace1 - trace2` | The difference of their rows, table by table ([Difference](diagram.md#difference)). Through 2.3.7, it removed every table of `trace2`, whatever rows it held. |
