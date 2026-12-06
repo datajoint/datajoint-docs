@@ -18,7 +18,7 @@ Each shape has a tiny schema, a few rows, one or more seeds, and the exact rows 
 
 | ID | Shape | What it pins down |
 |---|---|---|
-| [S1](#s1-identity-foreign-key-in-the-primary-key) | Identity foreign key in the primary key | The base case: literal keys are copied |
+| [S1](#s1-identity-foreign-key-in-the-primary-key) | Identity foreign key in the primary key | The base case: a condition on the parent's key is passed unchanged |
 | [S2](#s2-secondary-foreign-key) | Secondary foreign key | Upward crossing is a restriction |
 | [S3](#s3-nullable-foreign-key-sharing-a-primary-key-column) | Nullable foreign key sharing a primary-key column | A foreign key with a NULL column references nothing |
 | [S4](#s4-renamed-foreign-key) | Renamed foreign key | Crossing through `attr_map`, not by name |
@@ -80,7 +80,7 @@ class Session(dj.Manual):
 | `Subject & {"subject_id": 1}` | down | `Subject`: 1<br>`Session`: (1, 1), (1, 2) |
 | `Session & {"session_id": 1}` | up | `Session`: (1, 1), (2, 1)<br>`Subject`: 1, 2 |
 
-**Why.** The foreign key embeds the parent's whole key under the same names, in the child's primary key, so the key `{"subject_id": 1}` is copied to `Session` unchanged. Upward, `Subject` is restricted by the restricted sessions, which reference subjects 1 and 2.
+**Why.** The foreign key embeds the parent's whole key under the same names, in the child's primary key, so the key `{"subject_id": 1}`, which reads only `Subject`'s primary key, is passed to `Session` unchanged ([R1, down](diagram.md#down-from-a-parent-to-a-child)). Upward, `Subject` is restricted by the restricted sessions, which reference subjects 1 and 2.
 
 ### S2. Secondary foreign key
 
@@ -111,7 +111,7 @@ class Session(dj.Manual):
 | `Rig & {"rig_id": 1}` | down | `Rig`: 1<br>`Session`: 1, 2 |
 | `Session & {"session_id": 3}` | up | `Session`: 3<br>`Rig`: 2 |
 
-**Why.** Downward, the key names only `rig_id`, an attribute of the foreign key, which is neither renamed nor nullable, so it is copied. Upward, the seed's key names `session_id`, which the foreign key does not carry: `Rig` is restricted by the restricted session's `rig_id`, giving rig 2. Relabeling the dict would drop `session_id` and select every rig.
+**Why.** Downward, the key reads only `rig_id`, `Rig`'s primary key, and the foreign key is required, so it is passed to `Session` unchanged, although the foreign key is secondary. Upward, the seed's key names `session_id`, which the foreign key does not carry: `Rig` is restricted by the restricted session's `rig_id`, giving rig 2. Relabeling the dict would drop `session_id` and select every rig.
 
 ### S3. Nullable foreign key sharing a primary-key column
 
@@ -154,7 +154,7 @@ class Session(dj.Manual):
 | `Surgery & {"subject_id": 1}` | down | `Surgery`: (1, 1), (1, 2)<br>`Session`: (1, 1), (1, 3) |
 | `Session & {"subject_id": 1, "session_id": 2}` | up | `Session`: (1, 2)<br>`Subject`: 1<br>`Surgery`: none |
 
-**Why.** Session (1, 2) has `subject_id` set and `surgery_id` NULL, so it references no surgery ([nullable references](diagram.md#nullable-references)). Downward, the foreign key has a nullable column, so the key `{"subject_id": 1}` is not copied, and `Session` is restricted by the restricted surgeries; a copy would also delete session (1, 2) ([#1590](https://github.com/datajoint/datajoint-python/issues/1590)). Upward, session (1, 2) reaches its subject but no surgery.
+**Why.** Session (1, 2) has `subject_id` set and `surgery_id` NULL, so it references no surgery ([nullable references](diagram.md#nullable-references)). Downward, the foreign key is nullable, so the key `{"subject_id": 1}` is not passed: `Session` is restricted by the subquery `(subject_id, surgery_id) IN (SELECT subject_id, surgery_id FROM Surgery WHERE subject_id = 1)`, which never matches the NULL in session (1, 2); a passed condition would also delete session (1, 2) ([#1590](https://github.com/datajoint/datajoint-python/issues/1590)). Upward, session (1, 2) reaches its subject but no surgery.
 
 ### S4. Renamed foreign key
 
@@ -188,7 +188,7 @@ class Input(dj.Manual):
 | `Neuron & {"neuron_id": 1}` | down | `Neuron`: 1<br>`Input`: (1, 1), (1, 2) |
 | `Input & {"source_id": 2, "input_id": 1}` | up | `Input`: (2, 1)<br>`Neuron`: 2 |
 
-**Why.** A renamed foreign key is crossed through its `attr_map` (`source_id` ↔ `neuron_id`), never by attribute name. Copying the key `{"neuron_id": 1}` to `Input` would match the unrelated label and select inputs (2, 1) and (3, 1).
+**Why.** A renamed foreign key is crossed through its `attr_map` (`source_id` ↔ `neuron_id`), never by attribute name. The key `{"neuron_id": 1}` reads only `Neuron`'s primary key, so it is passed to `Input` renamed, as `{"source_id": 1}`. Applied by name, it would match the unrelated label and select inputs (2, 1) and (3, 1).
 
 ### S5. Parallel foreign keys
 
@@ -316,7 +316,7 @@ A session belongs to a lab through its primary key and uses a rig, which may bel
 | `Session & {"lab_id": 2, "session_id": 1}` | up | `Session`: (2, 1)<br>`Rig`: 10<br>`Lab`: 1, 2 |
 | `Rig & {"rig_id": 10}` | both | `Rig`: 10<br>`Session`: (2, 1)<br>`Lab`: 1, 2 |
 
-**Why.** Session (2, 1) belongs to lab 2 but uses rig 10 of lab 1, so it reaches the seed only through `Rig`. The key on `Rig`, `{"lab_id": 1}`, copied from `Lab`, names an attribute that `Session`'s foreign key to `Rig` does not carry, so it is not copied; `Session` is restricted by the restricted rigs' `rig_id`. Copying it would match sessions on their own `lab_id` and miss session (2, 1), and the DELETE on `Rig` would then fail on its foreign key.
+**Why.** Session (2, 1) belongs to lab 2 but uses rig 10 of lab 1, so it reaches the seed only through `Rig`. The key on `Rig`, `{"lab_id": 1}`, passed from `Lab`, reads `lab_id`, a secondary attribute of `Rig` that `Session`'s foreign key to `Rig` does not carry, so it is not passed again: `Session` takes `rig_id IN (SELECT rig_id FROM Rig WHERE lab_id = 1)`, OR `lab_id = 1` passed from `Lab` itself. Passing the key on `Rig` would match sessions on their own `lab_id` and miss session (2, 1), and the DELETE on `Rig` would then fail on its foreign key.
 
 ---
 
@@ -886,7 +886,7 @@ Each seed below selects sessions (2, 1) and (2, 2), the sessions of subject 2:
 | `Session & dj.Not(Flag)` after inserting `Flag` (3; NULL) | up | `Session`: (2, 1), (2, 2)<br>`Subject`: 2 |
 | `Session.proj() & {"subject_id": 2}`, `Session.proj(sid="subject_id") & {"sid": 2}`, or `(Session * Subject) & {"species": "rat"}` | down, up | Raises `DataJointError`: a seed is a table or a restricted table |
 
-**Why.** Literal keys are copied across `Trial`'s foreign key, which is neither renamed nor nullable, and the other kinds cross by restriction; both give the same rows. Upward, only subject 2 is reached, though subject 4 is also a rat, because no selected session references it. In the last two rows, `Flag` holds a row whose `subject_id` is NULL. The complement `Session & dj.Not(Flag)` compiles to `NOT EXISTS` ([#1663](https://github.com/datajoint/datajoint-python/issues/1663)), under which a NULL matches nothing, so the NULL excludes no session and the seed still selects the sessions of subject 2. `expand` takes the rows the database selects for the seed and does not rewrite its condition.
+**Why.** `Trial`'s foreign key to `Session` is required and lies in its primary key. The dict, the list, the query expression, and `Not` read only `subject_id` or `session_id`, attributes of `Session`'s primary key, so they are passed to `Trial` unchanged; the string, and the `AndList` that contains one, are not parsed, so `Trial` is restricted by a subquery over `Session` ([R1, down](diagram.md#down-from-a-parent-to-a-child)). Both give the same rows. Upward, only subject 2 is reached, though subject 4 is also a rat, because no selected session references it. In the last two rows, `Flag` holds a row whose `subject_id` is NULL. The complement `Session & dj.Not(Flag)` compiles to `NOT EXISTS` ([#1663](https://github.com/datajoint/datajoint-python/issues/1663)), under which a NULL matches nothing, so the NULL excludes no session and the seed still selects the sessions of subject 2. `expand` takes the rows the database selects for the seed and does not rewrite its condition.
 
 A projection and a join are refused as seeds, although each selects the same sessions; the message points to restricting the table itself, here `Session & {"subject_id": 2}` and `Session & (Subject & {"species": "rat"})`, which are seeds above. Through 2.3.7, a projection of one table was accepted as a seed.
 
