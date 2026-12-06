@@ -73,6 +73,8 @@ class Analysis(dj.Compute):
     """
 ```
 
+A primary-key attribute that does not come from a foreign key is refused at declaration with `DataJointError`, unless `dj.config.jobs.allow_new_pk_fields_in_computed_tables` is set. Existing tables with such attributes still load: the rule is checked only when a table is declared.
+
 **Rationale:** This ensures each computed entry is uniquely determined by its upstream dependencies, enabling automatic key source calculation and precise job tracking.
 
 **At least one foreign key in the primary key.** An auto-populated table must have at least one foreign key in its primary key; a declaration without one is refused with `DataJointError`, before any table is created. This holds also when `dj.config.jobs.allow_new_pk_fields_in_computed_tables` allows primary-key attributes of its own: those attributes do not count. The key source of a table with no foreign key in its primary key has no attributes, and its [jobs table](#91-jobs-table), whose primary key is made of the attributes the primary-key foreign keys bring, would have no primary key. So the jobs table of every auto-populated table can be declared, and a table whose jobs table cannot be declared is refused with it. The same rule is stated with the other rules checked at declaration in the [Diagram specification](diagram.md#schema-rules-at-declaration).

@@ -610,7 +610,7 @@ Within Part definition, use:
 ### 8.4 Constraints
 
 - A part must reference its master through a required (not nullable) foreign key, in its primary key or among its secondary attributes, directly or through another part of the same master that does ([Schema rules](diagram.md#schema-rules-at-declaration))
-- Every foreign key from a part to its master, or to another part of the same master, must reach the master by the same route, so that it connects rows of one entity instance; a part cannot reference other rows of its master table, and may reference any sibling part, whatever chain that part follows to the master ([Schema rules](diagram.md#schema-rules-at-declaration))
+- Every foreign key from a part to its master, or to another part of the same master, must reach the master by the same route, so that it connects rows of one entity instance; a part cannot reference other rows of its master table, and may reference any sibling part, whatever chain that part follows to the master, also beside a direct reference to the master, which then gives the route ([Schema rules](diagram.md#schema-rules-at-declaration))
 - A master and its parts form a group, and groups must not depend on each other in a cycle; a part whose reference would close one is refused at declaration ([Schema rules](diagram.md#schema-rules-at-declaration))
 - Deleting Part records also deletes their master records, with all their parts, by default; `part_integrity="enforce"` refuses such a delete instead ([Master-Part](master-part.md#4-delete-operations))
 - Dropping a master drops its parts; dropping a part drops it and the tables that reference it, and keeps the master and its other parts that do not reference it ([Master-Part](master-part.md#5-drop-operations))
@@ -627,7 +627,7 @@ Within Part definition, use:
 
 ### 9.2 Primary Key Constraint
 
-All primary key attributes must come from foreign key references.
+All primary key attributes must come from foreign key references. A primary-key attribute that does not come from a foreign key is refused at declaration with `DataJointError`, unless the override below is set. Existing tables with such attributes still load: the rule is checked only when a table is declared. The table must also have at least one foreign key in its primary key, with or without the override ([Schema rules](diagram.md#auto-populated-tables)).
 
 **Valid:**
 ```python

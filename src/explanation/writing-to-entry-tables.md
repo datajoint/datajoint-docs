@@ -108,7 +108,7 @@ The `make()` has to decide what to do, and there are four choices:
 | **Error** (plain `insert1`) | The insert raises a duplicate-key error, the whole `make()` is rolled back, and `populate()` raises the error (with `reserve_jobs=True`, the job is also marked as an error in the jobs table). | You expect no existing row: one would point to a modeling mistake. This is the safe default. |
 | **Verify** (in your code) | Compare the stored row with the new one; `insert` has no flag for this, so the `make()` does it explicitly. Skip the insert if they are equal, raise an error if they differ. | Jobs may run again. A re-run that reproduces the same row succeeds, and one that would produce a different row stops. |
 | **Skip** (`skip_duplicates=True`) | The existing row is kept, with its values and its `_prov`, even if the new values differ. Nothing reports the difference. | The new row is certain to equal the stored one, so comparing is not needed. |
-| **Replace** (`replace=True`) | The existing row is deleted and the new one inserted, with a new `_prov`. It is refused if any other row depends on the existing row. | The stored row is known to be wrong, and nothing has been computed from it. |
+| **Replace** (`replace=True`) | The existing row with the same primary key is overwritten, with a new `_prov`. It is an exceptional correction, like `update1()`, and is refused if any other row references the existing row. | The stored row is known to be wrong, and nothing has been computed from it. |
 
 Verify is usually the right choice for writes that a re-run can repeat. Skipping looks
 equivalent, but it hides the case that matters: a re-run that would have produced

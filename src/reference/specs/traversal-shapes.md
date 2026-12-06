@@ -33,7 +33,7 @@ Each shape has a tiny schema, a few rows, one or more seeds, and the exact rows 
 | [G6](#g6-a-part-with-no-required-foreign-key-to-its-master) | A part with no required foreign key to its master | Refused at declaration: every part references its master through a chain of required foreign keys |
 | [G7](#g7-part-of-part-with-renamed-attributes) | Part-of-part with renamed attributes | The lift renames the attributes that carry the master's key |
 | [G8](#g8-two-chains-to-the-master-that-disagree) | Two chains to the master that disagree | Refused at declaration ([X3](#x3-part-references-that-leave-the-entity-instance-refused-at-declaration)): a part has one route to its master's key |
-| [G9](#g9-part-with-its-own-primary-key) | Part with its own primary key | A required secondary foreign key to the master is enough to belong to it; a sibling part may reference it, and reaches the master through it |
+| [G9](#g9-part-with-its-own-primary-key) | Part with its own primary key | A required secondary foreign key to the master is enough to belong to it; a sibling part may reference it, and reaches the master through it, or directly when it also references the master |
 | [K1](#k1-seed-restricted-by-a-descendant) | Seed restricted by a descendant | Seeds are materialized before deleting |
 | [K2](#k2-self-referencing-seed) | Self-referencing seed | Same, for a seed that reads its own table |
 | [K3](#k3-seed-kinds-give-the-same-rows) | Seed kinds give the same rows | Dict, list, string, subquery, `AndList`, `Not`; projections and joins are refused |
@@ -452,7 +452,7 @@ class Session(dj.Entry):
 **Result.** Declaring `Session.Link` raises `DataJointError` before any table is created ([X3](#x3-part-references-that-leave-the-entity-instance-refused-at-declaration)): a part cannot reference another row of its master table. To relate a session to another session, declare the relation in a table downstream of `Session`, with `-> Session` and `-> Session.proj(other_session="session_id")`.
 
 !!! version-changed "Refused in 2.4"
-    Earlier versions accepted this declaration. A part declared that way before 2.4 has two routes to its master: an expansion with `"cascade"` that reaches it raises `DataJointError` naming the part and the foreign key ([Schemas created before 2.4](diagram.md#invalid-schemas-created-before-24)).
+    Earlier versions accepted this declaration. A part declared that way before 2.4 has two routes to its master. Only an expansion with `"cascade"` raises for it: one that reaches it raises `DataJointError` naming the part and the foreign key. An expansion with `"enforce"` or `"ignore"` does not raise for it ([Schemas created before 2.4](diagram.md#invalid-schemas-created-before-24)).
 
 ### G4. Renamed sibling foreign key, chained across three instances
 
@@ -732,7 +732,7 @@ Another part of `Session` may reference `Session.Segment`. A foreign key to it c
 
 Score (20, 1) reaches session 2 through segment 20, so its lift takes two steps, one per anchor: `Session.Segment & R(Session.Score).proj(segment_id)`, then `Session & R(Session.Segment).proj(session_id)`, which is `Session & (Session.Segment & (Session.Score & {"segment_id": 20}))`. The re-expansion goes the other way: from session 1 to its segments, and from them to their scores.
 
-`Session.Score` cannot also declare `-> master`: it would then reach the master by two routes, `session_id` and the segment's row, which could name different sessions, so the declaration is refused ([X3](#x3-part-references-that-leave-the-entity-instance-refused-at-declaration)). A table outside the group may reference `Session.Segment` too.
+`Session.Score` may also declare `-> master`, for example to hold the session's key in its own primary key. Its anchor is then `Session`, with `session_id` as the attribute that carries the master's key, and its lift is one step, `Session & R(Session.Score).proj(session_id)`. Its foreign key to `Session.Segment` is then off its route to the master ([Parts and entity instances](diagram.md#parts-and-entity-instances)): it is not used to lift, and in a [bounded expansion](diagram.md#bounded-expansions-max_steps) it is a step like a foreign key to a table outside the group. The library does not check at run time that a score's `session_id` names the session of its segment; keeping the two consistent is a matter of schema design. A table outside the group may reference `Session.Segment` too.
 
 `update1()` can change a segment's `session_id`, which moves the segment to another entity instance; it is a deliberate exception to compositional integrity ([Data Manipulation](data-manipulation.md#35-when-to-use-updates)).
 
@@ -1089,7 +1089,6 @@ These are not schemas to traverse: each part's foreign keys inside its group rea
 | [G3](#g3-a-second-renamed-foreign-key-to-its-own-master) | `Session.Link` | `-> master.proj(other_session="session_id")` | `session_id` |
 | [G4](#g4-renamed-sibling-foreign-key-chained-across-three-instances) | `Run.Carry` | `-> Run.Step.proj(prev_run="run_id", prev_step="step_id")` | `run_id` |
 | [G8](#g8-two-chains-to-the-master-that-disagree) | `Session.Comparison` | `-> master.proj(ref_session="session_id")` | `session_id` |
-| [G9](#g9-part-with-its-own-primary-key) | a part of `Session` that declares both `-> master` and `-> master.Segment` | `-> master.Segment` | `session_id`, through `-> master`; the segment's row, through `-> master.Segment` |
 
 **Result.** Each declaration raises `DataJointError` before any table is created, naming the part, the foreign key, and the attributes. For G3:
 
@@ -1102,7 +1101,7 @@ Declare a reference to another row of the master in a table downstream of the ma
 
 The wording of the message is not final.
 
-**Why.** Every other foreign key in these parts maps the attribute named in the last column onto the master's key; the refused one maps a different attribute, or, for the G9 row, reaches the master through another row, the segment's, whose session the part's own `session_id` need not match, so it can point to another row of the master table, or to a part row of another instance. With each group taken as one node, such a reference would let one entity instance reference another instance of the same group, as a table referencing itself would. Declared as a table of its own downstream of the master, the same relation is allowed: for G8, a table with `-> Session` and `-> Session.proj(ref_session="session_id")` in its primary key relates two sessions, each its own instance.
+**Why.** Every other foreign key in these parts maps the attribute named in the last column onto the master's key; the refused one maps a different attribute, so it can point to another row of the master table, or to a part row of another instance. With each group taken as one node, such a reference would let one entity instance reference another instance of the same group, as a table referencing itself would. Declared as a table of its own downstream of the master, the same relation is allowed: for G8, a table with `-> Session` and `-> Session.proj(ref_session="session_id")` in its primary key relates two sessions, each its own instance.
 
 **Declared before 2.4.** Earlier versions accepted these parts. Schemas created before 2.4 are expected to comply with these rules; the library does not check them at run time ([Schemas created before 2.4](diagram.md#invalid-schemas-created-before-24)).
 

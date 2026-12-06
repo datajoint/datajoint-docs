@@ -177,10 +177,10 @@ reproducible.
 its `_prov`, and reports nothing, even when the new values differ. Use it only when the
 new row is certain to equal the stored one.
 
-**Replace.** `insert1(row, replace=True)` deletes the stored row and inserts the new one,
-which gets a new `_prov`. The database refuses it if any other row depends on the stored
-row, such as the `Refine` row computed from an `Estimate`. Use it only to correct a row
-that nothing has been computed from.
+**Replace.** `insert1(row, replace=True)` overwrites the stored row with the same primary
+key, which gets a new `_prov`. It is an exceptional correction, like `update1()`. It is
+refused if any other row references the stored row, such as the `Refine` row computed
+from an `Estimate`. Use it only to correct a row that nothing has been computed from.
 
 !!! warning "`replace=True` on PostgreSQL"
     On PostgreSQL, `insert(..., replace=True)` currently fails with a syntax error

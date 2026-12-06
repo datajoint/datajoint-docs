@@ -78,7 +78,7 @@ def insert(
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `rows` | iterable | — | Data to insert |
-| `replace` | bool | `False` | Replace existing rows with matching PK |
+| `replace` | bool | `False` | Overwrite the stored row with the same primary key; an exceptional correction ([2.4](#24-handling-duplicates)) |
 | `skip_duplicates` | bool | `False` | Silently skip duplicate keys |
 | `ignore_extra_fields` | bool | `False` | Ignore fields not in table |
 | `allow_direct_insert` | bool | `None` | Allow insert into auto-populated tables |
@@ -132,6 +132,14 @@ Subject.insert(rows, replace=True)
 
 - `skip_duplicates`: Keeps existing row unchanged
 - `replace`: Overwrites existing row with new values
+
+**Replace is a correction, not a normal write.** Like `update1()` ([1.2](#12-updates-as-surgical-corrections)), `insert(..., replace=True)` is an exceptional operation for correcting a row that is known to be wrong. Normal workflows insert new rows, and delete and insert again to change what is stored ([1.3](#13-the-recomputation-pattern)). Replace overwrites only the stored row whose primary key equals the new row's; an attribute the new row leaves out takes its default. It never removes or changes any other row. It is refused:
+
+- when rows of other tables reference the stored row, with `IntegrityError`: rows that depend on it would no longer match it. Delete it, with what depends on it, and insert it again;
+- when one call holds two rows with the same primary key, with `DuplicateError`;
+- when a new row matches a different stored row on a unique index, with `DuplicateError`.
+
+The behavior is the same on every backend.
 
 ### 2.5 Extra Fields
 
@@ -277,7 +285,7 @@ Trial.insert1({"trial_id": 1, "stimulus": "new_stim"})
 ComputeResults.populate()
 ```
 
-**On a part table:** a part may reference its master through a secondary foreign key, as in `segment_id : uuid` followed by `---` and `-> master` ([Master-Part](master-part.md#15-belonging-to-the-master)). `update1()` can change such a foreign key, or a secondary foreign key to another part of the same master, and so move the row to another entity instance: the part row leaves one master's set of parts and joins another's. Only that row moves: no other part of the same master can reference a part that carries the master's key among its secondary attributes ([Schema rules](diagram.md#schema-rules-at-declaration)). Like `part_integrity="ignore"` on a delete ([4](#4-delete-operations)), this bypasses compositional integrity, and is a deliberate exception for the pipeline's overall QA process to review. To move a member from one entity to another, delete both entities and insert them again.
+**On a part table:** a part may reference its master through a secondary foreign key, as in `segment_id : uuid` followed by `---` and `-> master` ([Master-Part](master-part.md#15-belonging-to-the-master)). `update1()` can change such a foreign key, or a secondary foreign key to another part of the same master, and so move the row to another entity instance: the part row leaves one master's set of parts and joins another's. The rows of other parts that reach the master through that row, because they reference it and not the master directly, move with it. A part row that references both that row and the master directly stays with its master, and then references a row of another entity instance; the library does not check this at run time ([Schema rules](diagram.md#schema-rules-at-declaration)). Like `part_integrity="ignore"` on a delete ([4](#4-delete-operations)), this bypasses compositional integrity, and is a deliberate exception for the pipeline's overall QA process to review. To move a member from one entity to another, delete both entities and insert them again.
 
 ### 3.6 Why No Bulk Update?
 
@@ -610,7 +618,7 @@ If interrupted, completed chunks persist.
 
 | Error | Cause | Resolution |
 |-------|-------|------------|
-| `DuplicateError` | Primary key already exists | Use `skip_duplicates=True` or `replace=True` |
+| `DuplicateError` | Primary key already exists | Use `skip_duplicates=True`; to correct a stored row, `replace=True` ([2.4](#24-handling-duplicates)) |
 | `IntegrityError` | Foreign key constraint violated | Insert parent rows first |
 | `MissingAttributeError` | Required field not provided | Include all required fields |
 | `UnknownAttributeError` | Field not in table | Use `ignore_extra_fields=True` or fix field name |
