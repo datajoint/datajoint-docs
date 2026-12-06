@@ -77,8 +77,6 @@ Diagrams support set algebra for combining and filtering. Each operator applies 
 
 | Operator | Nodes of the result | Rows of each node | Example |
 |----------|---------------------|-------------------|---------|
-| `diag + n` (deprecated) | `dj.Diagram.expand(diag, "down", max_steps=n)`: the tables reached in at most `n` steps downstream, and the masters and sibling parts that complete each group reached | The rows reached in at most `n` steps, with `diag`'s rows as the seed ([`max_steps`](#bounded-expansions-max_steps)) | `dj.Diagram(Mouse) + 2` |
-| `diag - n` (deprecated) | `dj.Diagram.expand(diag, "up", max_steps=n)`: the tables reached in at most `n` steps upstream, and the parts that complete each group reached | The same, upward | `dj.Diagram(Neuron) - 2` |
 | `diag + Table` | Adds `Table`, the same as `diag + dj.Diagram(Table)` | `Table`'s node holds all rows, also if it was already a node that held fewer (the OR rule of `+`) | `dj.Diagram(Mouse) + Session` |
 | `diag + (Table & cond)` | Adds `Table`, the same as `diag + dj.Diagram(Table & cond)` | `Table`'s node holds the rows it already held, if any, or the rows `cond` selects (OR) | `dj.Diagram(Mouse) + (Session & key)` |
 | `diag - Table` | Removes `Table`, the same as `diag - dj.Diagram(Table)` | `Table` holds no rows; the others keep theirs | `dj.Diagram(schema) - Session` |
@@ -87,7 +85,7 @@ Diagrams support set algebra for combining and filtering. Each operator applies 
 | `diag1 * diag2` | Intersection: the nodes of both | Intersection: the rows both operands' nodes hold (AND) | `dj.Diagram(schema1) * dj.Diagram(schema2)` |
 | `diag1 - diag2` | Difference: the nodes of `diag1`, less each node that `diag2` holds with no restriction | Difference: the rows `diag1`'s node holds and `diag2`'s node does not (AND NOT) | `dj.Diagram(schema) - dj.Diagram(Lookup)` |
 
-`d + n` and `d - n` are deprecated in 2.4 and removed in 3.0. Each is a call to [`expand()`](#diagramexpand) with `max_steps=n` and the default `part_integrity="cascade"`, and warns with `DeprecationWarning`; see [Deprecated in 2.4: `d + n` and `d - n`](#deprecated-in-24-d-n-and-d-n). In `d + X` and `d - X`, `X` is anything the [constructor](#constructor) accepts, and `d + X` is `d + dj.Diagram(X)`, `d - X` is `d - dj.Diagram(X)`. Any other query expression raises in both, as it does in the constructor. Which meaning `-` takes depends on the type of its right operand: an integer gives the deprecated bounded expansion, and a diagram, a table, or a restricted table gives the difference ([Difference](#difference)).
+The operators are `+` (union), `*` (intersection), and `-` (difference). In `d + X` and `d - X`, `X` is anything the [constructor](#constructor) accepts, and `d + X` is `d + dj.Diagram(X)`, `d - X` is `d - dj.Diagram(X)`. Any other query expression raises in both, as it does in the constructor. A number is never an operand: `d + n` and `d - n` for an integer `n` are removed in 2.4 and raise `DataJointError`, with a message that gives the replacement, `dj.Diagram.expand(d, "down", max_steps=n)` or `dj.Diagram.expand(d, "up", max_steps=n)` ([Removed in 2.4: `d + n` and `d - n`](#removed-in-24-d-n-and-d-n)).
 
 For diagrams whose nodes hold all rows, such as schema diagrams, the row columns change nothing: the operators combine the tables shown. For diagrams built by `expand()`, `+`, `*`, and `-` combine the rows table by table ([Union and intersection](#union-and-intersection), [Difference](#difference)), and the results that can be deleted are listed under [Closed downward](#closed-downward).
 
@@ -113,7 +111,7 @@ dj.Diagram.expand(ComputedTable, "up")
     - `d1 + d2` and `d1 * d2` combine the rows of each node, with OR and with AND. Through 2.3.7, both combined only the nodes, and the result kept the left operand's restrictions and dropped the right operand's. See [Union and intersection](#union-and-intersection).
     - `d + Table` makes `Table`'s node hold all its rows. Through 2.3.7, a node that `d` already held kept its restriction.
     - `d1 - d2` removes rows, node by node: each node of `d1` keeps the rows that `d2`'s node does not hold, and only a node that `d2` holds with no restriction is removed. `d - (Table & cond)` removes the rows `cond` selects from `Table`'s node. Through 2.3.7, `d1 - d2` removed every node of `d2` whatever rows it held, and `d - (Table & cond)` dropped the restriction and removed the whole node. See [Difference](#difference).
-    - `d + n` and `d - n` are deprecated, and are calls to `expand()` with `max_steps=n`: each table holds the rows reached from `d`'s rows, a table `d` already held included, and with the default `part_integrity="cascade"` each group held or reached is completed within the step that reached it (the master and sibling parts of each part, and the parts of each master), and the remaining steps continue from the whole group. Through 2.3.7, an added table held all its rows, a table `d` already held kept its rows, a master or a part entered only as one more level, as a parent or a child like any other table, and a diagram returned by `cascade()` or `trace()` kept only the tables it reached. See [Deprecated in 2.4: `d + n` and `d - n`](#deprecated-in-24-d-n-and-d-n).
+    - `d + n` and `d - n` for an integer `n` are removed, and raise `DataJointError` with a message that gives the replacement. Through 2.3.7, `d + n` added the tables within `n` levels downstream and `d - n` those within `n` levels upstream. Use `dj.Diagram.expand(d, "down", max_steps=n)` and `dj.Diagram.expand(d, "up", max_steps=n)`. See [Removed in 2.4: `d + n` and `d - n`](#removed-in-24-d-n-and-d-n).
 
 ### Collapsing Schemas
 
@@ -207,7 +205,7 @@ dj.Diagram.expand(Session, "both", max_steps=1)
 
 # Down one step, then up one step from everything reached: also the other
 # parents of the children: nodes Session, Recording, Subject, Implant.
-# This is what the deprecated dj.Diagram(Session) + 1 - 1 computes in 2.4.
+# The 2.4 replacement for 2.3.7's dj.Diagram(Session) + 1 - 1.
 dj.Diagram.expand(dj.Diagram.expand(Session, "down", max_steps=1), "up", max_steps=1)
 ```
 
@@ -881,7 +879,7 @@ The rows deleted are the rows the preview holds, unless the data change in betwe
 
 ### Expanded diagrams
 
-A diagram returned by `expand()`, `cascade()`, or `trace()` is an **expanded diagram**. `cascade(seed, part_integrity="cascade")` is an alias of `expand(seed, "down", part_integrity=part_integrity)`, with the same default, so `cascade(seed)` is `expand(seed, "down")`. `trace(seed, part_integrity="cascade")` is an alias of `expand(seed, "up", part_integrity=part_integrity)`. So are `d + n` and `d - n`, deprecated, which are `expand(d, "down", max_steps=n)` and `expand(d, "up", max_steps=n)`.
+A diagram returned by `expand()`, `cascade()`, or `trace()` is an **expanded diagram**. `cascade(seed, part_integrity="cascade")` is an alias of `expand(seed, "down", part_integrity=part_integrity)`, with the same default, so `cascade(seed)` is `expand(seed, "down")`. `trace(seed, part_integrity="cascade")` is an alias of `expand(seed, "up", part_integrity=part_integrity)`. `d + n` and `d - n`, the bounded expansions of 2.3.7, are removed; use `expand(d, "down", max_steps=n)` and `expand(d, "up", max_steps=n)` ([Removed in 2.4: `d + n` and `d - n`](#removed-in-24-d-n-and-d-n)).
 
 The direction is an argument of the construction only. The diagram that `expand()` returns is a [value](#operators) like any other: a set of nodes, each holding rows. It keeps no direction, and no operator depends on one. Its nodes are the [table-level node set](#the-table-level-node-set) of the seed's tables, within `max_steps` when it is given, and a node may hold zero rows.
 
@@ -948,7 +946,7 @@ For two diagrams `d1` and `d2`, built in any way, **`d1 - d2`** has the nodes of
 **Which nodes hold no restriction.** Whether a node holds no restriction is decided by how the diagram was built, never by reading rows, so a node that happens to hold every row of its table can still count as restricted:
 
 - Every node of `dj.Diagram(schema)` and `dj.Diagram(Table)` holds no restriction. The node of `dj.Diagram(Table & cond)` is restricted, whatever rows `cond` selects.
-- A node of an expansion (`expand()`, `cascade()`, or `trace()`, bounded or not, and the deprecated `d + n` and `d - n`) holds no restriction when it is a node of the seed that holds no restriction, a plain table as the seed counting as `dj.Diagram(Table)`: its rows include the seed's, which are all rows. Every other node of an expansion is restricted.
+- A node of an expansion (`expand()`, `cascade()`, or `trace()`, bounded or not) holds no restriction when it is a node of the seed that holds no restriction, a plain table as the seed counting as `dj.Diagram(Table)`: its rows include the seed's, which are all rows. Every other node of an expansion is restricted.
 - In `d1 + d2`, a node holds no restriction when either operand's node holds none, so `d + Table` makes `Table`'s node hold none. In `d1 * d2`, it holds none when both operands' nodes hold none. In `d1 - d2`, it holds none when `d1`'s node holds none and `d2` does not hold the table.
 - A copy, `d.collapse()`, and `prune()` keep this for each node they keep.
 
@@ -960,7 +958,7 @@ A node removed and a node kept with no rows hold the same rows, none; they diffe
 
 **Tables and restricted tables.** `d - X`, for a table or a restricted table `X`, is `d - dj.Diagram(X)`, so only `X`'s table changes: `d - (T & cond)` removes from `T`'s node the rows `cond` selects, and `d - T` removes all of `T`'s rows, and its node. A chain such as `d - ((T & cond_a) - cond_b)` removes the rows the chain selects.
 
-**An integer operand.** In 2.4, `d - n` for an integer `n` keeps its deprecated meaning, `dj.Diagram.expand(d, "up", max_steps=n)`, and warns with `DeprecationWarning` ([Deprecated in 2.4: `d + n` and `d - n`](#deprecated-in-24-d-n-and-d-n)). `-` chooses its meaning by the type of its right operand, and the two meanings are unrelated, although `d - 1` and `d - T` look alike. Code that means a bounded expansion should call `expand()`. An integer is an instance of `numbers.Integral`, NumPy integers included, other than `bool`: `d - True` raises `DataJointError`, where 2.3.7 read it as `d - 1`. From 3.0, `-` is only the difference, and an integer operand raises.
+**No number operand.** `-` is only the difference. `d - n` for an integer `n` raises `DataJointError`, with a message that gives the replacement, `dj.Diagram.expand(d, "up", max_steps=n)` ([Removed in 2.4: `d + n` and `d - n`](#removed-in-24-d-n-and-d-n)). Through 2.3.7, `d - n` was a bounded expansion upstream, unrelated to `d - T` although the two looked alike.
 
 **Identities.** For any diagrams `d`, `d1`, `d2`, and `d3`, these hold for nodes and rows alike, except where noted:
 
@@ -991,7 +989,7 @@ d = dj.Diagram.cascade(Subject & {"subject_id": 1}) - (Session & {"session_id": 
 !!! version-changed "Changed in 2.4"
     `d1 - d2` is the difference of rows, node by node, and `d - (T & cond)` removes the rows `cond` selects. Through 2.3.7, `d1 - d2` removed every node of `d2`, whatever rows it held, `d - (T & cond)` removed `T`'s whole node, and `d - Table` raised `KeyError` when `Table` was not a node of `d`; from 2.4 that changes nothing.
 
-    When every node of `d2` holds no restriction, as in `d - Table` and `dj.Diagram(schema) - dj.Diagram(Lookup)`, the nodes removed are the same as through 2.3.7. Otherwise, the nodes that `d2` holds with a restriction stay, with the rows `d2` does not hold, where 2.3.7 removed them. In `dj.Diagram(schema) - (dj.Diagram(Session) + 1)`, `Session`'s node is removed, and the children of `Session` stay as nodes, holding only their rows that reference no session. In `dj.Diagram(schema) - dj.Diagram.trace(Session & key)`, every node the trace reaches stays.
+    When every node of `d2` holds no restriction, as in `d - Table` and `dj.Diagram(schema) - dj.Diagram(Lookup)`, the nodes removed are the same as through 2.3.7. Otherwise, the nodes that `d2` holds with a restriction stay, with the rows `d2` does not hold, where 2.3.7 removed them. In `dj.Diagram(schema) - dj.Diagram.expand(Session, "down", max_steps=1)`, `Session`'s node is removed, and the children of `Session` stay as nodes, holding only their rows that reference no session. In `dj.Diagram(schema) - dj.Diagram.trace(Session & key)`, every node the trace reaches stays.
 
 #### Closed downward
 
@@ -1010,7 +1008,6 @@ The property is tracked, not checked. A diagram carries it from its construction
 | `expand(seed, "up")`, `expand(seed, "both")`, and `trace(seed)` | No |
 | `dj.Diagram(schema)`, `dj.Diagram(Table)`, `dj.Diagram(Table & cond)`, `Diagram.from_sequence(...)`, and other diagrams built by the constructor | No |
 | Bounded expansions, `expand(seed, direction, max_steps=n)` in every direction, also when the steps happen to reach every row the closure would | No |
-| `d + n` and `d - n`, which are bounded expansions | No |
 | `d + Table`, `d - Table`, `d - (Table & cond)`, and `prune()` | No. `dj.Diagram(Table)` and `dj.Diagram(Table & cond)` are neither closed downward nor tracked as closed upward, whatever rows they hold, so neither `+` nor `-` with them keeps the property. `prune()` does not keep it, for the reason given under [`prune()`](#prune) |
 
 A `+` or `*` that includes any diagram not closed downward is not closed downward, and so is a difference whose left operand is not closed downward or whose right operand is not closed upward. A diagram built in any other way is not closed downward, and cannot be deleted, even if its rows happen to form a set closed downward.
@@ -1036,7 +1033,7 @@ A diagram is **closed upward** when it was built by one of the constructions mar
 | `d1 + d2` and `d1 * d2` | When both operands are (T9) |
 | `d1 - d2` | When `d1` is closed upward and `d2` is closed downward (T10) |
 | `dj.Diagram(d)`, a copy, and `d.collapse()` | When `d` is |
-| Every other diagram: downward expansions, bounded expansions, `d + n` and `d - n`, diagrams built by the constructor, `d + Table`, `d - Table`, and `prune()` | No |
+| Every other diagram: downward expansions, bounded expansions, diagrams built by the constructor, `d + Table`, `d - Table`, and `prune()` | No |
 
 #### Deleting a diagram
 
@@ -1175,36 +1172,40 @@ Each `carved[name]` holds the rows that every seed reaching that table reaches. 
 
 The [Traversal Shape Catalog](traversal-shapes.md) gives the exact rows for each schema shape the specification distinguishes.
 
-### Deprecated in 2.4: `d + n` and `d - n`
+### Removed in 2.4: `d + n` and `d - n`
 
-!!! version-deprecated "Deprecated in 2.4"
-    `d + n` and `d - n` for an integer `n`; use `dj.Diagram.expand(d, "down", max_steps=n)` and `dj.Diagram.expand(d, "up", max_steps=n)`. They are removed in 3.0.
+!!! version-deprecated "Removed in 2.4"
+    `d + n` and `d - n` for an integer `n`; use `dj.Diagram.expand(d, "down", max_steps=n)` and `dj.Diagram.expand(d, "up", max_steps=n)`.
 
-`d + n` and `d - n` warn with `DeprecationWarning`, naming the replacement, and are calls to [`expand()`](#bounded-expansions-max_steps):
+`d + n` and `d - n` for an integer `n` are removed in 2.4, with no deprecation period, as `restrict()` is. Through 2.3.7, `d + n` added the tables within `n` levels downstream, and `d - n` the tables within `n` levels upstream. In 2.4, both raise `DataJointError`, and the message gives the exact replacement for the call, for example:
 
-```python
-d + n  # == dj.Diagram.expand(d, "down", max_steps=n)
-d - n  # == dj.Diagram.expand(d, "up", max_steps=n)
+```text
+Diagram + 2 is removed in DataJoint 2.4. Use dj.Diagram.expand(d, "down", max_steps=2).
+Diagram - 1 is removed in DataJoint 2.4. Use dj.Diagram.expand(d, "up", max_steps=1).
 ```
 
-with the default `part_integrity="cascade"`. So they keep entity instances whole, and an added table holds the rows reached from `d`'s rows, not all its rows. The result is not [closed downward](#closed-downward). `d + Table`, `d - Table`, `d - (Table & cond)`, and the operators between two diagrams are not deprecated. `-` chooses between the deprecated expansion and the [difference](#difference) by the type of its right operand: only an integer gives the expansion. From 3.0, `d - n` raises, and `-` is only the difference.
-
-!!! version-changed "Changed in 2.4"
-    Through 2.3.7, `d + n` and `d - n` added the tables within `n` levels, each holding all its rows, or drawn with no restriction; a table that was already a node kept its rows; a master or a part entered only as one more level, as a parent or a child like any other table, and no group was completed within a level; on a diagram returned by `cascade()` or `trace()`, only the tables it had reached could be added; `d + 0` and `d - 0` returned a copy; and a negative `n` was ignored. From 2.4:
-
-    - **Tables.** With `"cascade"`, each group that `d` holds or that a step reaches is completed at no cost: the master and the sibling parts of each part, and the parts of each master. The remaining steps then continue from the whole group. For a plain diagram, such as `dj.Diagram(T)` or `dj.Diagram(schema)`, the tables shown are the same as through 2.3.7 when `d` holds no master or part and no step before the last reaches one. Otherwise 2.4 adds the members of each completed group, and the tables within the remaining steps of them. For example, if a child of `T` is the part `P` of the master `M`, and `M` has another child `X`, then `dj.Diagram(T) + 2` shows `M`, `P`'s sibling parts, and `X`; through 2.3.7, it showed none of them, since `M` is a parent of `P`, not a child. Upward, `- n` adds the parts of each master reached, and, with a further step, the other parents of those parts.
-    - **Rows.** Every table holds the rows reached from all of `d`'s rows, so a table that `d` already held can gain rows. With the tables of [S6](traversal-shapes.md#s6-diamond-with-a-shared-key), `dj.Diagram.trace(Recording & {"subject_id": 1, "session_id": 2, "implant_id": 2}) + 1` holds sessions (1, 1) and (1, 2) and implants (1, 1) and (1, 2), reached from subject 1; through 2.3.7, the trace's `Session` and `Implant` kept only (1, 2). An added table holds only the rows reached, which differs from all rows for a restricted diagram. For a plain diagram, the rows differ in two ways: downward, a child row whose foreign key to the diagram's tables is NULL is not reached; upward, a parent row that no row of the diagram references is not reached, such as a subject with no sessions in `dj.Diagram(Session) - 1`.
-    - **Arguments.** `n` must be an integer of at least 0, and a negative `n` raises `ValueError`. An integer is an instance of `numbers.Integral`, NumPy integers included, other than `bool`: `d + True` and `d - True` raise `DataJointError`, where 2.3.7 read `True` as 1. `d + 0` and `d - 0` are `max_steps=0`: they complete the groups of `d`'s rows, so they can add masters and parts.
+The wording is not final. Numbers are never operands of diagram operators: `+` is the union, `*` the intersection, and `-` the difference, and `d + Table`, `d - Table`, `d - (Table & cond)`, and the operators between two diagrams are unchanged by the removal.
 
 | 2.3.7 | 2.4 |
 |---|---|
 | `dj.Diagram(T) + n` | `dj.Diagram.expand(T, "down", max_steps=n)` |
 | `dj.Diagram(T) - n` | `dj.Diagram.expand(T, "up", max_steps=n)` |
+| `d + n`, for a diagram `d` | `dj.Diagram.expand(d, "down", max_steps=n)` |
+| `d - n`, for a diagram `d` | `dj.Diagram.expand(d, "up", max_steps=n)` |
 | `dj.Diagram(T) - 1 + 1` | `dj.Diagram.expand(dj.Diagram.expand(T, "up", max_steps=1), "down", max_steps=1)` |
 | `dj.Diagram(T) + 1 - 1` | `dj.Diagram.expand(dj.Diagram.expand(T, "down", max_steps=1), "up", max_steps=1)`, which is not `dj.Diagram.expand(T, "both", max_steps=1)` (below) |
 | `dj.Diagram(T) + 100`, for everything downstream | `dj.Diagram.expand(T, "down")` |
 
-`dj.Diagram(T) + 1 - 1` is two nested expansions, each counting its step from its own seed, computed with the default `part_integrity="cascade"`, so it keeps entity instances whole, which 2.3.7 did not. It is not `dj.Diagram.expand(T, "both", max_steps=1)`, which holds the rows within one step of `T`'s rows, down or up, and so leaves out the other parents of `T`'s children ([Bounded expansions](#bounded-expansions-max_steps)).
+A table `T` can be passed to `expand` directly as the seed: `dj.Diagram.expand(T, ...)` and `dj.Diagram.expand(dj.Diagram(T), ...)` are the same.
+
+`dj.Diagram.expand(T, "both", max_steps=1)` is the one-call view of a table with its parents and children. It is not the replacement for 2.3.7's `dj.Diagram(T) + 1 - 1`: it holds the rows within one step of `T`'s rows, down or up, and so leaves out the other parents of `T`'s children. The nested chain in the table counts each step from its own seed, so its up step starts from the children it reached and includes their other parents ([Bounded expansions](#bounded-expansions-max_steps)).
+
+!!! version-changed "Changed in 2.4"
+    The replacements are bounded expansions, computed with the default `part_integrity="cascade"`, and their results differ from what 2.3.7's `d + n` and `d - n` drew. Through 2.3.7, they added the tables within `n` levels, each holding all its rows, or drawn with no restriction; a table that was already a node kept its rows; a master or a part entered only as one more level, as a parent or a child like any other table, and no group was completed within a level; on a diagram returned by `cascade()` or `trace()`, only the tables it had reached could be added; `d + 0` and `d - 0` returned a copy; and a negative `n` was ignored. With `expand()`:
+
+    - **Tables.** With `"cascade"`, each group that the seed holds or that a step reaches is completed at no cost: the master and the sibling parts of each part, and the parts of each master. The remaining steps then continue from the whole group. For a plain seed, such as `T` or `dj.Diagram(schema)`, the tables shown are the same as 2.3.7's when the seed holds no master or part and no step before the last reaches one. Otherwise the expansion adds the members of each completed group, and the tables within the remaining steps of them. For example, if a child of `T` is the part `P` of the master `M`, and `M` has another child `X`, then `dj.Diagram.expand(T, "down", max_steps=2)` shows `M`, `P`'s sibling parts, and `X`; 2.3.7's `dj.Diagram(T) + 2` showed none of them, since `M` is a parent of `P`, not a child. Upward, the expansion adds the parts of each master reached, and, with a further step, the other parents of those parts.
+    - **Rows.** Every table holds the rows reached from all of the seed's rows, so a table that the seed already held can gain rows. With the tables of [S6](traversal-shapes.md#s6-diamond-with-a-shared-key), `dj.Diagram.expand(dj.Diagram.trace(Recording & {"subject_id": 1, "session_id": 2, "implant_id": 2}), "down", max_steps=1)` holds sessions (1, 1) and (1, 2) and implants (1, 1) and (1, 2), reached from subject 1; 2.3.7's `+ 1` on the trace kept only (1, 2) in `Session` and `Implant`. An added table holds only the rows reached, which differs from all rows for a restricted seed. For a plain seed, the rows differ in two ways: downward, a child row whose foreign key to the seed's tables is NULL is not reached; upward, a parent row that no row of the seed references is not reached, such as a subject with no sessions in `dj.Diagram.expand(Session, "up", max_steps=1)`.
+    - **Arguments.** `max_steps` must be `None` or an integer of at least 0 ([`expand()`](#diagramexpand)). `max_steps=0` completes the groups of the seed's rows, so it can add masters and parts, where 2.3.7's `d + 0` and `d - 0` returned a copy.
 
 ---
 
