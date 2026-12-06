@@ -71,7 +71,7 @@ Create a combined diagram from multiple sources. Equivalent to `Diagram(a) + Dia
 
 ## Operators
 
-A diagram is a value: a set of nodes, which are tables, and for each node the set of rows it holds. A table that is not a node of the diagram holds no rows. A node with no restriction holds all rows of its table; every node of `dj.Diagram(schema)` or `dj.Diagram(Table)` is such a node. [`expand()`, `cascade()`, and `trace()`](#operational-methods) build diagrams whose nodes hold restricted rows.
+A diagram is a value: a set of nodes, which are tables, and for each node the set of rows it holds. A table that is not a node of the diagram holds no rows. Every node of `dj.Diagram(schema)` or `dj.Diagram(Table)` holds all rows of its table. [`expand()`, `cascade()`, and `trace()`](#operational-methods) build diagrams whose nodes hold the rows the expansion reaches, which can be all rows of a table or some of them.
 
 Diagrams support set algebra for combining and filtering. Each operator applies to every diagram, however it was built:
 
@@ -79,15 +79,15 @@ Diagrams support set algebra for combining and filtering. Each operator applies 
 |----------|---------------------|-------------------|---------|
 | `diag + Table` | Adds `Table`, the same as `diag + dj.Diagram(Table)` | `Table`'s node holds all rows, also if it was already a node that held fewer (the OR rule of `+`) | `dj.Diagram(Mouse) + Session` |
 | `diag + (Table & cond)` | Adds `Table`, the same as `diag + dj.Diagram(Table & cond)` | `Table`'s node holds the rows it already held, if any, or the rows `cond` selects (OR) | `dj.Diagram(Mouse) + (Session & key)` |
-| `diag - Table` | Removes `Table`, the same as `diag - dj.Diagram(Table)` | `Table` holds no rows; the others keep theirs | `dj.Diagram(schema) - Session` |
+| `diag - Table` | The nodes of `diag`, the same as `diag - dj.Diagram(Table)` | `Table`'s node, if `diag` has one, holds no rows; the others keep theirs | `dj.Diagram(schema) - Session` |
 | `diag - (Table & cond)` | The nodes of `diag`, the same as `diag - dj.Diagram(Table & cond)` | `Table`'s node keeps the rows it held that `cond` does not select (AND NOT); the others keep theirs | `dj.Diagram.cascade(Session & key) - (Trial & cond)` |
 | `diag1 + diag2` | Union: the nodes of either | Union: the rows either operand's node holds (OR) | `dj.Diagram(Mouse) + dj.Diagram(Session)` |
 | `diag1 * diag2` | Intersection: the nodes of both | Intersection: the rows both operands' nodes hold (AND) | `dj.Diagram(schema1) * dj.Diagram(schema2)` |
-| `diag1 - diag2` | Difference: the nodes of `diag1`, less each node that `diag2` holds with no restriction | Difference: the rows `diag1`'s node holds and `diag2`'s node does not (AND NOT) | `dj.Diagram(schema) - dj.Diagram(Lookup)` |
+| `diag1 - diag2` | The nodes of `diag1` | Difference: the rows `diag1`'s node holds and `diag2`'s node does not (AND NOT) | `dj.Diagram(schema) - dj.Diagram(Lookup)` |
 
 The operators are `+` (union), `*` (intersection), and `-` (difference). In `d + X` and `d - X`, `X` is anything the [constructor](#constructor) accepts, and `d + X` is `d + dj.Diagram(X)`, `d - X` is `d - dj.Diagram(X)`. Any other query expression raises in both, as it does in the constructor. A number is never an operand: `d + x` and `d - x` raise `DataJointError` for any number `x`, `True` and `False` included. For an integer `n`, `d + n` and `d - n` are removed in 2.4, and the message names the replacement, `dj.Diagram.expand(d, "down", max_steps=n)` or `dj.Diagram.expand(d, "up", max_steps=n)` ([Removed in 2.4: `d + n` and `d - n`](#removed-in-24-d-n-and-d-n)).
 
-For diagrams whose nodes hold all rows, such as schema diagrams, the row columns change nothing: the operators combine the tables shown. For diagrams built by `expand()`, `+`, `*`, and `-` combine the rows table by table ([Union and intersection](#union-and-intersection), [Difference](#difference)), and the results that can be deleted are listed under [Closed downward](#closed-downward).
+For diagrams whose nodes hold all rows, such as schema diagrams, `+` and `*` combine the tables shown, and `-` keeps the tables of its left operand, leaving those of its right operand with no rows. `-` acts on rows only and never removes a node; [`prune()`](#prune) is the only way to drop nodes. For diagrams built by `expand()`, `+`, `*`, and `-` combine the rows table by table ([Union and intersection](#union-and-intersection), [Difference](#difference)), and the results that can be deleted are listed under [Closed downward](#closed-downward).
 
 ### Common Patterns
 
@@ -110,7 +110,7 @@ dj.Diagram.expand(ComputedTable, "up")
 !!! version-changed "Changed in 2.4"
     - `d1 + d2` and `d1 * d2` combine the rows of each node, with OR and with AND. Through 2.3.7, both combined only the nodes, and the result kept the left operand's restrictions and dropped the right operand's. See [Union and intersection](#union-and-intersection).
     - `d + Table` makes `Table`'s node hold all its rows. Through 2.3.7, a node that `d` already held kept its restriction.
-    - `d1 - d2` removes rows, node by node: each node of `d1` keeps the rows that `d2`'s node does not hold, and only a node that `d2` holds with no restriction is removed. `d - (Table & cond)` removes the rows `cond` selects from `Table`'s node. Through 2.3.7, `d1 - d2` removed every node of `d2` whatever rows it held, and `d - (Table & cond)` dropped the restriction and removed the whole node. See [Difference](#difference).
+    - `d1 - d2` removes rows, node by node, and never removes a node: each node of `d1` stays and keeps the rows that `d2`'s node does not hold. `d - Table` keeps `Table` as a node that holds no rows, and `d - (Table & cond)` removes the rows `cond` selects from `Table`'s node. Through 2.3.7, `d1 - d2` removed every node of `d2` whatever rows it held, and `d - (Table & cond)` dropped the restriction and removed the whole node. So the 2.3.7 idiom `dj.Diagram(schema) - Session` no longer hides `Session`; to hide it, write `(dj.Diagram(schema) - Session).prune()`, which also drops the other tables that hold no rows. See [Difference](#difference).
     - `d + n` and `d - n` for an integer `n` are removed, and raise `DataJointError` with a message that gives the replacement. Through 2.3.7, `d + n` added the tables within `n` levels downstream and `d - n` those within `n` levels upstream. Use `dj.Diagram.expand(d, "down", max_steps=n)` and `dj.Diagram.expand(d, "up", max_steps=n)`. See [Removed in 2.4: `d + n` and `d - n`](#removed-in-24-d-n-and-d-n).
 
 ### Collapsing Schemas
@@ -177,7 +177,7 @@ dj.Diagram.expand(seed, direction, part_integrity="cascade", max_steps=None)
 
 #### Diagram seeds
 
-A diagram can be the seed. Then `S` is the set of all rows its nodes hold, and every node's rows are seeds: a node with no restriction contributes all rows of its table. The expansion is one expansion of `S`. By additivity ([T2](#derived-results)), its rows are the union of the expansions of each node's rows taken alone, so the result does not depend on how the seed's rows are spread over its nodes. The `"enforce"` and `"ignore"` comparisons are made once, on the rows of the whole expansion. The seed diagram's rows enter the expansion as the restrictions that define them: the seed diagram's [plan](#the-plan) becomes the seed terms of the new plan, so its restrictions stay symbolic, and the [materialization rule](#materialization-at-delete-time) applies to them as to every other restriction, for example to a master lifted in the seed diagram, or to the keys of a `dj.Top` seed read when the seed diagram was built. The result also keeps the seed diagram's [collapse](#collapsing-schemas) marks. The seed diagram's other state, such as whether it is closed downward and its last `counts()`, does not carry over: whether the result is closed downward depends only on the call.
+A diagram can be the seed. Then `S` is the set of all rows its nodes hold, and every node's rows are seeds: a node that holds all rows of its table contributes all of them. The expansion is one expansion of `S`. By additivity ([T2](#derived-results)), its rows are the union of the expansions of each node's rows taken alone, so the result does not depend on how the seed's rows are spread over its nodes. The `"enforce"` and `"ignore"` comparisons are made once, on the rows of the whole expansion. The seed diagram's rows enter the expansion as the restrictions that define them: the seed diagram's [plan](#the-plan) becomes the seed terms of the new plan, so its restrictions stay symbolic, and the [materialization rule](#materialization-at-delete-time) applies to them as to every other restriction, for example to a master lifted in the seed diagram, or to the keys of a `dj.Top` seed read when the seed diagram was built. The result also keeps the seed diagram's [collapse](#collapsing-schemas) marks. The seed diagram's other state, such as whether it is closed downward and its last `counts()`, does not carry over: whether the result is closed downward depends only on the call.
 
 - `dj.Diagram.expand(dj.Diagram(schema), "down")` holds every row of the schema and every row, in any loaded schema, that depends on one of them.
 - `dj.Diagram.expand(d, "down")` with `max_steps=None` is closed downward whatever `d` is. It closes `d` again after an operation that lost the property: for a `Table` other than the seed's own table, `dj.Diagram.expand(dj.Diagram.cascade(seed) - Table, "down")` holds the cascade's rows again, `Table`'s included, and can be deleted.
@@ -375,7 +375,7 @@ Returns table `T` restricted to the rows its node holds, on any diagram:
 - for a class or an instance, an instance of that class, `Session() & condition`, so the class's methods and part-table attributes keep working;
 - for a string, the user's class when the diagram's context resolves the name, and otherwise a `FreeTable`.
 
-The condition names exactly `T`'s primary key, so the result can be restricted further, fetched, or used as a new seed. A node with no restriction returns `T()`, all its rows. Indexing raises `DataJointError` if `T` is not a node of the diagram. A node can hold zero rows; indexing it returns an empty expression.
+The condition names exactly `T`'s primary key, so the result can be restricted further, fetched, or used as a new seed. A node that the engine compiles with no restriction ([Nodes that hold all rows](#nodes-that-hold-all-rows)) returns `T()`, all its rows. Indexing raises `DataJointError` if `T` is not a node of the diagram. A node can hold zero rows; indexing it returns an empty expression.
 
 !!! version-changed "Changed in 2.4"
     A class key returns an instance of the user's class, `T() & condition`. Through 2.3.7, it returned a `FreeTable`, and indexing worked only on diagrams returned by `trace()`.
@@ -386,7 +386,7 @@ The condition names exactly `T`'s primary key, so the result can be restricted f
 diag.counts()
 ```
 
-Returns the number of rows each node holds, without modifying data, on any diagram. A node with no restriction counts all rows of its table. All nodes are counted in one transaction, which reads one snapshot of the database, so the counts agree with each other. When the connection already has a transaction open, such as inside `make()` or in a caller's transaction before `delete(transaction=False)`, `counts()` opens no transaction of its own: it reads inside the open one, and the counts agree with each other only as far as that transaction reads one snapshot. MySQL's default isolation level, REPEATABLE READ, reads one snapshot; PostgreSQL's default, READ COMMITTED, does not. The diagram keeps the result of its last `counts()`, which [`delete(verify=True)`](#deleting-a-diagram) compares with the rows it deletes.
+Returns the number of rows each node holds, without modifying data, on any diagram. A node that holds all rows counts all rows of its table. All nodes are counted in one transaction, which reads one snapshot of the database, so the counts agree with each other. When the connection already has a transaction open, such as inside `make()` or in a caller's transaction before `delete(transaction=False)`, `counts()` opens no transaction of its own: it reads inside the open one, and the counts agree with each other only as far as that transaction reads one snapshot. MySQL's default isolation level, REPEATABLE READ, reads one snapshot; PostgreSQL's default, READ COMMITTED, does not. The diagram keeps the result of its last `counts()`, which [`delete(verify=True)`](#deleting-a-diagram) compares with the rows it deletes.
 
 **Returns:** `dict[str, int]` — full table name to row count, with one entry for every node. Nodes with no rows map to 0.
 
@@ -405,7 +405,7 @@ counts = dj.Diagram.cascade(Session & {"subject_id": 1}).counts()
 diag.prune()
 ```
 
-Removes the nodes that hold zero rows from the diagram. No table or data is modified; `prune()` queries the database for the counts. A node with no restriction is removed when its table is empty.
+Removes the nodes that hold zero rows from the diagram. No table or data is modified; `prune()` queries the database for the counts. A node that holds all rows is removed when its table is empty. `prune()` is the only operation that removes nodes: `-` removes rows, never nodes ([Difference](#difference)).
 
 **Returns:** a new `Diagram` without the empty nodes. The result is not [closed downward](#closed-downward), so its `delete()` raises: a delete must keep every table it can reach, because a table that is empty when the diagram is built can gain rows before the delete runs.
 
@@ -792,7 +792,7 @@ Every owned part row holds its owning attributes, so the lift is one step, with 
 
 Because `Q` is acyclic (T8), the engine visits each node of `Q` once: in topological order for `down`, and in reverse order for `up`.
 
-- A **plain table** `T` gets `R(T)` = its seed ∪ R1 from each restricted neighbor on the incoming side (its parents for `down`, its children for `up`).
+- A **plain table** `T` gets `R(T)` = its seed ∪ R1 from each restricted neighbor on the incoming side (its parents for `down`, its children for `up`). A term that selects all rows of `T` absorbs the union, and `T` is then compiled with no restriction ([Nodes that hold all rows](#nodes-that-hold-all-rows)).
 - A **group** with master `M` gets `R(M)` = the seed on `M` ∪ R1 into `M` ∪ the lift of (R1 into each part ∪ the seed on each part). Then each part `Pi` gets the re-expansion of `R(M)`.
 
 `up` is the same pass with every edge reversed. A group that is not iterating is exact in one step: every foreign key inside it maps owning attributes onto owning attributes, so steps inside the group never leave the entity instances already in `R(M)`. The pass as a whole is exact because every neighbor on the incoming side is final before it is used.
@@ -830,6 +830,33 @@ An iterating group is closed by a **local fixpoint**: the engine repeats the gro
 The engine first builds a **plan**: an intermediate form, not SQL. Its nodes are `Seed` (for a [diagram seed](#diagram-seeds), the seed diagram's own plan, whose restrictions are referred to by their handles and not copied), `Cross(foreign key, direction)` for R1, `Lift(part)` and `Reexpand(part)` for R2, `Union`, `GroupStep`, the local fixpoint of an iterating group, and `Intersect`. `Union` and `Intersect` also combine, node by node, the restrictions of two diagrams under `+` and `*`, and `Difference` combines them under `-`: the left operand's restriction AND `(r) IS NOT TRUE`, for the right operand's restriction `r` ([Difference](#difference)). Each table's restriction is defined once, and other nodes refer to it by a handle; compiled SQL is not copied from one restriction into another. The plan compiles to SQL for the database, and it can also be evaluated against rows held in memory, which is how the test suite compares it with the definitions above.
 
 **Bounded expansions** need one more node, `Steps(k)`: the handle of a table's restriction after `k` steps. The one pass over the graph of groups does not apply, because a table can be reached along paths of different lengths, and a row is included when its shortest path from the seed is within the bound. The plan is unrolled instead, for `k` from 1 to `n`: the restriction of `T` after `k` steps is the `Union` of its restriction after `k − 1` steps and the `Cross` of each foreign key that costs a step from its neighbors' restrictions after `k − 1` steps. The foreign keys that cost no step are then followed within the same `k`: under `"cascade"`, by the group step (`Lift`, then `Reexpand`) applied to the new terms; under `"enforce"` and `"ignore"`, by `Cross` along the free foreign keys, those that connect members of one entity instance, in the direction of travel. After 0 steps it is the seed, with the same free steps applied. An iterating group takes no local fixpoint here: each of its references that is not free is a step. For `"both"`, the plan keeps two handles per table and step: the rows reached by paths that went only down, and the rows reached by paths that went down and then up. After `k` steps, the second is the `Union` of the first after `k` steps, the second after `k − 1` steps, and the upward `Cross` terms from the second after `k − 1` steps, with the free steps upward applied to those `Cross` terms: the group step under `"cascade"`, `in↑` under `"enforce"` and `"ignore"`.
+
+#### Nodes that hold all rows
+
+A node **holds all rows** when the way the diagram was built proves that it holds every row of its table, whatever rows the tables contain. The engine knows this from the plan and the foreign keys, never by reading rows, and compiles such a node with no restriction: no condition, no subquery, nothing to [materialize](#materialization-at-delete-time), and its DELETE is `DELETE FROM T` with no `WHERE`. This is a property of the rows that the engine uses to compile them; it changes no result. A node that the engine cannot prove to hold all rows keeps its restriction, also when that restriction happens to select every row, and the rows are the same.
+
+**Constructors.** Every node of `dj.Diagram(schema)` and `dj.Diagram(Table)` holds all rows, and a table as a seed counts as `dj.Diagram(Table)`. The node of `dj.Diagram(Table & cond)` keeps its restriction, whatever rows `cond` selects.
+
+**Down: all rows propagate along foreign keys that are not nullable.** A child reached through a foreign key `e` that is not nullable, from a parent node that holds all rows, holds all rows. Every row of the child references a parent row through `e` (P1), and the parent node holds that row, so every row of the child is reached. This holds whether `e` is renamed or not, in the primary key or not, and whatever other parents the child has, reached or not, restricted or not: the child's restriction is a union of terms ([One pass](#one-pass-over-the-graph-of-groups)), and one term that selects all rows absorbs the others. Of parallel foreign keys from such a parent, one that is not nullable is enough. In particular, every owned part of a master that holds all rows holds all rows, since its owning chain lies in its primary key.
+
+The exceptions keep a restriction:
+
+- **A nullable foreign key.** A child row with a NULL in any attribute of `e` references nothing through `e`, by the MATCH SIMPLE rule, also when its other attributes of `e` are set ([Nullable references](#nullable-references)), so it is not reached. From a parent that holds all rows, the term needs no subquery: by P1, the child rows it reaches are exactly those whose attributes of `e` are all set, so it is compiled as the test that each attribute of `e` IS NOT NULL.
+- **A master reached by a lift, with `"cascade"`.** The lift selects the master rows that have at least one part row in the expansion ([R2](#r2-the-master-lift)). A master row with no part rows is not reached, and the schema cannot say that every master row has part rows. So a lifted master keeps its restriction, also when the part it is lifted from holds all rows, and so do its other parts, which are the re-expansion of the lifted master rows, and the descendants reached only through them. The part it is lifted from keeps all its rows, since the master row of each of its rows is lifted. A master that holds all rows by another path, as a seed node or as a child reached as above, holds all rows, and so do all its parts.
+- **The children of a restricted node,** reached only from restricted nodes or through nullable foreign keys.
+
+**Up.** A parent of a node that holds all rows keeps a restriction in general: the expansion reaches only the parent rows that some child row references, and the schema cannot say that every parent row is referenced. With `"cascade"`, the instance step reaches every part row of a master that holds all rows, so its owned parts hold all rows; a master reached from its parts keeps a restriction, as going down. For `"both"`, a node that holds all rows after the downward stage holds them in the result, and a node reached only upward follows the rule for up.
+
+**Bounded expansions** follow the same rules step by step: a child one step from a node that holds all rows, through a foreign key that is not nullable, holds all rows from that step on.
+
+**Operators.**
+
+- `d1 + d2`: a node holds all rows when either operand's node does.
+- `d1 * d2`: a node holds all rows when both operands' nodes do; when one does, the node takes the other operand's restriction.
+- `d1 - d2`: when `d2`'s node holds all rows, the node holds no rows, and is compiled as such. When `d1`'s node holds all rows and `d2` has no node for the table, the node holds all rows; when `d2`'s node has the restriction `r2`, the node's restriction is `(r2) IS NOT TRUE` alone ([Difference](#difference)).
+- A copy, `d.collapse()`, and `prune()` keep the property of each node they keep, and a [diagram seed](#diagram-seeds) passes it to the seed terms of the new expansion.
+
+**Examples.** In the K schema ([K7](traversal-shapes.md#k7-diagram-seeds)), `dj.Diagram.expand(Subject, "down")` compiles `Subject`, `Session`, and `Trial` with no restriction: `Session` references `Subject`, and `Trial` references `Session`, through foreign keys that are not nullable. `Flag` references `Subject` through a nullable foreign key, so it is compiled as `subject_id IS NOT NULL`, which selects flags 1 and 2. Upward, `dj.Diagram.expand(Flag, "up")` holds all rows of `Flag` and restricts `Subject` to the subjects a flag references, 1 and 3, and `dj.Diagram.expand(Session, "up")` restricts `Subject` to subjects 1, 2, and 3, without subject 4, which has no sessions ([K6](traversal-shapes.md#k6-unrestricted-seed)). In [G1](traversal-shapes.md#g1-part-to-master-lift), `dj.Diagram.expand(Session, "down")` compiles `Session`, `Session.Trial`, and `Review` with no restriction. `dj.Diagram.expand(Session.Trial, "down")` compiles `Session.Trial` with none, but `Session` as the lift of the trials, and `Review` by R1 from that lift: in the catalog's rows every session has a trial, so all rows are reached, but the schema does not guarantee it. In [S6](traversal-shapes.md#s6-diamond-with-a-shared-key), `dj.Diagram.expand(dj.Diagram(Session) + (Implant & {"subject_id": 1, "implant_id": 1}), "down")` compiles `Recording` with no restriction, although its other parent, `Implant`, holds only implant (1, 1): `Recording` references `Session` through a foreign key that is not nullable.
 
 #### Materialization at delete time
 
@@ -901,7 +928,7 @@ Two diagrams with the same nodes and the same rows draw, count, and index the sa
 
 - whether it is [closed downward](#closed-downward), which decides whether `delete()` may run, and, when it is not, the construction or operator that lost the property, for the error message of `delete()`;
 - whether it is [closed upward](#closed-upward), which decides whether it can be subtracted from a diagram that is closed downward with a result that is still closed downward;
-- its [plan](#the-plan): the seeds and steps its rows come from, with the `part_integrity` mode of each expansion in it. `delete()` uses it to materialize keys and to run the check of each `"enforce"` expansion again ([Deleting a diagram](#deleting-a-diagram));
+- its [plan](#the-plan): the seeds and steps its rows come from, with the `part_integrity` mode of each expansion in it. `delete()` uses it to materialize keys and to run the check of each `"enforce"` expansion again ([Deleting a diagram](#deleting-a-diagram)), and the engine reads from it which nodes [hold all rows](#nodes-that-hold-all-rows), to compile them with no restriction;
 - the [collapse](#collapsing-schemas) marks, which affect drawing only.
 
 `+`, `*`, and `-` combine all of these: the result is closed downward and closed upward by the rules below, its plan holds the plans of both operands, each kept as its own term with its mode, and its collapse marks follow the "expanded wins" rule (for `-`, those of the left operand). The diagram as a whole carries no `part_integrity` mode. Two diagrams with the same nodes and rows can still differ in whether `delete()` runs.
@@ -915,7 +942,7 @@ For two diagrams `d1` and `d2`, built in any way:
 
 Put another way, for every table `T`, the rows of `T` in `d1 + d2` are the union of its rows in `d1` and in `d2`, and in `d1 * d2` their intersection, counting a table that is not a node as holding no rows.
 
-A node with no restriction holds all rows, so it changes nothing in `*` and absorbs the other operand's rows in `+`. For example, `dj.Diagram(schema) * dj.Diagram.expand(seed, "both")` keeps the tables of `schema` that the expansion reaches, with the expansion's rows.
+A node that holds all rows of its table changes nothing in `*` and absorbs the other operand's rows in `+`. For example, `dj.Diagram(schema) * dj.Diagram.expand(seed, "both")` keeps the tables of `schema` that the expansion reaches, with the expansion's rows.
 
 ```python
 # Rows that depend on subject 1 or on session 5 of subject 2: closed downward
@@ -940,27 +967,19 @@ impact_and_inputs = dj.Diagram.trace(Segmentation & key) + dj.Diagram.cascade(
 
 #### Difference
 
-For two diagrams `d1` and `d2`, built in any way, **`d1 - d2`** has the nodes of `d1`, less each node that `d2` holds with no restriction. For every table `T`, the rows of `T` in `d1 - d2` are the rows of `T` in `d1` that are not rows of `T` in `d2`, counting a table that is not a node as holding no rows: the restriction of `T`'s node is `d1`'s restriction AND NOT `d2`'s. So:
+For two diagrams `d1` and `d2`, built in any way, **`d1 - d2`** has the nodes of `d1`, every one of them. `-` acts on rows only and never removes a node. For every table `T`, the rows of `T` in `d1 - d2` are the rows of `T` in `d1` that are not rows of `T` in `d2`, counting a table that is not a node as holding no rows: the restriction of `T`'s node is `d1`'s restriction AND NOT `d2`'s. So:
 
 - a node of `d1` that is not a node of `d2` keeps `d1`'s rows;
-- a node that `d2` holds with a restriction keeps the rows of `d1` that the restriction does not select. It stays a node, also when it is left with no rows;
-- a node that `d2` holds with no restriction would be left with no rows, and is removed, as `d - Table` removes `Table`'s node;
+- a node of both keeps the rows of `d1` that `d2`'s node does not hold. It stays a node, also when it is left with no rows, as it is when `d2`'s node holds every row that `d1`'s does;
 - a node of `d2` only is ignored.
 
-**Which nodes hold no restriction.** Whether a node holds no restriction is decided by how the diagram was built, never by reading rows, so a node that happens to hold every row of its table can still count as restricted:
-
-- Every node of `dj.Diagram(schema)` and `dj.Diagram(Table)` holds no restriction. The node of `dj.Diagram(Table & cond)` is restricted, whatever rows `cond` selects.
-- A node of an expansion (`expand()`, `cascade()`, or `trace()`, bounded or not) holds no restriction when it is a node of the seed that holds no restriction, a plain table as the seed counting as `dj.Diagram(Table)`: its rows include the seed's, which are all rows. Every other node of an expansion is restricted.
-- In `d1 + d2`, a node holds no restriction when either operand's node holds none, so `d + Table` makes `Table`'s node hold none. In `d1 * d2`, it holds none when both operands' nodes hold none. In `d1 - d2`, it holds none when `d1`'s node holds none and `d2` does not hold the table.
-- A copy, `d.collapse()`, and `prune()` keep this for each node they keep.
-
-A node removed and a node kept with no rows hold the same rows, none; they differ only in drawing, in `d[T]`, which raises for a table that is not a node, and in the entries of `counts()`.
+The result depends only on the rows of the two operands, not on how they were built. In particular, it does not matter whether `d2`'s node holds all rows of its table or some of them: a node that `d2` holds with all rows of its table is left with no rows, and stays a node, like any other node left with no rows. [`prune()`](#prune) is the only way to drop nodes: `(d1 - d2).prune()` drops every node that holds no rows, including those of other tables that happen to be empty.
 
 **Rows are removed by membership.** A row of `d1`'s node is removed exactly when `d2`'s node holds the same row, so a NULL in a column that `d2`'s condition tests can neither keep nor remove a row unexpectedly. This differs from the anti-restriction of a table, which negates the text of its condition: on a row where the condition is NULL, the negation is NULL too, not true, and the row is dropped. With the K schema, after inserting `Flag` (3; NULL), `Flag - "subject_id = 1"` returns flag 2 only, because `NOT (subject_id = 1)` is NULL on flag 3, while `dj.Diagram(Flag) - (Flag & "subject_id = 1")` holds flags 2 and 3 ([K8](traversal-shapes.md#k8-diagram-difference)). So `dj.Diagram(T) - (T & c)` can hold more rows than `dj.Diagram(T - c)` when `c` tests a nullable column.
 
 **How the difference is applied.** The restriction of each node of `d1 - d2` is `d1`'s restriction AND `(r2) IS NOT TRUE`, where `r2` is `d2`'s restriction of that node, applied as a condition on the rows of the table, as a DELETE applies a restriction ([Materialization at delete time](#materialization-at-delete-time)). `r2` is true on exactly the rows `d2` holds, and false or NULL on every other row, so `(r2) IS NOT TRUE` keeps exactly the rows `d2` does not hold, on both backends. It reads only the tables `r2` reads, and no second copy of the node's table. The engine does not use `NOT (r2)`: a term of `r2` such as `subject_id IN (SELECT subject_id FROM flag)` is NULL, not false, for a subject that no flag references once some flag's `subject_id` is NULL, so `NOT (r2)` would drop rows that `d2` does not hold.
 
-**Tables and restricted tables.** `d - X`, for a table or a restricted table `X`, is `d - dj.Diagram(X)`, so only `X`'s table changes: `d - (T & cond)` removes from `T`'s node the rows `cond` selects, and `d - T` removes all of `T`'s rows, and its node. A chain such as `d - ((T & cond_a) - cond_b)` removes the rows the chain selects.
+**Tables and restricted tables.** `d - X`, for a table or a restricted table `X`, is `d - dj.Diagram(X)`, so only `X`'s table changes: `d - (T & cond)` removes from `T`'s node the rows `cond` selects, and `d - T` removes all of `T`'s rows and keeps `T` as a node that holds no rows. A condition that selects every row does the same: `d - (T & True)` and `d - (T & "1=1")` leave `T`'s node with no rows, like `d - T`, and `d - (T & False)` changes nothing. A chain such as `d - ((T & cond_a) - cond_b)` removes the rows the chain selects.
 
 **No number operand.** `-` is only the difference. `d - x` raises `DataJointError` for any number `x`; for an integer `n`, the message names the replacement, `dj.Diagram.expand(d, "up", max_steps=n)` ([Removed in 2.4: `d + n` and `d - n`](#removed-in-24-d-n-and-d-n)). Through 2.3.7, `d - n` was a bounded expansion upstream, unrelated to `d - T` although the two looked alike.
 
@@ -971,9 +990,9 @@ A node removed and a node kept with no rows hold the same rows, none; they diffe
 - `(d1 + d2) - d3` is `(d1 - d3) + (d2 - d3)`.
 - `d1 - (d2 * d3)` is `(d1 - d2) + (d1 - d3)`.
 - `(d1 * d2) - d3` is `d1 * (d2 - d3)`.
-- `d1 - (d1 - d2)` holds the rows of `d1 * d2`. Its nodes can differ: it keeps, with no rows, each restricted node of `d1` that is not a node of `d2`.
+- `d1 - (d1 - d2)` holds the rows of `d1 * d2`. Its nodes can differ: it keeps, with no rows, each node of `d1` that is not a node of `d2`.
 
-Each follows from the same identity on sets of rows, table by table, and from the rules above for which nodes hold no restriction. `-` is neither commutative nor associative: `d1 - (d2 - d3)` holds the rows of `(d1 - d2) + (d1 * d3)`, not those of `(d1 - d2) - d3`.
+Each follows from the same identity on sets of rows, table by table, and, for the nodes, from the node rules: `+` takes the nodes of either operand, `*` those of both, and `-` those of its left operand. `-` is neither commutative nor associative: `d1 - (d2 - d3)` holds the rows of `(d1 - d2) + (d1 * d3)`, not those of `(d1 - d2) - d3`.
 
 `counts()`, iteration, `d[T]`, display, and an export of rows apply to `d1 - d2` as to any diagram. Whether it can be deleted is decided under [Closed downward](#closed-downward): it can when `d1` is closed downward and `d2` is [closed upward](#closed-upward).
 
@@ -991,9 +1010,9 @@ d = dj.Diagram.cascade(Subject & {"subject_id": 1}) - (Session & {"session_id": 
 ```
 
 !!! version-changed "Changed in 2.4"
-    `d1 - d2` is the difference of rows, node by node, and `d - (T & cond)` removes the rows `cond` selects. Through 2.3.7, `d1 - d2` removed every node of `d2`, whatever rows it held, `d - (T & cond)` removed `T`'s whole node, and `d - Table` raised `KeyError` when `Table` was not a node of `d`; from 2.4 that changes nothing.
+    `d1 - d2` is the difference of rows, node by node, and `d - (T & cond)` removes the rows `cond` selects. `-` never removes a node. Through 2.3.7, `d1 - d2` removed every node of `d2`, whatever rows it held, `d - (T & cond)` removed `T`'s whole node, and `d - Table` raised `KeyError` when `Table` was not a node of `d`; from 2.4 that changes nothing.
 
-    When every node of `d2` holds no restriction, as in `d - Table` and `dj.Diagram(schema) - dj.Diagram(Lookup)`, the nodes removed are the same as through 2.3.7. Otherwise, the nodes that `d2` holds with a restriction stay, with the rows `d2` does not hold, where 2.3.7 removed them. In `dj.Diagram(schema) - dj.Diagram.expand(Session, "down", max_steps=1)`, `Session`'s node is removed, and the children of `Session` stay as nodes, holding only their rows that reference no session. In `dj.Diagram(schema) - dj.Diagram.trace(Session & key)`, every node the trace reaches stays.
+    So the nodes of `d1` that `d2` holds stay, with the rows `d2` does not hold, where 2.3.7 removed them. The 2.3.7 idiom `dj.Diagram(schema) - Session` no longer hides `Session`: it keeps `Session` as a node that holds no rows. To hide it, write `(dj.Diagram(schema) - Session).prune()`, which also drops the other tables of `schema` that hold no rows. Likewise, `dj.Diagram(schema) - dj.Diagram(Lookup)` keeps `Lookup` as a node with no rows, and `dj.Diagram(schema) - dj.Diagram.trace(Session & key)` keeps every node the trace reaches, with the rows the trace does not hold.
 
 #### Closed downward
 
@@ -1481,8 +1500,11 @@ combined = dj.Diagram(schema1) + dj.Diagram(schema2)
 # Intersection
 common = dj.Diagram(schema1) * dj.Diagram(schema2)
 
-# Difference: schema1 without the tables of schema2
-rest = dj.Diagram(schema1) - dj.Diagram(schema2)
+# Difference: every table of schema stays; Session holds no rows
+rest = dj.Diagram(schema) - Session
+
+# Drop the tables that hold no rows: Session, and any table that is empty
+rest = rest.prune()
 
 # From sequence
 combined = dj.Diagram.from_sequence([schema1, schema2, schema3])
