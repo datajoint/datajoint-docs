@@ -753,8 +753,8 @@ Analysis.jobs.progress()   # Status summary
     A jobs table is declared together with its table. Before 2.4, it was created the first
     time `Table.jobs` or `populate(reserve_jobs=True)` was used.
 
-Declaring an auto-populated (Ingest or Compute) table also declares its jobs table, in the same
-step. A jobs table is therefore part of the schema from the moment its table exists, and running
+Declaring an auto-populated table, Ingest (`dj.Imported`) or Compute (`dj.Computed`), also
+declares its jobs table, in the same step. A jobs table is therefore part of the schema from the moment its table exists, and running
 `populate()` never changes the schema.
 
 `Table.jobs` and `populate(reserve_jobs=True)` never declare a table. If the jobs table is
@@ -773,6 +773,14 @@ without them.
 | `populate(reserve_jobs=True)` | No; raises `DataJointError` if missing |
 | `populate()` (default, `reserve_jobs=False`) | No; does not use the jobs table |
 
+The jobs-table name is `~~` followed by the table name without its leading underscores.
+
+!!! warning "Known issue"
+    An Ingest table `_result` and a Compute table `__result` in one schema map to the same jobs
+    table `~~result`
+    ([datajoint-python#1740](https://github.com/datajoint/datajoint-python/issues/1740)). Avoid
+    giving an Ingest table and a Compute table the same name in one schema.
+
 #### `schema.declare_jobs()`
 
 !!! version-added "New in 2.4"
@@ -784,7 +792,8 @@ declared = schema.declare_jobs()   # list of the jobs tables it declared
 `schema.declare_jobs()` declares the missing jobs table of every auto-populated table in the
 schema and returns the jobs tables it declared. It is idempotent: when every jobs table exists,
 it declares nothing and returns an empty list. Use it for tables declared before 2.4, whose jobs
-tables may not exist yet. It creates tables, so it runs when the schema is set up, with the
+tables may not exist yet. Activating a schema does not declare jobs tables for tables that already
+exist; run `schema.declare_jobs()` for them. It creates tables, so it runs when the schema is set up, with the
 privileges that declaring tables requires.
 
 #### `schema.jobs`
@@ -796,11 +805,6 @@ auto-populated table whose jobs table has been declared. It declares nothing.
 for jobs in schema.jobs:
     print(jobs.table_name, jobs.progress())
 ```
-
-The jobs-table name is `~~` followed by the table name without its leading underscores. An
-Ingest table `_result` and a Compute table `__result` in one schema therefore map to the same
-jobs table `~~result`; see
-[datajoint-python#1740](https://github.com/datajoint/datajoint-python/issues/1740).
 
 ### 9.2 Jobs Table Structure
 

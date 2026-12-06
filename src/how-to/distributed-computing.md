@@ -63,7 +63,6 @@ Each auto-populated table has a jobs table (`~~table_name`), declared together w
 schema is set up, with `schema.declare_jobs()`. See
 [Declaring jobs tables](../reference/specs/autopopulate.md#declaring-jobs-tables).
 
-
 ```python
 # View job status
 SessionAnalysis.jobs

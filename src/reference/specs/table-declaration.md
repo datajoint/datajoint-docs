@@ -664,8 +664,8 @@ When `config['jobs.add_job_metadata'] = True`, auto-populated tables receive:
 ### 9.4 Jobs Table
 
 !!! version-changed "Changed in 2.4"
-    Declaring an auto-populated (Ingest or Compute) table also declares its jobs table
-    (`~~table_name`), in the same step. See
+    Declaring an auto-populated table, Ingest (`dj.Imported`) or Compute (`dj.Computed`), also
+    declares its jobs table (`~~table_name`), in the same step. See
     [Declaring jobs tables](autopopulate.md#declaring-jobs-tables).
 
 ---

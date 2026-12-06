@@ -162,8 +162,8 @@ mysqldump -h host -u user -p database_name \
 ```
 
 After restoring a backup made without them, declare the jobs tables again. DataJoint 2.4 does
-not create a missing jobs table when `populate(reserve_jobs=True)` runs; it raises `DataJointError` instead. Run
-this once per schema, with a login that can create tables:
+not create a missing jobs table when `populate(reserve_jobs=True)` runs; it raises
+`DataJointError` instead. Run this once per schema, with a login that can create tables:
 
 ```python
 schema.declare_jobs()  # declares the missing jobs tables, returns them
