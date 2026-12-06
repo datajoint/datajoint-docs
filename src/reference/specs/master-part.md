@@ -315,7 +315,7 @@ Session.Trial.delete(part_integrity="enforce")
 # Delete from the master first, or use part_integrity='ignore' or 'cascade'.
 ```
 
-A delete that starts at another table can also reach a Part table through the cascade. If it would delete part rows whose master rows it does not also delete, building the cascade raises the same error, so `delete()` raises before anything is deleted, and so does the `dj.Diagram.cascade()` preview ([Cascade](cascade.md#part_integrity-modes)):
+A delete that starts at another table can also reach a Part table through the cascade. If it would delete part rows whose master rows it does not also delete, building the cascade raises the same error, so `delete()` raises before anything is deleted, and so does the `Table.cascade()` preview ([Cascade](cascade.md#part_integrity-modes)):
 
 ```python
 # Suppose Session.Trial also declared `-> Stimulus`.
