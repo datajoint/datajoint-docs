@@ -374,7 +374,7 @@ DataJoint 2.3 introduced `self.upstream` (and the underlying upward trace, now [
 `self.upstream` behavior:
 
 - **Two forms.** `self.upstream[T]` returns table `T` restricted to its rows in the upstream of the primary-key parents' rows, `U(S_k)`. `self.upstream[T, key]` returns the rows of `T` that match `key`, a `dict` such as a fetched row, among the rows readable so far: `U(S_k)` and the upstream of every made reference fixed so far. Both return a query expression; every fetch method (`fetch1`, `fetch`, `to_dicts`, `to_arrays`, `to_pandas`, `keys`) and every query operator works on it.
-- **Complete keys.** A key that gives a value for every attribute of a declared key of `T` (its primary key or a declared unique index) selects at most one row; when it selects none, the call raises `UpstreamKeyError`, a subclass of `DataJointError`. Any other key can select any number of rows, none included.
+- **Complete keys.** A key that gives a value other than `None` for every attribute of a declared key of `T` (its primary key or a declared unique index) restricts `T` by that declared key alone, ignoring the other attributes in the dict, and selects at most one row; when it selects none, the call raises `UpstreamKeyError`, a subclass of `DataJointError` available as `datajoint.errors.UpstreamKeyError`. Any other key restricts as any dict does and can select any number of rows, none included.
 - **Fixing a made reference.** For the target table `X` of a made reference of the table or of one of its parts, `self.upstream[X, key]` with a complete key reads that row of `X`, wherever it is, and makes its upstream readable through `self.upstream[T, key]` for the rest of the call. The row read must be stored as the reference's value. For a nullable reference, `make()` may catch `UpstreamKeyError` and store `NULL`, which records the miss. A value computed or copied without reading is stored as is; a reference may also name a row chosen among the rows already readable.
 - **Refusals.** Both forms raise `DataJointError` for the table's own table and parts, which `make()` writes; for a table reachable only through made references not fixed yet, naming the references; for any other table outside the readable set; and outside `make()`.
 - **Lifecycle:** the framework records the current key before invoking `make()`; `self.upstream` is built on first access, and cleared afterward, with every fix — including when `make()` raises.
@@ -435,19 +435,26 @@ class HeavyComputation(dj.Compute):
 
 ```python
 def make(self, key):
-    # Phase 1: Fetch (in transaction)
+    # populate() runs this generator twice. The first run fetches and computes,
+    # outside the transaction. The second run, inside the transaction, fetches
+    # again, is hash-verified against the first fetch, and inserts.
+
+    # Phase 1: Fetch (first run outside the transaction, second run inside it)
     data = (Recording & key).fetch1('raw_data')
+    computed = yield (data,)  # None in the first run; the computed result in the second
 
-    yield  # Exit transaction, release locks
+    if computed is None:
+        # Phase 2: Compute (first run only, outside the transaction, no locks held)
+        computed = (heavy_algorithm(data),)  # May take hours
+        yield computed
 
-    # Phase 2: Compute (outside transaction)
-    result = heavy_algorithm(data)  # May take hours
-
-    yield  # Re-enter transaction
-
-    # Phase 3: Insert (in transaction)
+    # Phase 3: Insert (second run only, inside the transaction)
+    (result,) = computed
     self.insert1({**key, 'result': result})
+    yield
 ```
+
+The first run stops after the compute step; the second run receives the computed result through `send()` and skips the compute step.
 
 **When to use tripartite:**
 

@@ -56,7 +56,7 @@ This is the **read/write boundary**: data flows in from declared ancestors and o
 
 `self.upstream` makes the read side of this boundary the path of least resistance:
 
-- **`self.upstream`** is the recommended read channel. Reading through it keeps every dependency visible to the foreign-key graph and pre-restricted to the current `key`.
+- **`self.upstream`** is the recommended read channel. Reading through it keeps every dependency visible to the foreign-key graph: `self.upstream[T]` returns `T` restricted to its rows upstream of the current `key`'s primary-key parents, and `self.upstream[T, key]` the rows among those `make()` may read so far that match `key` ([`self.upstream`](diagram.md#selfupstream)).
 - **`self`** (and its Parts) is the write target.
 
 ## 1. `Table.trace()` {#1-tabletrace}
@@ -231,7 +231,7 @@ Once built, the trace is reused for the remainder of the call. The underlying SQ
 `self.upstream` has two indexing forms. Both return the table restricted to some of its rows, a `QueryExpression` on which every query operator and every fetch method works (`fetch1`, `fetch`, `to_arrays`, `to_dicts`, `to_pandas`, `keys`). Neither assumes one row.
 
 - **`self.upstream[T]`** returns table `T` restricted to its rows in `U(S_k)`: the rows that the key's primary-key parents depend on. Its rows do not change during the call.
-- **`self.upstream[T, key]`** returns the rows of `T` that match `key`, a `dict` such as a fetched row, among the rows the call may read so far: `U(S_k)` and the upstream of every made reference fixed so far ([Made references](#made-references)). When `key` gives a value for every attribute of a declared key of `T`, its primary key or a declared unique index, it selects at most one row, and if it selects none, the call raises `UpstreamKeyError`, a subclass of `DataJointError`. Any other key can select any number of rows, none included.
+- **`self.upstream[T, key]`** returns the rows of `T` that match `key`, a `dict` such as a fetched row, among the rows the call may read so far: `U(S_k)` and the upstream of every made reference fixed so far ([Made references](#made-references)). When `key` gives a value other than `None` for every attribute of a declared key of `T`, its primary key or a declared unique index, it restricts `T` by that declared key alone and selects at most one row, and if it selects none, the call raises `UpstreamKeyError`, a subclass of `DataJointError` available as `datajoint.errors.UpstreamKeyError`. Any other key restricts as any dict does and can select any number of rows, none included.
 
 An entity instance in `U(S_k)` is whole. If a primary-key parent is a part row, for example `-> Segmentation.Cell`, then `self.upstream[Segmentation.Cell]` returns every cell of that segmentation, not only the referenced one, because the new row depends on the segmentation as a whole. Read the referenced row as `self.upstream[Segmentation.Cell, key]`.
 
