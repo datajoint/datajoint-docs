@@ -308,7 +308,7 @@ def delete(
     prompt: bool | None = None,
     part_integrity: str = "cascade",
     verify: bool | dict = False,
-) -> int
+) -> dict[str, int]
 ```
 
 **Parameters:**
@@ -333,7 +333,10 @@ def delete(
 
 `"ignore"` breaks entity integrity on purpose. Use it only when you intend to split a master from its parts ([Master-Part](master-part.md#44-breaking-integrity-ignore)). It belongs with the other operations on this page that bypass the pipeline's integrity rules: inserting directly into an auto-populated table with `allow_direct_insert=True` ([2.6](#26-auto-populated-tables)), `update1()` ([3](#3-update-operations)), which can also move a part row to another entity instance ([3.5](#35-when-to-use-updates)), and `delete_quick()` on a part table ([4.7](#47-delete_quick-method)). Each is a deliberate exception to those rules, for the pipeline's overall QA process to review. When the cascade of a delete with `"ignore"` splits an entity instance, building it logs a warning naming the part tables and their masters, before any row is deleted; the delete does not warn again ([The `"ignore"` warning](diagram.md#the-ignore-warning)).
 
-**Returns:** Number of deleted rows from the primary table.
+**Returns:** The number of rows deleted from each table the delete deleted from, as a `dict` keyed by full table name, the same value `Diagram.delete()` returns ([Deleting a diagram](diagram.md#deleting-a-diagram)). The table's own count is `result[Table.full_table_name]`.
+
+!!! version-changed "Changed in 2.4"
+    `delete()` returns the counts of every table it deleted from, the tables the cascade reached included. Through 2.3.7, it returned the number of rows deleted from its own table only.
 
 ### 4.2 Cascade Behavior
 

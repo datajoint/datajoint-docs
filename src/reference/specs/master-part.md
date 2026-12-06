@@ -80,7 +80,7 @@ A part must reference its master through a **required foreign key**: a foreign k
 
 The foreign keys from the part to its master lead, directly or through other parts, to exactly one master row for each part row: the part's **chain of required foreign keys**. The part's attributes that the chain maps onto the master's primary key carry the master's key. A master row and the part rows whose chain leads to it form one **entity instance**: they are inserted together and deleted together.
 
-A part cannot reference other rows of its master table: that would break the independence of the entity instances in the same table. Every foreign key from a part to its master, or to another part of the same master, must carry the master's key in the same attributes of the part, so that it connects rows of one entity instance. A foreign key to another part copies only that part's primary key, so the other parts of a master can reference only a part that carries the master's key in its primary key, not one like `Segment` below. A second, renamed reference to the master (`-> master.proj(other_session="session_idx")`), a renamed reference to a sibling part that can point into another instance, and two references to the master that map its key onto different attributes are refused at declaration with `DataJointError`. To relate an entity instance to another row of its master table, declare the relation in a table downstream of the master. The [Diagram specification](diagram.md#schema-rules-at-declaration) states the rule exactly.
+A part cannot reference other rows of its master table: that would break the independence of the entity instances in the same table. Every foreign key from a part to its master, or to another part of the same master, must reach the master by the same route, so that it connects rows of one entity instance. A part may reference any sibling part, whatever chain that part follows to the master, including one like `Segment` below, which holds the master's key only among its secondary attributes: the referencing part then reaches the master through the segment's row, and cannot also reference the master directly, since the two routes could name different master rows. A second, renamed reference to the master (`-> master.proj(other_session="session_idx")`), a renamed reference to a sibling part that can point into another instance, and two references to the master that map its key onto different attributes are refused at declaration with `DataJointError`. To relate an entity instance to another row of its master table, declare the relation in a table downstream of the master. The [Diagram specification](diagram.md#schema-rules-at-declaration) states the rule exactly.
 
 A master and its parts form a **group**, which acts as one node in the schema's graph. The groups must not depend on each other in a cycle, just as tables must not depend on each other through foreign keys in a cycle. A part may reference its master, another part of the same master, or a table that does not depend on its master. A part that references a table downstream of its own master, or two masters whose parts reference each other's masters, would form a cycle, and the declaration raises `DataJointError` naming the part, the referenced table, and the cycle ([Schema rules](diagram.md#schema-rules-at-declaration)).
 
@@ -292,7 +292,7 @@ Deleting from master cascades to parts:
 `part_integrity` decides how a delete treats master-part groups. It applies to the delete of every table, not only of Part tables, since a cascade from any table can reach part rows:
 
 ```python
-def delete(self, part_integrity: str = "cascade", ...) -> int
+def delete(self, part_integrity: str = "cascade", ...) -> dict[str, int]
 ```
 
 | Value | Behavior |
@@ -373,7 +373,7 @@ A master is never itself a part ([§7.4](#74-avoiding-deep-nesting)), so the ste
 
 ## 5. Drop Operations
 
-Drop is a schema operation: it removes tables, with their definitions and all their rows. It takes no `part_integrity` argument. Dropping a table drops every table that references it, directly or through other tables, and the master-part groups follow from that rule.
+Drop is a schema operation: it removes tables, with their definitions and all their rows. It takes no `part_integrity` argument: drop no longer checks part integrity, and `drop(part_integrity=...)` raises `DataJointError` saying so, before anything is dropped. Dropping a table drops every table that references it, directly or through other tables, and the master-part groups follow from that rule.
 
 ### 5.1 Drop Master
 
@@ -396,7 +396,7 @@ The master stays, and so do its other parts that do not reference the dropped pa
 Dropping a part of an auto-populated (Ingest or Compute) master is allowed. Drop is a deliberate schema change, done with its own review. The master rows were computed together with the dropped part rows, so the stored results should be recomputed: delete the master rows and populate them again, or drop the master too.
 
 !!! version-changed "Changed in 2.4"
-    `drop()` and `Part.drop()` take no `part_integrity` argument. Through 2.3.7, `drop()` raised when the tables it would drop included a part without its master, such as a dependent part of another master, and `Part.drop()` raised, unless called with `part_integrity="ignore"`.
+    `drop()` and `Part.drop()` take no `part_integrity` argument, and raise `DataJointError` when one is passed. Through 2.3.7, `drop()` raised when the tables it would drop included a part without its master, such as a dependent part of another master, and `Part.drop()` raised, unless called with `part_integrity="ignore"`.
 
 ### 5.3 Schema Drop
 
