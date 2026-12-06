@@ -119,8 +119,8 @@ Requesting a table that is not a node of the trace raises `DataJointError`. A no
 |---|---|
 | `trace.counts()` | `dict[str, int]` mapping each node's full table name (e.g. `` `imaging`.`subject` ``) to its row count. Includes the seed. Mirror of `cascade.counts()`. Counts all nodes in one transaction, against one snapshot; inside a transaction that is already open, such as in `make()`, it reads in that transaction ([`counts()`](diagram.md#counts)). From 2.4; through 2.3.7, one query per node, with no transaction of its own. |
 | `iter(trace)` | Iterate over pre-restricted `FreeTable`s in topological order (parents first). |
-| `trace.prune()` | Remove the master-part groups in which no node holds rows (from 2.4; through 2.3.7 it raised on traces). The result is not closed upward ([`prune()`](diagram.md#prune)). |
-| `trace.remove(X)` | Take the whole master-part groups of the tables of `X`, a table, a schema, a module, or another diagram, out of the diagram; they hold no rows and are not drawn. No data is deleted. When it removes a table, the result is not closed upward ([`remove()`](diagram.md#remove)). New in 2.4. |
+| `trace.prune()` | Remove every node that holds no rows, except a master one of whose parts holds rows (from 2.4; through 2.3.7 it raised on traces). The result is not closed upward, even when nothing is removed ([`prune()`](diagram.md#prune)). |
+| `trace.remove(X)` | Take the whole master-part groups of the tables of `X`, a table, a schema, a module, or another diagram, out of the diagram; they hold no rows and are not drawn. No data is deleted. The result is not closed upward; for a `remove()` that removes nothing, see [`remove()`](diagram.md#remove). New in 2.4. |
 | `trace1 + trace2` | The union of their rows, table by table: the trace of both seeds ([T2](diagram.md#derived-results)). Any two diagrams combine this way ([Union and intersection](diagram.md#union-and-intersection)). Through 2.3.7, the right operand's rows were dropped. |
 | `trace1 * trace2` | The intersection of their rows, table by table, over the tables both reach: the rows both seeds depend on. Through 2.3.7, the right operand's rows were dropped. |
 | `trace1 - trace2` | The difference of their rows, table by table ([Difference](diagram.md#difference)). Through 2.3.7, it removed every table of `trace2`, whatever rows it held. |
@@ -206,7 +206,7 @@ trace[EphysSource]         # the source that produced recording 1
 
 ### Where it's set
 
-Before invoking `make(self, key)`, the framework records the current key but defers constructing the trace. The trace is built the first time `make()` accesses `self.upstream`, and memoized for the rest of the call; `make()` implementations that never read `self.upstream` never build it. Both the key and the memoized trace are cleared after `make()` returns (including when it raises).
+Before invoking `make(self, key)`, the framework records the current key but defers constructing the trace. The trace of `U(S_k)` is built the first time `make()` accesses `self.upstream`, and memoized for the rest of the call; each made reference fixed during the call extends it for the rest of the call ([Made references](#made-references)); `make()` implementations that never read `self.upstream` never build it. Both the key and the memoized trace are cleared after `make()` returns (including when it raises).
 
 `make()` may read from the upstream cone of the entire row it inserts, not just of its primary key: the upward closure of every row outside the new entity instance that the new row and its parts reference. Some of those references are known before `make()` runs, through the primary key; the others, the **made references**, `make()` chooses (see [Made references](#made-references) below). The row for `key` does not exist yet while `make()` runs, so `self.upstream` cannot be a trace of `self & key`, which selects nothing. It starts from the rows that the new row will reference through its primary key. Let `S_k` be, for each foreign key `e` in the table's primary key, the parent row `P_e & relabel_e(key)` (the key's values renamed onto `P_e`'s primary key). Then
 
@@ -217,11 +217,11 @@ self.upstream = U(S_k) = ⋃ over primary foreign keys e of  (P_e & relabel_e(ke
 the upward closure of the parents' rows, which by additivity is the table-by-table union of their traces. It is computed as one `up` plan with several seeds. See [`self.upstream`](diagram.md#selfupstream) in the Diagram specification.
 
 !!! version-changed "Changed in 2.4"
-    In 2.3, `self.upstream` was `Diagram.trace(self & key)`, which returned the parents only because the engine copied the key's condition upward. The 2.4 construction starts from the parent rows directly. It serves the parts of ancestor masters and the tables reached through them ([#1481](https://github.com/datajoint/datajoint-python/issues/1481)).
+    In 2.3, `self.upstream` was `Diagram.trace(self & key)`, which returned the parents only because the engine copied the key's condition upward. The 2.4 construction starts from the parent rows directly. It serves the parts of ancestor masters and the tables reached through them ([#1481](https://github.com/datajoint/datajoint-python/issues/1481)), and, as proposed, the upstream of each made reference once its value is fixed.
 
 If a row of `S_k` no longer exists when `make()` runs, because another session deleted it after the key was reserved, the key has left the key source. `populate()` skips the job and otherwise ignores it: it records no error job, and does not give the job the `ignore` status. `jobs.refresh()` later removes the reservation as a stale job, since its key is no longer in the key source ([Stale and orphaned jobs](autopopulate.md#124-stale-and-orphaned-jobs)).
 
-Once built, the trace is reused for the remainder of the call. The underlying SQL is not issued until the user indexes into an ancestor: `self.upstream[Session]` builds a `QueryExpression`, and `.fetch1()` on that expression triggers a SELECT. Fetch results are not cached — each `self.upstream[T]` access returns a fresh `QueryExpression`, so reading the same ancestor twice issues two SELECTs.
+Once built, the trace is reused for the remainder of the call, extended by each made reference fixed. The underlying SQL is not issued until the user indexes into an ancestor: `self.upstream[Session]` builds a `QueryExpression`, and `.fetch1()` on that expression triggers a SELECT. Fetch results are not cached — each `self.upstream[T]` access returns a fresh `QueryExpression`, so reading the same ancestor twice issues two SELECTs.
 
 ### What it returns
 
@@ -231,14 +231,14 @@ An entity instance in `U(S_k)` is whole. If a primary-key parent is a part row, 
 
 ### Allowed table set
 
-`self.upstream[T]` is defined for every table that `U(S_k)` can reach, the upward [node set](diagram.md#the-table-level-node-set) of the parents' tables:
+`self.upstream[T]` is defined for every table that `U(S_k)` can reach, the upward [node set](diagram.md#the-table-level-node-set) of the parents' tables, and for every table that the upstream of a made reference fixed so far can reach ([Made references](#made-references)):
 
 - the tables of the primary-key parents and all their ancestors, reached through foreign keys of any kind, including renamed ones;
 - **all parts of every ancestor master**, and the tables reached upward through those parts. A master-part group is one entity: once an ancestor master is in the trace, its whole group comes with it, not only those parts that happen to lie on a foreign-key path to `self`. This is the upstream mirror of `part_integrity="cascade"` treating the group as one.
 
 A table in this set can hold zero rows for a key; indexing it returns an empty expression. Requesting any other table raises `DataJointError`:
 
-- tables outside this set;
+- tables outside this set, as it stands when the request is made;
 - `self`'s own table and parts, which `make()` writes. Read nothing from them in `make()`;
 - tables reachable only through made references whose values are not fixed yet ([Made references](#made-references)). The error names the reference; the result is not an empty expression.
 
@@ -252,22 +252,61 @@ cone = U(S_k) ∪ U(made references)
 
 The design below is proposed; the name of the fetch call and its details are not final. `self.upstream[T]` serves `U(S_k)` together with the upstream of every made reference fixed so far in the call. A made reference is fixed in one of three ways:
 
-1. **Fetched by declared key.** `self.upstream.fetch1(Model, {"model_id": model_id})` returns the one row of `Model` whose declared primary key, or a declared unique key, equals the given values, and raises `DataJointError` if no row matches. For a nullable reference, `make()` may store NULL instead, and the stored NULL records the miss. The call then adds the upstream of that row to `self.upstream`.
-2. **Computed or copied.** `make()` computes the value from rows already read, from code, or from a random draw, or copies it from a row already read, and stores it; the foreign key checks it at insert. To read above it, `make()` registers it with the same call.
-3. **Chosen among parts.** `make()` chooses among the part rows of a master already in `self.upstream`.
+1. **Fetched by declared key.** `self.upstream.fetch1(Model, {"model_id": model_id})` returns the one row of `Model` whose declared primary key, or a declared unique key, equals the given values, and adds the upstream of that row to `self.upstream`. `Model` must be the table that a made reference of `self` or of one of its parts points to; any other table raises `DataJointError`. The fetched row is stored as that reference's value, so the new row references every row `make()` fetches; trying several candidates is a sequence of fetches, each for its own reference, and fetching a row and then storing another breaks the contract. If no row matches, the call raises `DataJointError`; for a nullable reference, `make()` may store NULL instead, and the stored NULL records the miss.
+2. **Computed or copied.** `make()` computes the value from rows already read, from code, or from a random draw, or copies it from a row already read, NULL included, and stores it; the foreign key checks it at insert. To read above it, `make()` registers it with the same call.
+3. **Chosen among parts.** `make()` chooses among the part rows of a master already in `self.upstream`, and stores a reference to the chosen part, or NULL when no part qualifies.
 
-A made reference justifies no read made before its value is fixed. Searching a table to choose a reference, such as a restriction that picks the best match, an ordering with a limit, or a test that nothing matches, is not a fetch by declared key: its answer depends on rows it did not find, which nothing in the stored row records.
+A made reference is NULL only in these three cases; no other NULL may stand for a row that was not found. A made reference never names a row that the same `make()` inserts, such as an Entry row written in the same transaction; such a link is recorded on the Entry row, as the table and key that wrote it.
+
+No read made before a made reference is fixed is justified by it. Searching a table to choose a reference, such as a restriction that picks the best match, an ordering with a limit, or a test that nothing matches, is not a fetch by declared key: its answer depends on rows it did not find, which nothing in the stored row records.
+
+For example, with these tables, `Fit`'s primary key references `Params`, and its secondary foreign key to `Model` is a made reference:
 
 ```python
-def make(self, key):
-    params = self.upstream[Params].fetch1()           # a primary-key parent: in U(S_k)
-    # Model is a made reference (a secondary foreign key of this table): fix it first
-    model = self.upstream.fetch1(Model, {"model_id": params["model_id"]})
-    layers = self.upstream[Architecture].fetch1("layers")  # a parent of Model: now served
-    self.insert1({**key, "model_id": model["model_id"], "score": score(model, layers)})
+@schema
+class Architecture(dj.Lookup):
+    definition = """
+    arch_id : int32
+    ---
+    layers : int32
+    """
+
+@schema
+class Model(dj.Lookup):
+    definition = """
+    model_id : int32
+    ---
+    -> Architecture
+    """
+
+@schema
+class Params(dj.Lookup):
+    definition = """
+    params_id : int32
+    ---
+    model_id : int32         # the model these parameters are for (not a foreign key)
+    learning_rate : float64
+    """
+
+@schema
+class Fit(dj.Compute):
+    definition = """
+    -> Params
+    ---
+    -> Model
+    score : float64
+    """
+
+    def make(self, key):
+        params = self.upstream[Params].fetch1()           # a primary-key parent: in U(S_k)
+        # Model is a made reference: fetch it by its primary key, taken from a row already read
+        model = self.upstream.fetch1(Model, {"model_id": params["model_id"]})
+        layers = self.upstream[Architecture].fetch1("layers")  # a parent of Model: now served
+        score = evaluate(model, layers, params["learning_rate"])  # evaluate() stands for the computation
+        self.insert1({**key, "model_id": model["model_id"], "score": score})
 ```
 
-The library does not enforce the contract; `self.upstream` makes following it the easy path. Open questions: the name of the fetch call; whether declared unique keys are accepted besides primary keys; whether a table reachable only through unfixed made references raises (as written) or returns an empty result. See [`self.upstream`](diagram.md#selfupstream) in the Diagram specification.
+The library does not enforce the contract; `self.upstream` makes following it the easy path, and checking it is part of the pipeline's overall QA process. Open questions: the name of the fetch call, and whether it takes the reference rather than the table; whether declared unique keys are accepted besides primary keys; whether a table reachable only through unfixed made references raises (as written) or returns an empty result; how a miss for a nullable reference is reported; whether fixes reset between runs of `make_fetch` in a tripartite `make()` (recommended: yes). See [`self.upstream`](diagram.md#selfupstream) in the Diagram specification.
 
 ### Examples
 

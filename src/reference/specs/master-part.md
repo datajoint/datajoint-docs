@@ -391,12 +391,12 @@ A part table can be dropped like any other table. `Part.drop()` drops the part a
 Session.Trial.drop()  # Drops Session.Trial and the tables that reference it; Session stays
 ```
 
-The master and its other parts stay. Each master row loses its rows in that part: the group loses a part, which is a change of the schema, not a split of entity instances. A part of another master that references the dropped table is dropped alone, in the same way, and its own group loses a part. With `safemode` on, `drop()` asks for confirmation, as for any table.
+The master stays, and so do its other parts that do not reference the dropped part; a sibling part that references it is dropped with it. Each master row loses its rows in that part: the group loses a part, which is a change of the schema, not a split of entity instances. A part of another master that references the dropped table is dropped alone, in the same way, and its own group loses a part. With `safemode` on, `drop()` asks for confirmation, as for any table.
 
-Dropping a part of an auto-populated (Ingest or Compute) master is allowed. The master rows were computed together with the dropped part rows, so the stored results should be recomputed: delete the master rows and populate them again, or drop the master too. This rule is not final; the alternative is to refuse dropping such a part unless the master is dropped with it.
+Dropping a part of an auto-populated (Ingest or Compute) master is allowed. Drop is a deliberate schema change, done with its own review. The master rows were computed together with the dropped part rows, so the stored results should be recomputed: delete the master rows and populate them again, or drop the master too.
 
 !!! version-changed "Changed in 2.4"
-    `drop()` and `Part.drop()` take no `part_integrity` argument. Through 2.3.7, `Part.drop()` raised unless called with `part_integrity="ignore"`.
+    `drop()` and `Part.drop()` take no `part_integrity` argument. Through 2.3.7, `drop()` raised when the tables it would drop included a part without its master, such as a dependent part of another master, and `Part.drop()` raised, unless called with `part_integrity="ignore"`.
 
 ### 5.3 Schema Drop
 
