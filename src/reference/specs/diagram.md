@@ -165,7 +165,7 @@ dj.Diagram.expand(seed, direction, part_integrity="cascade", max_steps=None)
 
 `expand` is called on the class only, with the seed as its first argument. To expand a diagram `d`, pass it as the seed: `dj.Diagram.expand(d, direction, ...)`. Calling `expand` on a diagram, as in `d.expand("down")`, raises `DataJointError`, with a message that points to `dj.Diagram.expand(d, ...)`. Two expansions in turn are written as nested calls, as in `dj.Diagram.expand(dj.Diagram.expand(T, "up", max_steps=1), "down", max_steps=1)`.
 
-`expand()` is a constructor. The direction decides which rows it collects, and the diagram it returns keeps no direction: like any diagram, it is a set of nodes each holding rows, and every [operator](#operators) applies to it. Besides its nodes and rows, the diagram keeps what is listed under [What a diagram carries](#what-a-diagram-carries), including whether it is [closed downward](#closed-downward), which decides whether it can be deleted. Every `expand(seed, "down")` with `max_steps=None` that returns, in every `part_integrity` mode and from every seed, returns a diagram that is closed downward. An expansion with `max_steps` is never closed downward.
+`expand()` is a constructor. The direction decides which rows it collects, and the diagram it returns keeps no direction: like any diagram, it is a set of nodes each holding rows, and every [operator](#operators) applies to it. Besides its nodes and rows, the diagram keeps what is listed under [What a diagram carries](#what-a-diagram-carries), including whether it is [closed downward](#closed-downward), which decides whether it can be deleted. Every `expand(seed, "down")` with `max_steps=None` that returns, in every `part_integrity` mode and from every seed, returns a diagram that is closed downward. An expansion with `max_steps` is never closed downward or closed upward.
 
 | `direction` | Rows, with `"cascade"` | Used for |
 |---|---|---|
@@ -448,6 +448,10 @@ Each iteration yields a `FreeTable` restricted to the node's rows, once for each
     This section is the normative definition of `Diagram.expand()`, `cascade()`, `trace()`, and `self.upstream`. The test suite checks the engine against an executable copy of these definitions, and the [Traversal Shape Catalog](traversal-shapes.md) works through one example per schema shape.
 
 The definitions are about rows. The computation is about tables and restrictions, and must select the same rows.
+
+The definitions assume that the schema does not change while a diagram is built and used: no table is declared, dropped, or altered in between. A diagram is read against the foreign keys that exist when it is built.
+
+A diagram's rows need not satisfy P1 or P2 below. A diagram may hold a row without the rows it references or the rows that reference it, and a part row without its master row; it can still be drawn, counted, iterated, and read. Consistency is guaranteed only by the two properties a diagram tracks: a diagram [closed downward](#closed-downward) holds every row that references a row in it, which is what `delete()` requires, and a diagram [closed upward](#closed-upward) holds every row that a row in it references. An operation that could break either property does not refuse; its result does not carry the property. A bounded expansion carries neither: it stops after `max_steps` steps, so it can leave out rows that the property requires, even when its steps happen to reach all of them.
 
 ### Base principles
 
