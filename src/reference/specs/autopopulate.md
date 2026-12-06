@@ -1163,13 +1163,16 @@ def make(self, key):
     self.insert1({**key, 'summary': s})
     self.Part.insert(parts)
 
-# Tripartite (generator)
+# Tripartite (generator): populate() runs it twice; see the generator example above
 def make(self, key):
     data = (Source & key).fetch1()
-    yield  # Release transaction
-    result = heavy_compute(data)
-    yield  # Re-acquire transaction
-    self.insert1({**key, 'result': result})
+    computed = yield (data,)  # None in the first run; the computed result in the second
+    if computed is None:
+        computed = (heavy_compute(data),)  # first run only, outside the transaction
+        yield computed
+    (result,) = computed
+    self.insert1({**key, 'result': result})  # second run only, inside the transaction
+    yield
 
 # Tripartite (methods) - kwargs passed to make_fetch
 def make_fetch(self, key, **kwargs): return data
