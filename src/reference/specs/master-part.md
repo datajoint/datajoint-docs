@@ -70,17 +70,21 @@ Within a Part definition, reference the master using:
 
 The `-> master` reference:
 
-- Automatically inherits master's primary key
+- Copies the master's primary key into the part: into its primary key when declared above `---`, as is usual, or as secondary attributes when declared below it ([§1.5](#15-belonging-to-the-master))
 - Creates foreign key constraint to master
 - Enforces ON DELETE RESTRICT (by default)
 
-### 1.5 Ownership
+### 1.5 Belonging to the Master
 
-A part must reference its master **in its primary key**, directly (`-> master`, possibly renamed, as `-> master.proj(m_id="session_idx")`) or through another part of the same master that does. The master then **owns** the part. A part that references its master only through a secondary or nullable foreign key, or not at all, is refused at declaration with `DataJointError`, before any table is created ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)).
+A part must reference its master through a **required foreign key**: a foreign key that is not nullable, to the master, or to another part of the same master that references the master this way. The foreign key may be in the part's primary key or among its secondary attributes, and may rename attributes, as `-> master.proj(m_id="session_idx")`. This is the only requirement for a part to belong to its master. A part whose references to its master, directly or through other parts, are all nullable, or that has none, is refused at declaration with `DataJointError`, before any table is created ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)).
 
-A master and the parts it owns form a **group**, which acts as one node in the schema's graph. The groups must not depend on each other in a cycle, just as tables must not depend on each other through foreign keys in a cycle. A part may reference its master, another part the same master owns, or a table that does not depend on its master. A part that references a table downstream of its own master, or two masters whose parts reference each other's masters, would form a cycle, and the declaration raises `DataJointError` naming the part, the referenced table, and the cycle ([Schema rules](diagram.md#schema-rules-at-declaration)).
+The foreign keys from the part to its master lead, directly or through other parts, to exactly one master row for each part row: the part's **chain of required foreign keys**. The part's attributes that the chain maps onto the master's primary key carry the master's key. A master row and the part rows whose chain leads to it form one **entity instance**: they are inserted together and deleted together.
 
-The part's attributes that carry the master's key are its **owning attributes**. A master row and the part rows whose owning attributes equal its key form one **entity instance**: they are inserted together and deleted together. When a part references its master in its primary key more than once, an owning chain with no renamed reference (`-> master`, or a reference to a part owned that way) decides the owning attributes. The [Diagram specification](diagram.md#owned-parts-and-entity-instances) gives the full rule, and the references a part may make to other rows of its own master or of a sibling part.
+A part cannot reference other rows of its master table: that would break the independence of the entity instances in the same table. Every foreign key from a part to its master, or to another part of the same master, must carry the master's key in the same attributes of the part, so that it connects rows of one entity instance. A second, renamed reference to the master (`-> master.proj(other_session="session_idx")`), a renamed reference to a sibling part that can point into another instance, and two references to the master that map its key onto different attributes are refused at declaration with `DataJointError`. To relate an entity instance to another row of its master table, declare the relation in a table downstream of the master. The [Diagram specification](diagram.md#schema-rules-at-declaration) states the rule exactly.
+
+A master and its parts form a **group**, which acts as one node in the schema's graph. The groups must not depend on each other in a cycle, just as tables must not depend on each other through foreign keys in a cycle. A part may reference its master, another part of the same master, or a table that does not depend on its master. A part that references a table downstream of its own master, or two masters whose parts reference each other's masters, would form a cycle, and the declaration raises `DataJointError` naming the part, the referenced table, and the cycle ([Schema rules](diagram.md#schema-rules-at-declaration)).
+
+The usual form puts `-> master` in the part's primary key. A part can also have a primary key of its own and reference its master through a required secondary foreign key:
 
 ```python
 @schema
@@ -90,21 +94,31 @@ class Session(dj.Manual):
     session_idx : int16
     """
 
-    class Trial(dj.Part):          # owned: -> master in the primary key
+    class Trial(dj.Part):          # -> master in the primary key
         definition = """
         -> master
         trial_idx : int32
         """
 
-    class Lick(dj.Part):           # owned through Trial, an owned part
+    class Lick(dj.Part):           # through Trial, a part of the same master
         definition = """
         -> Session.Trial
         lick_idx : int32
         """
+
+    class Segment(dj.Part):        # its own primary key; -> master is secondary
+        definition = """
+        segment_id : uuid
+        ---
+        -> master
+        onset : float64
+        """
 ```
 
+Each `Segment` row belongs to the session that its secondary attributes `subject_id` and `session_idx` name. Deleting the session deletes its segments, and deleting a segment with the default `part_integrity="cascade"` deletes its session, with all its parts. Changing a part's secondary foreign key to its master with `update1()` moves the row to another entity instance: it is a deliberate exception to compositional integrity, like the others listed in [§4.4](#44-breaking-integrity-ignore).
+
 !!! version-changed "Changed in 2.4"
-    A part that its master does not own is refused at declaration ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)). Through 2.3 it was accepted. One declared earlier still loads, with a warning, and behaves as a plain table: deleting it with `part_integrity="cascade"` does not delete its master, and `"enforce"` never raises on its account.
+    A part with no required foreign key to its master is refused at declaration, and so is a part whose foreign keys to its master or to other parts of the same master can reach another entity instance ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)). Through 2.3 both were accepted. One declared earlier still loads, with a warning ([Parts declared before 2.4 that 2.4 refuses](diagram.md#parts-declared-before-24-that-24-refuses)). A part with no required foreign key to its master behaves as a plain table: deleting it with `part_integrity="cascade"` does not delete its master, and `"enforce"` never raises on its account.
 
 !!! version-changed "Fixed in 2.4"
     Earlier versions did not check that groups form no cycle, and accepted by mistake a part whose reference closes one ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)). 2.4 refuses it at declaration. A schema created earlier with such a cycle loads with a warning and can be repaired by dropping that part ([Invalid schemas created before 2.4](diagram.md#invalid-schemas-created-before-24)).
@@ -326,7 +340,7 @@ Going down, a master row always brings all its part rows, so a part row without 
 (Session.Trial & {'trial_idx': 1}).delete(part_integrity="ignore")
 ```
 
-`"ignore"` breaks entity integrity on purpose: a master row can stay with only some, or none, of its part rows. Use it only when you intend to split a master from its parts, for example to remove a few invalid part rows from an entity you keep. Like inserting directly into an auto-populated table with `allow_direct_insert=True`, changing a row with `update1()`, or `delete_quick()` on a part table, it bypasses the pipeline's integrity rules: each such delete is a deliberate exception, for the pipeline's overall QA process to review ([Data Manipulation](data-manipulation.md#41-delete-method)).
+`"ignore"` breaks entity integrity on purpose: a master row can stay with only some, or none, of its part rows. Use it only when you intend to split a master from its parts, for example to remove a few invalid part rows from an entity you keep. Like inserting directly into an auto-populated table with `allow_direct_insert=True`, changing a row with `update1()`, including a part's secondary foreign key to its master, which moves the row to another entity instance ([§1.5](#15-belonging-to-the-master)), or `delete_quick()` on a part table, it bypasses the pipeline's integrity rules: each such delete is a deliberate exception, for the pipeline's overall QA process to review ([Data Manipulation](data-manipulation.md#41-delete-method)).
 
 When the delete does split an entity instance, building its cascade logs a warning, before any row is deleted, naming each part table it splits, its master table, and the number of master rows concerned. The delete itself does not warn again ([The `"ignore"` warning](diagram.md#the-ignore-warning)).
 
@@ -342,9 +356,9 @@ The delete is `dj.Diagram.cascade(..., part_integrity="ignore").delete()`: the c
 (Session.Trial & condition).delete(part_integrity="cascade")
 ```
 
-**Behavior:** The restricted part rows identify their master rows, through the part's owning attributes ([§1.5](#15-ownership)), and those masters join the delete. Every part row of those masters is then deleted with them, so the entire entity instance (master plus all its part rows) is deleted, not just the originally restricted part rows. A master joins only if at least one of its part rows was reached.
+**Behavior:** The restricted part rows identify their master rows, through the part's foreign keys to its master ([§1.5](#15-belonging-to-the-master)), and those masters join the delete. Every part row of those masters is then deleted with them, so the entire entity instance (master plus all its part rows) is deleted, not just the originally restricted part rows. A master joins only if at least one of its part rows was reached.
 
-A master is never itself a part ([§7.4](#74-avoiding-deep-nesting)), so the step does not continue upward. From 2.4, each master's group is handled once, in one pass over the diagram. Groups whose parts reference other entity instances of the same master are repeated until no new master rows are added ([iterating groups](diagram.md#iterating-groups)). The [Cascade Specification](cascade.md#part_integrity-modes) gives the exact rows.
+A master is never itself a part ([§7.4](#74-avoiding-deep-nesting)), so the step does not continue upward. From 2.4, each master's group is handled once, in one pass over the diagram: every foreign key inside a group stays inside one entity instance. A group declared before 2.4 whose parts reference other entity instances of the same master is repeated until no new master rows are added ([Parts declared before 2.4 that 2.4 refuses](diagram.md#parts-declared-before-24-that-24-refuses)). The [Cascade Specification](cascade.md#part_integrity-modes) gives the exact rows.
 
 ### 4.6 Behavior Matrix
 

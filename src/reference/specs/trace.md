@@ -40,9 +40,9 @@ The two directions are exact mirrors ([T3](diagram.md#derived-results)): a row `
 
 `trace` crosses each foreign key upward by **restriction**: the parent is restricted to the rows referenced by at least one restricted child row, `parent & child_restricted.proj(...)`, with renamed attributes mapped back through the foreign key's `attr_map`. A condition on the child is never copied to the parent, because it describes child rows ([R1](diagram.md#r1-the-edge-rule)). A child row whose foreign key has a NULL column references nothing through it.
 
-The master lift ([R2](diagram.md#r2-the-master-lift)) applies upward as it does downward: a row of an owned part brings its master and the master's owned part rows, and a master row brings its owned part rows. A part that its master does not own, declared before 2.4, is a plain table ([owned parts](diagram.md#owned-parts-and-entity-instances)). Parallel foreign keys are each crossed on their own. A group whose references can leave the entity instance is closed by a local fixpoint ([iterating groups](diagram.md#iterating-groups)).
+The master lift ([R2](diagram.md#r2-the-master-lift)) applies upward as it does downward: a part row brings its master and the master's other part rows, and a master row brings its part rows. A part with no chain of required foreign keys to its master, declared before 2.4, is a plain table ([parts and entity instances](diagram.md#parts-and-entity-instances)). Parallel foreign keys are each crossed on their own. Every foreign key inside a group stays inside one entity instance, so each group takes one pass; a group declared before 2.4 whose foreign keys can leave the instance is closed by a local fixpoint ([Parts declared before 2.4 that 2.4 refuses](diagram.md#parts-declared-before-24-that-24-refuses)).
 
-This is `part_integrity="cascade"`, the default of `trace()`. With `"ignore"`, a trace follows foreign keys only and holds `U1(S)`: a master row it reaches comes without the part rows it does not reach by foreign keys, and the trace [warns](diagram.md#the-ignore-warning) when it holds such a master row. With `"enforce"`, it follows foreign keys only and raises `DataJointError` if it holds a master row without all of its part rows; a part row always brings its master, through its owning chain, so that is the only split it can find ([`part_integrity` in each direction](diagram.md#part_integrity-in-each-direction)). Most traces that pass through a master with parts would raise with `"enforce"`, which is why `"cascade"` is the default.
+This is `part_integrity="cascade"`, the default of `trace()`. With `"ignore"`, a trace follows foreign keys only and holds `U1(S)`: a master row it reaches comes without the part rows it does not reach by foreign keys, and the trace [warns](diagram.md#the-ignore-warning) when it holds such a master row. With `"enforce"`, it follows foreign keys only and raises `DataJointError` if it holds a master row without all of its part rows; a part row always brings its master, through its chain of required foreign keys, so that is the only split it can find ([`part_integrity` in each direction](diagram.md#part_integrity-in-each-direction)). Most traces that pass through a master with parts would raise with `"enforce"`, which is why `"cascade"` is the default.
 
 ### The `make()` read/write boundary
 
@@ -82,12 +82,12 @@ Returns the `Diagram` that `expand(table_expr, "up", part_integrity=part_integri
 2. Compute `U(S)` in one pass over the tables in reverse topological order: each table is restricted by its seed and by the restricted rows of its children; each master-part group by the masters its members reach, after which each part takes all part rows of those masters ([Computation](diagram.md#computation)).
 3. Keep the seed's table and the tables reachable upward, with groups taken whole. Descendants of the seed and unrelated tables are not included.
 
-The trace stays symbolic: no rows are read until a node is indexed, counted, or fetched. The exceptions are the master keys of an [iterating group](diagram.md#iterating-groups) and the keys of a `dj.Top` seed, which are read while the trace is built.
+The trace stays symbolic: no rows are read until a node is indexed, counted, or fetched. The exceptions are the keys of a `dj.Top` seed and the master keys of a [group declared before 2.4 that 2.4 refuses](diagram.md#parts-declared-before-24-that-24-refuses), which are read while the trace is built.
 
 !!! version-changed "Changed in 2.4"
     `trace()` takes `part_integrity`. Through 2.3.7, it took only `table_expr`.
 
-    A trace includes all owned parts of every master it reaches, and the ancestors of those parts ([#1481](https://github.com/datajoint/datajoint-python/issues/1481)). In 2.3 it included a part only if the part lay on a foreign-key path to the seed. Upward crossings are always restrictions; 2.3 copied some conditions upward, which is correct only for keys of existing child rows.
+    A trace includes all parts of every master it reaches, and the ancestors of those parts ([#1481](https://github.com/datajoint/datajoint-python/issues/1481)). In 2.3 it included a part only if the part lay on a foreign-key path to the seed. Upward crossings are always restrictions; 2.3 copied some conditions upward, which is correct only for keys of existing child rows.
 
 ### Indexing: `trace[T]`
 
@@ -232,7 +232,7 @@ An entity instance in `U(S_k)` is whole. If a primary-key parent is a part row, 
 `self.upstream[T]` is defined for every table that `U(S_k)` can reach, the upward [node set](diagram.md#the-table-level-node-set) of the parents' tables:
 
 - the tables of the primary-key parents and all their ancestors, reached through foreign keys of any kind, including renamed ones;
-- **all owned parts of every ancestor master**, and the tables reached upward through those parts. A master-part group is one entity: once an ancestor master is in the trace, its whole group comes with it, not only those parts that happen to lie on a foreign-key path to `self`. This is the upstream mirror of `part_integrity="cascade"` treating the group as one.
+- **all parts of every ancestor master**, and the tables reached upward through those parts. A master-part group is one entity: once an ancestor master is in the trace, its whole group comes with it, not only those parts that happen to lie on a foreign-key path to `self`. This is the upstream mirror of `part_integrity="cascade"` treating the group as one.
 
 A table in this set can hold zero rows for a key; indexing it returns an empty expression. Requesting any other table raises `DataJointError`:
 

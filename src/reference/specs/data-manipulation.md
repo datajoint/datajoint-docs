@@ -277,6 +277,8 @@ Trial.insert1({"trial_id": 1, "stimulus": "new_stim"})
 ComputedResults.populate()
 ```
 
+**On a part table:** a part may reference its master through a secondary foreign key, as in `segment_id : uuid` followed by `---` and `-> master` ([Master-Part](master-part.md#15-belonging-to-the-master)). `update1()` can change such a foreign key, or a secondary foreign key to another part of the same master, and so move the row to another entity instance: the part row leaves one master's set of parts and joins another's. Like `part_integrity="ignore"` on a delete ([4](#4-delete-operations)), this bypasses compositional integrity, and is a deliberate exception for the pipeline's overall QA process to review. To move a member from one entity to another, delete both entities and insert them again.
+
 ### 3.6 Why No Bulk Update?
 
 DataJoint intentionally does not provide `update()` for multiple rows:
@@ -329,7 +331,7 @@ def delete(
 !!! version-changed "Changed in 2.4"
     `delete()` defaults to `part_integrity="cascade"`, the default of `dj.Diagram.cascade()`, so `restricted.delete()` deletes exactly what `dj.Diagram.cascade(restricted)` previews. Through 2.3.7, it defaulted to `"enforce"`, and a delete that reached part rows without their master rows raised; from 2.4, it deletes the whole entity instances. Pass `part_integrity="enforce"` to keep the 2.3.7 refusal.
 
-`"ignore"` breaks entity integrity on purpose. Use it only when you intend to split a master from its parts ([Master-Part](master-part.md#44-breaking-integrity-ignore)). It belongs with the other operations on this page that bypass the pipeline's integrity rules: inserting directly into an auto-populated table with `allow_direct_insert=True` ([2.6](#26-auto-populated-tables)), `update1()` ([3](#3-update-operations)), and `delete_quick()` on a part table ([4.7](#47-delete_quick-method)). Each is a deliberate exception to those rules, for the pipeline's overall QA process to review. When the cascade of a delete with `"ignore"` splits an entity instance, building it logs a warning naming the part tables and their masters, before any row is deleted; the delete does not warn again ([The `"ignore"` warning](diagram.md#the-ignore-warning)).
+`"ignore"` breaks entity integrity on purpose. Use it only when you intend to split a master from its parts ([Master-Part](master-part.md#44-breaking-integrity-ignore)). It belongs with the other operations on this page that bypass the pipeline's integrity rules: inserting directly into an auto-populated table with `allow_direct_insert=True` ([2.6](#26-auto-populated-tables)), `update1()` ([3](#3-update-operations)), which can also move a part row to another entity instance ([3.5](#35-when-to-use-updates)), and `delete_quick()` on a part table ([4.7](#47-delete_quick-method)). Each is a deliberate exception to those rules, for the pipeline's overall QA process to review. When the cascade of a delete with `"ignore"` splits an entity instance, building it logs a warning naming the part tables and their masters, before any row is deleted; the delete does not warn again ([The `"ignore"` warning](diagram.md#the-ignore-warning)).
 
 **Returns:** Number of deleted rows from the primary table.
 

@@ -606,11 +606,12 @@ Within Part definition, use:
 
 ### 8.4 Constraints
 
-- Parts must reference their master in their primary key, directly or through another part of the same master that does ([Schema rules](diagram.md#schema-rules-at-declaration))
+- A part must reference its master through a required (not nullable) foreign key, in its primary key or among its secondary attributes, directly or through another part of the same master that does ([Schema rules](diagram.md#schema-rules-at-declaration))
+- Every foreign key from a part to its master, or to another part of the same master, must carry the master's key in the same attributes of the part, so that it connects rows of one entity instance; a part cannot reference other rows of its master table ([Schema rules](diagram.md#schema-rules-at-declaration))
 - A master and its parts form a group, and groups must not depend on each other in a cycle; a part whose reference would close one is refused at declaration ([Schema rules](diagram.md#schema-rules-at-declaration))
 - Deleting Part records also deletes their master records, with all their parts, by default; `part_integrity="enforce"` refuses such a delete instead ([Master-Part](master-part.md#4-delete-operations))
 - Cannot drop Part table directly (drop the master, or use `part_integrity="ignore"`, which is how a part that closes a cycle in a schema created before 2.4 is dropped: [Invalid schemas created before 2.4](diagram.md#invalid-schemas-created-before-24))
-- Part inherits master's primary key
+- `-> master` copies the master's primary key into the part: into its primary key when declared above `---`, as is usual, or as secondary attributes when declared below it
 
 ---
 
