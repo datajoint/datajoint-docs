@@ -17,7 +17,7 @@ Diagrams are values. `dj.Diagram.expand()` builds one from a seed, either a rest
 
 1. **One object for multi-table operations.** Delete, lineage, export, and drawing all work on diagrams.
 2. **Diagrams are values.** A diagram is a set of tables, each holding rows; it keeps no direction, and `+`, `*`, `-` combine diagrams table by table.
-3. **One traversal.** `expand(seed, "down" | "up")` is the only way to follow foreign keys. `cascade` and `trace` are its aliases, and the [Traversal specification](#traversal-specification) defines it once, in terms of rows.
+3. **One traversal.** `expand(seed, "down" | "up")` is the only way to follow foreign keys. `Table.cascade()` and `Table.trace()` are shorthands for it on a table, and the [Traversal specification](#traversal-specification) defines it once, in terms of rows.
 4. **Entities stay whole.** A master row and its part rows are one entity. `part_integrity` says what an expansion does when foreign keys alone would split one.
 5. **Guarantees come from how a diagram is built.** Closed downward and closed upward are tracked properties, never inferred by reading rows.
 6. **Minimal queries.** Restrictions stay subqueries of the smallest depth the construction allows. They are materialized only where a delete needs it.
@@ -38,11 +38,11 @@ dj.Diagram(source, context=None)
 | `source` | Restricted table (a table alone is `T & True`), Diagram, Schema, module | — | Source to visualize |
 | `context` | dict | None | Namespace for class name resolution |
 
-A restricted table, such as `Session & key`, `Session - Flag`, or a chain of restrictions such as `Session & key & "quality > 0"`, gives a diagram of one node, `Session`, that holds the rows the restriction selects. A table on its own is the restricted table `Session & True`, and gives the node `Session` with all its rows. It is the same as the seed of an expansion: `dj.Diagram.expand(dj.Diagram(Session & key), "down")` is `dj.Diagram.cascade(Session & key)`. The node is not expanded and its groups are not completed: the diagram holds those rows of that one table, and nothing else. A dict that names none of the table's attributes selects all rows and raises the same warning as it does in a seed ([Seeds](#seeds)). Any other query expression raises `DataJointError` as a source: a projection, a join, an aggregation, a union, or a `dj.U` expression. Such expressions can appear inside the restriction, as in `Session & (Subject * Flag)`. The error message points to restricting the table itself, such as `Session & (Subject & cond)` instead of `(Session * Subject) & cond`, and `Session & cond` instead of `Session.proj(...) & cond`.
+A restricted table, such as `Session & key`, `Session - Flag`, or a chain of restrictions such as `Session & key & "quality > 0"`, gives a diagram of one node, `Session`, that holds the rows the restriction selects. A table on its own is the restricted table `Session & True`, and gives the node `Session` with all its rows. It is the same as the seed of an expansion: `dj.Diagram.expand(dj.Diagram(Session & key), "down")` is `dj.Diagram.expand(Session & key, "down")`, which is `(Session & key).cascade()`. The node is not expanded and its groups are not completed: the diagram holds those rows of that one table, and nothing else. A dict that names none of the table's attributes selects all rows and raises the same warning as it does in a seed ([Seeds](#seeds)). Any other query expression raises `DataJointError` as a source: a projection, a join, an aggregation, a union, or a `dj.U` expression. Such expressions can appear inside the restriction, as in `Session & (Subject * Flag)`. The error message points to restricting the table itself, such as `Session & (Subject & cond)` instead of `(Session * Subject) & cond`, and `Session & cond` instead of `Session.proj(...) & cond`.
 
 !!! version-changed "Changed in 2.4"
     - `dj.Diagram(Session & key)` holds the rows of `Session` that the restriction selects, and `d + (Session & key)` adds those rows to `Session`'s node. Through 2.3.7, both dropped the restriction and added the whole table.
-    - A projection is refused as a source and as a seed. Through 2.3.7, `cascade()` and `trace()` accepted a projection of one table, with or without renamed attributes, as a seed.
+    - A projection is refused as a source and as a seed. Through 2.3.7, `Diagram.cascade()` and `Diagram.trace()` accepted a projection of one table, with or without renamed attributes, as a seed.
 
 ### Layout Direction
 
@@ -80,7 +80,7 @@ Create a combined diagram from multiple sources. Equivalent to `Diagram(a) + Dia
 
 ## Operators
 
-A diagram is a value: a set of nodes, which are tables, and for each node the set of rows it holds. A table that is not a node of the diagram holds no rows. Every node of `dj.Diagram(schema)` or `dj.Diagram(Table)` holds all rows of its table. [`expand()`, `cascade()`, and `trace()`](#operational-methods) build diagrams whose nodes hold the rows the expansion reaches, which can be all rows of a table or some of them.
+A diagram is a value: a set of nodes, which are tables, and for each node the set of rows it holds. A table that is not a node of the diagram holds no rows. Every node of `dj.Diagram(schema)` or `dj.Diagram(Table)` holds all rows of its table. [`expand()`, and its shorthands `Table.cascade()` and `Table.trace()`,](#operational-methods) build diagrams whose nodes hold the rows the expansion reaches, which can be all rows of a table or some of them.
 
 Diagrams support set algebra for combining and filtering. Each operator applies to every diagram, however it was built:
 
@@ -89,11 +89,11 @@ Diagrams support set algebra for combining and filtering. Each operator applies 
 | `diag + Table` | Adds `Table`, the same as `diag + dj.Diagram(Table)` | `Table`'s node holds all rows, also if it was already a node that held fewer (the OR rule of `+`) | `dj.Diagram(Mouse) + Session` |
 | `diag + (Table & cond)` | Adds `Table`, the same as `diag + dj.Diagram(Table & cond)` | `Table`'s node holds the rows it already held, if any, or the rows `cond` selects (OR) | `dj.Diagram(Mouse) + (Session & key)` |
 | `diag - Table` | The nodes of `diag`, the same as `diag - dj.Diagram(Table)` | `Table`'s node, if `diag` has one, holds no rows; the others keep theirs | `dj.Diagram(schema) - Session` |
-| `diag - (Table & cond)` | The nodes of `diag`, the same as `diag - dj.Diagram(Table & cond)` | `Table`'s node keeps the rows it held that `cond` does not select (AND NOT); the others keep theirs | `dj.Diagram.cascade(Session & key) - (Trial & cond)` |
+| `diag - (Table & cond)` | The nodes of `diag`, the same as `diag - dj.Diagram(Table & cond)` | `Table`'s node keeps the rows it held that `cond` does not select (AND NOT); the others keep theirs | `(Session & key).cascade() - (Trial & cond)` |
 | `diag1 + diag2` | Union: the nodes of either | Union: the rows either operand's node holds (OR) | `dj.Diagram(Mouse) + dj.Diagram(Session)` |
 | `diag1 * diag2` | Intersection: the nodes of both | Intersection: the rows both operands' nodes hold (AND) | `dj.Diagram(schema1) * dj.Diagram(schema2)` |
 | `diag1 - diag2` | The nodes of `diag1` | Difference: the rows `diag1`'s node holds and `diag2`'s node does not (AND NOT) | `dj.Diagram(schema) - dj.Diagram(Lookup)` |
-| `diag.remove(X)` | The nodes of `diag` without the tables of `X`, a table or another diagram ([`remove()`](#remove)) | The removed tables hold no rows and are not drawn; the others keep theirs. No data is deleted | `dj.Diagram(schema).remove(Session)` |
+| `diag.remove(X)` | The nodes of `diag` without the tables of `X`, a table, a schema, a module, or another diagram ([`remove()`](#remove)) | The removed tables hold no rows and are not drawn; the others keep theirs. No data is deleted | `dj.Diagram(schema).remove(Session)` |
 
 The operators are `+` (union), `*` (intersection), and `-` (difference). In `d + X` and `d - X`, `X` is anything the [constructor](#constructor) accepts, and `d + X` is `d + dj.Diagram(X)`, `d - X` is `d - dj.Diagram(X)`. Any other query expression raises in both, as it does in the constructor. A number is never an operand: `d + x` and `d - x` raise `DataJointError` for any number `x`, `True` and `False` included. For an integer `n`, `d + n` and `d - n` are removed in 2.4, and the message names the replacement, `dj.Diagram.expand(d, "down", max_steps=n)` or `dj.Diagram.expand(d, "up", max_steps=n)` ([Removed in 2.4: `d + n` and `d - n`](#removed-in-24-d-n-and-d-n)).
 
@@ -151,10 +151,10 @@ dj.Diagram(Subject) + dj.Diagram(analysis).collapse()
 ## Operational Methods
 
 !!! version-added "New in 2.2"
-    Operational methods (`Diagram.cascade()`, `restrict`, `counts`, `prune`) were added in DataJoint 2.2. `restrict` is removed in 2.4 ([Removed in 2.4: `restrict()`](#removed-in-24-restrict)).
+    Operational methods (`Diagram.cascade()`, `restrict`, `counts`, `prune`) were added in DataJoint 2.2. `restrict` is removed in 2.4 ([Removed in 2.4: `restrict()`](#removed-in-24-restrict)), and so is `Diagram.cascade()`, with `Diagram.trace()` ([Removed in 2.4: `Diagram.cascade()` and `Diagram.trace()`](#removed-in-24-diagramcascade-and-diagramtrace)).
 
 !!! version-added "New in 2.4"
-    `Diagram.expand()` is the one traversal behind `cascade()` and `trace()`. Its rows are defined in the [Traversal specification](#traversal-specification) below.
+    `Diagram.expand()` is the one traversal; `Table.cascade()` and `Table.trace()` are its shorthands on a table. Its rows are defined in the [Traversal specification](#traversal-specification) below.
 
 A diagram can compute, for a restricted table, the rows a delete must remove, the rows a `make()` may read, or the rows an export must carry. The methods in this section compute and inspect those rows without changing any data, except [`delete()`](#deleting-a-diagram). `Table.delete()` and `Table.drop()` use them internally and carry out the change.
 
@@ -205,15 +205,15 @@ The wording is not final. The rows within one step of the seed, down or up, are 
 A diagram can be the seed. Then `S` is the set of all rows its nodes hold, and every node's rows are seeds: a node that holds all rows of its table contributes all of them. The expansion is one expansion of `S`. By additivity ([T2](#derived-results)), its rows are the union of the expansions of each node's rows taken alone, so the result does not depend on how the seed's rows are spread over its nodes. The `"enforce"` and `"ignore"` comparisons are made once, on the rows of the whole expansion. The seed diagram's rows enter the expansion as the restrictions that define them: the seed diagram's [plan](#the-plan) becomes the seed terms of the new plan, so its restrictions stay symbolic, and the [materialization rule](#materialization-at-delete-time) applies to them as to every other restriction, for example to a master lifted in the seed diagram, or to the keys of a `dj.Top` seed read when the seed diagram was built. The result also keeps the seed diagram's [collapse](#collapsing-schemas) marks. The seed diagram's other state, such as whether it is closed downward and its last `counts()`, does not carry over: whether the result is closed downward depends only on the call.
 
 - `dj.Diagram.expand(dj.Diagram(schema), "down")` holds every row of the schema and every row, in any loaded schema, that depends on one of them.
-- `dj.Diagram.expand(d, "down")` with `max_steps=None` is closed downward whatever `d` is. It closes `d` again after an operation that lost the property: for a `Table` other than the seed's own table, `dj.Diagram.expand(dj.Diagram.cascade(seed) - Table, "down")` holds the cascade's rows again, `Table`'s included, and can be deleted.
-- A restricted table as the seed, a table alone included (`T` is `T & True`), is the same as the diagram of one node that holds its rows, which the [constructor](#constructor) builds: `dj.Diagram.expand(dj.Diagram(Session & key), "down")` is `dj.Diagram.cascade(Session & key)`.
-- `cascade()` and `trace()` accept the same seeds, diagrams included. They take no `max_steps`: they are the closures.
+- `dj.Diagram.expand(d, "down")` with `max_steps=None` is closed downward whatever `d` is. It closes `d` again after an operation that lost the property: for a `Table` other than the seed's own table, `dj.Diagram.expand(seed.cascade() - Table, "down")` holds the cascade's rows again, `Table`'s included, and can be deleted.
+- A restricted table as the seed, a table alone included (`T` is `T & True`), is the same as the diagram of one node that holds its rows, which the [constructor](#constructor) builds: `dj.Diagram.expand(dj.Diagram(Session & key), "down")` is `dj.Diagram.expand(Session & key, "down")`, which is `(Session & key).cascade()`.
+- `Table.cascade()` and `Table.trace()` take only their own table as the seed, restricted or not. To expand from a diagram, call `dj.Diagram.expand(d, ...)`.
 
 #### Bounded expansions: `max_steps`
 
 A **step** follows one foreign key: from a row to a child row that references it, for `"down"`, or to a parent row it references, for `"up"`. `max_steps` is a distance from the seed, not a budget shared by the whole expansion: with `max_steps=n`, a row is included when some path from a seed row reaches it in at most `n` steps. Each path is counted on its own, and the rows of all of them are taken together. So every row one step from the seed is reached with `max_steps=1`: a seed row with two parents reaches both of them going up, as a recording reaches its session and its implant in [B1](traversal-shapes.md#b1-bounded-expansions-on-a-diamond). `max_steps=0` gives the seed.
 
-**Foreign keys cost no step between the members of an entity instance.** The members of an [entity instance](#parts-and-entity-instances) are a master row and its part rows. Every foreign key inside a group, from a part to its master or to another part of the same master, is **free**: it costs no step, in every `part_integrity` mode, and in either direction. The [schema rules](#schema-rules-at-declaration) require each such foreign key to map the part's attributes that carry the master's key onto the same master key in the parent, so the two rows it connects belong to one instance, whatever rows the tables hold. Such are `-> master` ([G1](traversal-shapes.md#g1-part-to-master-lift)), a part's foreign key to the part it belongs through ([G7](traversal-shapes.md#g7-part-of-part-with-renamed-attributes)), and a foreign key from one part to a sibling part ([G2](traversal-shapes.md#g2-part-of-part-with-two-chains)). Every other foreign key is a step like any other, such as a part's reference to a table outside its group. In a group declared before 2.4 whose foreign keys 2.4 refuses, a foreign key that maps other attributes onto the master's key, such as `other_session` ([G3](traversal-shapes.md#g3-a-second-renamed-foreign-key-to-its-own-master)), `prev_run` ([G4](traversal-shapes.md#g4-renamed-sibling-foreign-key-chained-across-three-instances)), or `ref_session` ([G8](traversal-shapes.md#g8-two-chains-to-the-master-that-disagree)), is an ordinary foreign key, and costs a step ([Parts declared before 2.4 that 2.4 refuses](#parts-declared-before-24-that-24-refuses)).
+**Foreign keys cost no step between the members of an entity instance.** The members of an [entity instance](#parts-and-entity-instances) are a master row and its part rows. Every foreign key inside a group, from a part to its master or to another part of the same master, is **free**: it costs no step, in every `part_integrity` mode, and in either direction. The [schema rules](#schema-rules-at-declaration) require each such foreign key to map the part's attributes that carry the master's key onto the same master key in the parent, so the two rows it connects belong to one instance, whatever rows the tables hold. Such are `-> master` ([G1](traversal-shapes.md#g1-part-to-master-lift)), a part's foreign key to the part it belongs through ([G7](traversal-shapes.md#g7-part-of-part-with-renamed-attributes)), and a foreign key from one part to a sibling part ([G2](traversal-shapes.md#g2-part-of-part-with-two-chains)). Every other foreign key is a step like any other, such as a part's reference to a table outside its group.
 
 - **With `"cascade"`,** reaching any row of an entity instance brings the whole instance within the same step: a part row reached brings its master row and the master's other part rows, and a master row reached brings its part rows. The seed's instances are completed the same way, also with `max_steps=0`, and the remaining steps continue from the whole instance. So every bounded result holds whole entity instances.
 - **With `"enforce"` and `"ignore"`,** only foreign keys are followed, and the free foreign keys are followed only in the direction of travel: going down, from a master row to its part rows (and from a part row to the part rows that reference it inside the instance); going up, from a part row to its master row (and the part rows on its chain of required foreign keys). So, going down, a master row held, by the seed or reached at the last step, always comes with all its part rows, and going up, a part row held always comes with its master row. What the bound cannot complete is the same as for the closure in that direction: going down, a part row reached through a reference from outside its group, without its master row; going up, a master row without its other part rows. The comparison of `"enforce"` and `"ignore"` is made once, on the final bounded rows, and tests both kinds of split: `"enforce"` raises on a split, and `"ignore"` warns ([`part_integrity` in each direction](#part_integrity-in-each-direction); [B2](traversal-shapes.md#b2-a-bounded-expansion-through-a-group)). A bounded `"enforce"` expansion that does not raise can hold fewer rows than the bounded `"cascade"` one: T7 concerns the closures only.
@@ -242,16 +242,16 @@ In the first, each expansion counts its step from the seed, and `Implant` is one
 
 A master row and its part rows are one entity instance ([parts and entity instances](#parts-and-entity-instances)). Following foreign keys alone can reach some rows of an instance and not others. `part_integrity` says what the expansion does then. The expansion decides it, in every direction, for every use of its rows: a delete, an export, or a lineage report.
 
-| `part_integrity` | Expand down (`cascade()`) | Expand up (`trace()`) | `delete()` |
+| `part_integrity` | Expand down (`Table.cascade()`) | Expand up (`Table.trace()`) | `delete()` |
 |---|---|---|---|
-| `"cascade"` (default of `expand()`, `cascade()`, `trace()`, and `Table.delete()`) | `D(S)`. Silent | `U(S)`, including the parts of every master reached. Silent | Deletes `D(S)`. Silent |
+| `"cascade"` (default of `expand()`, `Table.cascade()`, `Table.trace()`, and `Table.delete()`) | `D(S)`. Silent | `U(S)`, including the parts of every master reached. Silent | Deletes `D(S)`. Silent |
 | `"enforce"` | `D1(S)`. Raises on a part row without its master row; otherwise equals `D(S)` | `U1(S)`. Raises on a master row without all its part rows; otherwise equals `U(S)` | A split cannot reach `delete()`. Checked again inside the transaction; rolls back and raises on a split made by a concurrent insert |
 | `"ignore"` | `D1(S)`. [Warns](#the-ignore-warning) if it holds a part row without its master row | `U1(S)`. Warns if it holds a master row without all its part rows | Deletes `D1(S)`. No further warning |
 
 - Only downward expansions without `max_steps` can be deleted ([Closed downward](#closed-downward)).
 - The table gives the expansions without `max_steps`. A bounded expansion with `"enforce"` or `"ignore"` makes one comparison, on its final rows, and tests both kinds of split ([Bounded expansions](#bounded-expansions-max_steps)).
 - Reading a diagram, by `counts()`, iteration, or `d[T]`, never warns about or raises on entity integrity: the expansion has already decided it.
-- `Table.delete(part_integrity=m)` is exactly `Diagram.cascade(self, part_integrity=m).delete()`, with the same default, `"cascade"`, so its error or warning comes from building that cascade, and `seed.delete()` deletes exactly the rows `Diagram.cascade(seed)` holds.
+- `Table.delete(part_integrity=m)` is exactly `self.cascade(part_integrity=m).delete()`, with the same default, `"cascade"`, so its error or warning comes from building that cascade, and `seed.delete()` deletes exactly the rows `seed.cascade()` holds.
 
 `"cascade"` is the mode for deletes, impact analysis, and exports: every row it holds comes with its whole entity instance, so a delete removes whole entities, and an impact report or an export shows them whole. `"enforce"` is the strict check you ask for, when a delete or an expansion must not widen to master rows you did not select. `"ignore"` is the deliberate break described below.
 
@@ -267,8 +267,8 @@ By [T7](#derived-results), an `"enforce"` expansion that does not raise holds th
 
 The comparison of `"enforce"` and `"ignore"` depends on the rows, so `expand()` reads, while it builds the diagram, the keys it needs:
 
-- **Down**, for each part table that is the seed or that the expansion reaches through a foreign key that is not [free](#bounded-expansions-max_steps), one from outside its group or an ordinary foreign key of a [group declared before 2.4 that 2.4 refuses](#parts-declared-before-24-that-24-refuses), it compares the part rows it holds with the master rows it holds: those of the master's node, or none when the master table is not one of its nodes, as in [G1](traversal-shapes.md#g1-part-to-master-lift) and [G5](traversal-shapes.md#g5-merge-table). A part table reached only through free foreign keys is not compared: each of its rows belongs to the instance of a row it references, a master row the expansion holds or a part row whose table is compared or reached the same way.
-- **Up**, for each master table it holds rows of, it compares, for each part, the part rows of the master rows it holds with the part rows it holds. A part table that is not one of its nodes, because it is not an ancestor of the seed's table, holds no rows, so a held master row with rows in that part makes the check fail, as in [G4](traversal-shapes.md#g4-renamed-sibling-foreign-key-chained-across-three-instances) and [G5](traversal-shapes.md#g5-merge-table).
+- **Down**, for each part table that is the seed or that the expansion reaches through a foreign key that is not [free](#bounded-expansions-max_steps), that is, one from outside its group, it compares the part rows it holds with the master rows it holds: those of the master's node, or none when the master table is not one of its nodes, as in [G1](traversal-shapes.md#g1-part-to-master-lift) and [G5](traversal-shapes.md#g5-merge-table). A part table reached only through free foreign keys is not compared: each of its rows belongs to the instance of a row it references, a master row the expansion holds or a part row whose table is compared or reached the same way.
+- **Up**, for each master table it holds rows of, it compares, for each part, the part rows of the master rows it holds with the part rows it holds. A part table that is not one of its nodes, because it is not an ancestor of the seed's table, holds no rows, so a held master row with rows in that part makes the check fail, as in [G5](traversal-shapes.md#g5-merge-table).
 
 With `"enforce"`, building the diagram raises if a comparison finds a split; with `"ignore"`, it logs the warning below. Every part row's master row, and every master row's part rows, exist in the database; what decides is whether the expansion holds them. A delete runs the downward check of `"enforce"` again inside its transaction ([Deleting a diagram](#deleting-a-diagram)).
 
@@ -307,15 +307,15 @@ WARNING: part_integrity="ignore": the expansion holds rows of the master
 
 The wording of both warnings is not final.
 
-- **Where it is decided.** In `expand()`, and so in `cascade()` and `trace()`, for every use of the rows: a delete, an export, or a lineage report. The warning reports what the rows are, before anything uses them.
-- **Cost.** Building an expansion with `"ignore"` runs the comparison of `"enforce"`: downward, one query per part table that is the seed or that the expansion reaches through a foreign key that is not free; upward, one query per part of each master table it holds rows of. The common downward case, a seed at a master or at a table whose parts are reached only through free foreign keys, runs none. Upward there is no such case: a trace that passes through a master with parts usually holds it without some of its part rows, so an `"ignore"` trace through such a master usually warns, as an `"enforce"` one usually raises ([`trace()`](#diagramtrace-class-method)). Each query counts the distinct master keys concerned. The comparison materializes nothing and changes nothing the diagram holds: the rows are `D1(S)` or `U1(S)`, with or without a warning.
-- **What does not warn.** Reading the diagram, by `counts()`, iteration, `d[T]`, or display, never warns. Nor does `delete()`: the expansion that built the diagram has already warned, so `Table.delete(part_integrity="ignore")` warns once, while it builds `cascade(self, part_integrity="ignore")` inside its transaction, before any row is deleted. Each build warns: a preview built separately and a `Table.delete()` on the same seed are two builds, and each logs the warning; deleting the preview by its own `delete()` logs it once. A `+`, `*`, or `-` does not compare again or warn: each operand warned, or raised, when it was built ([Union and intersection](#union-and-intersection), [Difference](#difference)).
+- **Where it is decided.** In `expand()`, and so in `Table.cascade()` and `Table.trace()`, for every use of the rows: a delete, an export, or a lineage report. The warning reports what the rows are, before anything uses them.
+- **Cost.** Building an expansion with `"ignore"` runs the comparison of `"enforce"`: downward, one query per part table that is the seed or that the expansion reaches through a foreign key that is not free; upward, one query per part of each master table it holds rows of. The common downward case, a seed at a master or at a table whose parts are reached only through free foreign keys, runs none. Upward there is no such case: a trace that passes through a master with parts usually holds it without some of its part rows, so an `"ignore"` trace through such a master usually warns, as an `"enforce"` one usually raises ([`Table.trace()`](#tabletrace)). Each query counts the distinct master keys concerned. The comparison materializes nothing and changes nothing the diagram holds: the rows are `D1(S)` or `U1(S)`, with or without a warning.
+- **What does not warn.** Reading the diagram, by `counts()`, iteration, `d[T]`, or display, never warns. Nor does `delete()`: the expansion that built the diagram has already warned, so `Table.delete(part_integrity="ignore")` warns once, while it builds `self.cascade(part_integrity="ignore")` inside its transaction, before any row is deleted. Each build warns: a preview built separately and a `Table.delete()` on the same seed are two builds, and each logs the warning; deleting the preview by its own `delete()` logs it once. A `+`, `*`, or `-` does not compare again or warn: each operand warned, or raised, when it was built ([Union and intersection](#union-and-intersection), [Difference](#difference)).
 - **When it is read.** The warning reflects the database when the diagram was built. A delete with `"ignore"` does not compare again inside its transaction: `"ignore"` already permits a split, so a part row inserted since the build can be deleted without its master row, and no warning reports it ([Concurrency](#concurrency)).
 
 **Nested expansions.** Nesting two expansions gives `U(D(S))`: `dj.Diagram.expand(dj.Diagram.expand(S, "down"), "up")`. Each of the two is an expansion of its own, built and compared on its own rows. With `"ignore"` in the inner call, it warns on its own split, a part row it holds without its master row, also when the outer call brings that master row and its other part rows and the rows returned are whole.
 
 !!! version-changed "Changed in 2.4"
-    - `part_integrity` applies in every direction. Through 2.3.7, `expand()` did not exist and `trace()` took no `part_integrity`; a trace then included a master's parts only when they lay on a foreign-key path to the seed, which none of the three modes reproduces ([`trace()`](#diagramtrace-class-method)).
+    - `part_integrity` applies in every direction. Through 2.3.7, `expand()` did not exist and `Diagram.trace()` took no `part_integrity`; a trace then included a master's parts only when they lay on a foreign-key path to the seed, which none of the three modes reproduces ([`Table.trace()`](#tabletrace)).
     - An expansion with `"ignore"` warns when its rows split an entity instance. Through 2.3.7, `"ignore"` never warned.
 
 ```python
@@ -326,27 +326,26 @@ dj.Diagram.expand(Subject & {"subject_id": 1}, "down").counts()
 dj.Diagram.expand(Session & {"subject_id": 1, "session_id": 2}, "up")[Subject]
 ```
 
-### `Diagram.cascade()` (class method)
+### `Table.cascade()` {#tablecascade}
 
 ```python
-dj.Diagram.cascade(table_expr, part_integrity="cascade")
+(Table & cond).cascade(part_integrity="cascade", max_steps=None)
 ```
 
-An alias of `expand(table_expr, "down", part_integrity=part_integrity)`, with the same default, `"cascade"`. It is the preview of `(table_expr).delete(part_integrity=...)`, which has the same default: the preview of a plain `(table_expr).delete()` is a plain `Diagram.cascade(table_expr)`. It loads every schema downstream of the seed and holds the rows the delete would remove. In every mode, the diagram it returns is closed downward and can be [deleted](#deleting-a-diagram) itself, and `(table_expr).delete(part_integrity=m)` is exactly `Diagram.cascade(table_expr, part_integrity=m).delete()`.
+The shorthand for `dj.Diagram.expand(self, "down", part_integrity=part_integrity, max_steps=max_steps)`, with the same defaults. It is a method of `Table`, so a table and a restricted table have it: `T & cond`, `T - cond`, and a chain of restrictions are still instances of `T`'s class, and a table alone is `T & True`. A join, a projection, an aggregation, a union, or a `dj.U` expression has no `cascade()`. To expand a diagram, call `dj.Diagram.expand(d, "down")`.
+
+Without `max_steps`, it is the preview of `self.delete(part_integrity=...)`, which has the same default: the preview of a plain `(T & cond).delete()` is a plain `(T & cond).cascade()`. It loads every schema downstream of the seed and holds the rows the delete would remove. In every mode, the diagram it returns is closed downward and can be [deleted](#deleting-a-diagram) itself, and `self.delete(part_integrity=m, ...)` is exactly `self.cascade(part_integrity=m).delete(...)`. With `max_steps`, it is a [bounded expansion](#bounded-expansions-max_steps), which is not closed downward and cannot be deleted.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `table_expr` | Restricted table or Diagram | — | The seed: a restricted table, e.g. `Session & {"subject_id": 1}`, where a table alone is `T & True`, or another diagram ([Seeds](#seeds)) |
 | `part_integrity` | str | `"cascade"` | Master-part integrity policy |
+| `max_steps` | int or None | `None` | The largest number of steps from the seed ([Bounded expansions](#bounded-expansions-max_steps)). `None` gives the full closure |
 
 | `part_integrity` | Rows | Splits an entity instance |
 |---|---|---|
-| `"cascade"` (default) | `D(S)`, the same rows as `expand(table_expr, "down")` | Never |
+| `"cascade"` (default) | `D(S)`, the same rows as `dj.Diagram.expand(self, "down")` | Never |
 | `"enforce"` | `D1(S)`, which then equals `D(S)`. Raises `DataJointError` while the diagram is built if `D1(S)` holds a part row without its master row | Never |
 | `"ignore"` | `D1(S)`: the rows reached through foreign keys alone. Logs a [warning](#the-ignore-warning) while the diagram is built if `D1(S)` holds a part row without its master row | Can: a part row without its master row and its other part rows |
-
-!!! version-changed "Changed in 2.4"
-    `Diagram.cascade()` and `Table.delete()` default to `part_integrity="cascade"`, the same default as `expand()`. Through 2.3.7, both defaulted to `"enforce"`. Pass `part_integrity="enforce"` to keep the 2.3.7 refusal ([Delete](#delete)).
 
 `part_integrity` accepts only `"enforce"`, `"ignore"`, or `"cascade"`; any other value raises `ValueError`. The modes are defined under [`part_integrity` in each direction](#part_integrity-in-each-direction), and the [Cascade Specification](cascade.md) covers the delete itself.
 
@@ -354,39 +353,39 @@ An alias of `expand(table_expr, "down", part_integrity=part_integrity)`, with th
     `Diagram.cascade()` checks `part_integrity="enforce"` itself. Through 2.3.6, the preview never raised this error; only `Table.delete()` checked, after deleting.
 
 !!! version-changed "Changed in 2.4"
-    - `cascade()` is an alias of `expand(table_expr, "down", part_integrity=...)`. Through 2.3.7, it had its own propagation.
+    - `Table.cascade()` is new. It replaces `Diagram.cascade()`, which is removed ([Removed in 2.4: `Diagram.cascade()` and `Diagram.trace()`](#removed-in-24-diagramcascade-and-diagramtrace)). Through 2.3.7, `Diagram.cascade(seed)` had its own propagation.
+    - `Table.cascade()` and `Table.delete()` default to `part_integrity="cascade"`, the same default as `expand()`. Through 2.3.7, `Diagram.cascade()` and `Table.delete()` defaulted to `"enforce"`. Pass `part_integrity="enforce"` to keep the 2.3.7 refusal ([Delete](#delete)).
     - Every cascade can be deleted by its own `delete()`, including one built with `"ignore"`. Through 2.3.7, a diagram could not be deleted.
-    - The `"enforce"` check applies only to parts with a [chain of required foreign keys](#parts-and-entity-instances) to their master.
-    - The preview is symbolic. Through 2.3.7, `cascade()` read the keys of every lifted master, and of every seed restricted by a subquery, while it was built. From 2.4 it reads rows while it is built only for `dj.Top` seeds, for the fixpoint of a [group declared before 2.4 that 2.4 refuses](#parts-declared-before-24-that-24-refuses), and, with `"enforce"` or `"ignore"`, the keys its comparison reads; a delete [materializes](#materialization-at-delete-time) what it needs inside its transaction.
+    - The preview is symbolic. Through 2.3.7, `Diagram.cascade()` read the keys of every lifted master, and of every seed restricted by a subquery, while it was built. From 2.4 it reads rows while it is built only for `dj.Top` seeds and, with `"enforce"` or `"ignore"`, the keys its comparison reads; a delete [materializes](#materialization-at-delete-time) what it needs inside its transaction.
 
-    Kept from 2.3.7: with `"enforce"`, `cascade()` raises while the diagram is built, with the same message, when the cascade reaches a part row without its master row.
+    Kept from 2.3.7: with `"enforce"`, building the cascade raises, with the same message, when the cascade reaches a part row without its master row.
 
     Kept from 2.3.5: with `"cascade"`, a master joins the delete only if one of its part rows did ([#1591](https://github.com/datajoint/datajoint-python/issues/1591)).
 
 ```python
 # Preview the impact of a delete across all loaded schemas, then delete
-d = dj.Diagram.cascade(Session & {"subject_id": 1})
+d = (Session & {"subject_id": 1}).cascade()
 d.counts()
 d.delete()
 ```
 
-### `Diagram.trace()` (class method)
+### `Table.trace()` {#tabletrace}
 
 ```python
-dj.Diagram.trace(table_expr, part_integrity="cascade")
+(Table & cond).trace(part_integrity="cascade", max_steps=None)
 ```
 
-An alias of `expand(table_expr, "up", part_integrity=part_integrity)`, with `"cascade"` as its default: the rows `table_expr` depends on, `U(S)`. It loads every schema upstream of the seed. A trace is not closed downward, so its `delete()` raises. The [Upstream Trace Specification](trace.md) covers its use and `self.upstream`, the per-`make()` read surface built on the same traversal.
+The shorthand for `dj.Diagram.expand(self, "up", part_integrity=part_integrity, max_steps=max_steps)`, with the same defaults: the rows the seed depends on, `U(S)`. Like `cascade()`, it is a method of `Table`, so only a table and a restricted table have it; to trace from a diagram, call `dj.Diagram.expand(d, "up")`. It loads every schema upstream of the seed. A trace is not closed downward, so its `delete()` raises. The [Upstream Trace Specification](trace.md) covers its use and `self.upstream`, the per-`make()` read surface built on the same traversal.
 
 With `"enforce"`, a trace raises whenever it reaches a master row without reaching all its part rows by foreign keys, which is the usual case for a trace that passes through a master with parts; with `"ignore"`, it holds `U1(S)`, which can leave out part rows of the masters it holds, and [warns](#the-ignore-warning) when it does ([`part_integrity` in each direction](#part_integrity-in-each-direction)).
 
 ```python
-trace = dj.Diagram.trace(MyChild & key)
+trace = (MyChild & key).trace()
 trace[Session].fetch1("session_date")
 ```
 
 !!! version-changed "Changed in 2.4"
-    - `trace()` is an alias of `expand(table_expr, "up", part_integrity=...)`, and takes `part_integrity`. Through 2.3.7, it had its own propagation and no `part_integrity`.
+    - `Table.trace()` is new, and takes `part_integrity` and `max_steps`. It replaces `Diagram.trace()`, which is removed ([Removed in 2.4: `Diagram.cascade()` and `Diagram.trace()`](#removed-in-24-diagramcascade-and-diagramtrace)). Through 2.3.7, `Diagram.trace(seed)` had its own propagation and no `part_integrity`.
     - A trace includes all parts of every master it reaches, and the ancestors of those parts ([#1481](https://github.com/datajoint/datajoint-python/issues/1481)). In 2.3 it included a part only if the part lay on a foreign-key path to the seed.
 
 ### Indexing: `d[T]`
@@ -404,7 +403,7 @@ Returns table `T` restricted to the rows its node holds, on any diagram:
 The condition names exactly `T`'s primary key, so the result can be restricted further, fetched, or used as a new seed. A node that the engine compiles with no restriction ([Nodes that hold all rows](#nodes-that-hold-all-rows)) returns `T()`, all its rows. Indexing raises `DataJointError` if `T` is not a node of the diagram. A node can hold zero rows; indexing it returns an empty expression.
 
 !!! version-changed "Changed in 2.4"
-    A class key returns an instance of the user's class, `T() & condition`. Through 2.3.7, it returned a `FreeTable`, and indexing worked only on diagrams returned by `trace()`.
+    A class key returns an instance of the user's class, `T() & condition`. Through 2.3.7, it returned a `FreeTable`, and indexing worked only on diagrams returned by `Diagram.trace()`.
 
 ### `counts()`
 
@@ -417,7 +416,7 @@ Returns the number of rows each node holds, without modifying data, on any diagr
 **Returns:** `dict[str, int]` — full table name to row count, with one entry for every node. Nodes with no rows map to 0.
 
 ```python
-counts = dj.Diagram.cascade(Session & {"subject_id": 1}).counts()
+counts = (Session & {"subject_id": 1}).cascade().counts()
 # {'`lab`.`session`': 3, '`lab`.`trial`': 45, '`lab`.`processed_data`': 45}
 ```
 
@@ -433,9 +432,10 @@ diag.remove(X)
 
 Takes tables out of the diagram. A removed table is no longer a node: it holds no rows, and it is not drawn. The other nodes keep their rows.
 
-- `X` is a table, which removes that table, or another diagram, which removes every table that diagram includes, whatever rows it holds there.
+- `X` is anything `+` and the [constructor](#constructor) accept as whole tables: a table, which removes that table; a schema or a module, which removes every table of it; or another diagram, which removes every table that diagram includes, whatever rows it holds there.
 - A restricted table raises `DataJointError`: `remove()` acts on whole tables. To take some rows out of a node, use the difference, `d - (T & cond)` ([Difference](#difference)).
-- A table that is not a node of `diag` takes out no node and no rows. The result is still neither closed downward nor closed upward: these properties are tracked from how a diagram is built, not read from its nodes ([Design Principles](#design-principles)).
+- `remove()` removes only the tables `X` names. `d.remove(Master)` removes `Master` and keeps its parts; to remove them too, name them, as in `d.remove(dj.Diagram(Master) + Master.Part)`, or pass a diagram, schema, or module that includes them.
+- An `X` that shares no table with `diag`, such as a table that is not a node of `diag`, takes out no node and no rows. The result is still neither closed downward nor closed upward: these properties are tracked from how a diagram is built, not read from its nodes ([Design Principles](#design-principles)).
 
 `remove()` changes only the diagram. It never deletes data: the rows of a removed table stay in the database, and the diagram no longer includes them.
 
@@ -465,7 +465,7 @@ Removes every table that holds no rows: `diag.prune()` is `diag.remove(...)` of 
 **Returns:** a new `Diagram` without the empty nodes. As for `remove()`, the result is not [closed downward](#closed-downward), so its `delete()` raises: a delete must keep every table it can reach, because a table that is empty when the diagram is built can gain rows before the delete runs.
 
 !!! version-changed "Changed in 2.4"
-    `prune()` applies to every diagram, including those returned by `cascade()` and `trace()`, and a pruned diagram cannot be deleted. Through 2.3.7, it raised on any diagram returned by `cascade()` or `trace()`.
+    `prune()` applies to every diagram, including expanded ones, and a pruned diagram cannot be deleted. Through 2.3.7, it raised on any diagram returned by `Diagram.cascade()` or `Diagram.trace()`.
 
 ```python
 # Export region around one subject, without empty tables
@@ -493,14 +493,14 @@ Each iteration yields a `FreeTable` restricted to the node's rows, once for each
 
 ### Unloaded schemas
 
-`expand()`, `cascade()`, and `trace()` first load every schema reachable through foreign keys in the direction of travel, including schemas the current process has not activated ([X1](traversal-shapes.md#x1-unloaded-downstream-schema)). An expansion with `max_steps` loads only the schemas its steps can reach. A table the connection cannot see, for lack of privileges, cannot be loaded. If a delete then fails with a foreign-key error, DataJoint names the two likely causes: a downstream table the connection cannot see, or a row inserted concurrently.
+`expand()`, and so `Table.cascade()` and `Table.trace()`, first load every schema reachable through foreign keys in the direction of travel, including schemas the current process has not activated ([X1](traversal-shapes.md#x1-unloaded-downstream-schema)). An expansion with `max_steps` loads only the schemas its steps can reach. A table the connection cannot see, for lack of privileges, cannot be loaded. If a delete then fails with a foreign-key error, DataJoint names the two likely causes: a downstream table the connection cannot see, or a row inserted concurrently.
 
 ---
 
 ## Traversal specification
 
 !!! version-added "New in 2.4"
-    This section is the normative definition of `Diagram.expand()`, `cascade()`, `trace()`, and `self.upstream`. The test suite checks the engine against an executable copy of these definitions, and the [Traversal Shape Catalog](traversal-shapes.md) works through one example per schema shape.
+    This section is the normative definition of `Diagram.expand()`, its shorthands `Table.cascade()` and `Table.trace()`, and `self.upstream`. The test suite checks the engine against an executable copy of these definitions, and the [Traversal Shape Catalog](traversal-shapes.md) works through one example per schema shape.
 
 The definitions are about rows. The computation is about tables and restrictions, and must select the same rows.
 
@@ -533,7 +533,7 @@ So a nullable reference left NULL contributes no parent upstream, and deleting r
 
 #### Parts and entity instances
 
-A part belongs to its master through a **chain of required foreign keys**: a foreign key of the part that is not nullable and references the master, or references another part of the same master that belongs to it in the same way. Each foreign key in the chain may be in the part's primary key or among its secondary attributes, and may rename attributes. A foreign key that is not nullable is never NULL, so every row of the part references one row at each link of the chain, and reaches exactly one master row. A master and its parts form the master's **group**. A part declared in 2.4 always has such a chain ([Schema rules](#schema-rules-at-declaration)).
+A part belongs to its master through a **chain of required foreign keys**: a foreign key of the part that is not nullable and references the master, or references another part of the same master that belongs to it in the same way. Each foreign key in the chain may be in the part's primary key or among its secondary attributes, and may rename attributes. A foreign key that is not nullable is never NULL, so every row of the part references one row at each link of the chain, and reaches exactly one master row. A master and its parts form the master's **group**. Every part has such a chain: a part without one is refused at declaration ([Schema rules](#schema-rules-at-declaration)).
 
 The chain maps attributes of the part onto the master's primary key. These are the attributes that **carry the master's key** in the part:
 
@@ -541,7 +541,7 @@ The chain maps attributes of the part onto the master's primary key. These are t
 - for `-> master.proj(m_id="master_id")`, the attribute `m_id`;
 - for a foreign key to another part, the attributes that it maps onto the attributes that carry the master's key in that part ([G7](traversal-shapes.md#g7-part-of-part-with-renamed-attributes)). A foreign key to a part copies only that part's primary key, so the schema rules allow it only to a part that carries the master's key in its primary key; a part that carries the master's key only among its secondary attributes, such as `Session.Segment` in [G9](traversal-shapes.md#g9-part-with-its-own-primary-key), cannot be referenced by the other parts of its master.
 
-In a part declared in 2.4, every foreign key to its master, or to another part of the same master, maps the same attributes onto the master's key: a part has exactly one route to its master's key, whichever of these foreign keys it follows ([Schema rules](#schema-rules-at-declaration)). Two rows connected by such a foreign key therefore carry the same master key.
+In every part, every foreign key to its master, or to another part of the same master, maps the same attributes onto the master's key: a part has exactly one route to its master's key, whichever of these foreign keys it follows ([Schema rules](#schema-rules-at-declaration)). Two rows connected by such a foreign key therefore carry the same master key.
 
 For a row `r` of a part:
 
@@ -549,8 +549,6 @@ For a row `r` of a part:
 - `inst(r)`, the **entity instance** of `r`, is `master(r)` together with every row of every part of the same master that reaches the same master row.
 
 For a master row `m`, `inst(m)` is `m` together with the part rows that reach `m`. For any other row `r`, `inst(r) = {r}`. Entity instances never overlap: each part row reaches exactly one master row.
-
-A part declared before 2.4 that has no chain of required foreign keys to its master, or whose foreign keys inside its group do not all map the same attributes onto the master's key, loads with a warning. The first kind is a plain table in traversal, with no master and no entity instance, ordered with its master's group ([G6](traversal-shapes.md#g6-a-part-its-master-does-not-own)); the second keeps its group through one chain, and its other foreign keys inside the group are ordinary foreign keys ([Parts declared before 2.4 that 2.4 refuses](#parts-declared-before-24-that-24-refuses)).
 
 #### Row relations
 
@@ -605,7 +603,7 @@ D⁰(S) = inst(S)          Dᵏ⁺¹(S) = Dᵏ(S) ∪ inst(child(Dᵏ(S)))
 U⁰(S) = inst(S)          Uᵏ⁺¹(S) = Uᵏ(S) ∪ inst(parent(Uᵏ(S)))
 ```
 
-With `"enforce"` and `"ignore"`, the [free foreign keys](#bounded-expansions-max_steps) are followed at no cost, but only in the direction of travel. A foreign key is free when it lies inside a group, from a part to its master or to another part of the same master, other than the ordinary foreign keys of a [group declared before 2.4 that 2.4 refuses](#parts-declared-before-24-that-24-refuses); by the [schema rules](#schema-rules-at-declaration), it connects only members of one entity instance. The test is made once for each foreign key, not for each row. For a set of rows `X`, `in↓(X)` is `X` together with every row reached from it by following free foreign keys from parent to child, as often as they lead; `in↑(X)` is the same from child to parent. For a master row `m`, `in↓({m}) = inst(m)`, because every part row is reached from its master along its chain of required foreign keys, each of which is free, and no free foreign key leaves the instance ([Parts and entity instances](#parts-and-entity-instances)); for a part row `r`, `in↑({r})` holds `master(r)` and the part rows `r` references inside its instance, such as those on its chain, but not the sibling part rows that `r` does not reference. Then:
+With `"enforce"` and `"ignore"`, the [free foreign keys](#bounded-expansions-max_steps) are followed at no cost, but only in the direction of travel. A foreign key is free when it lies inside a group, from a part to its master or to another part of the same master; by the [schema rules](#schema-rules-at-declaration), it connects only members of one entity instance. The test is made once for each foreign key, not for each row. For a set of rows `X`, `in↓(X)` is `X` together with every row reached from it by following free foreign keys from parent to child, as often as they lead; `in↑(X)` is the same from child to parent. For a master row `m`, `in↓({m}) = inst(m)`, because every part row is reached from its master along its chain of required foreign keys, each of which is free, and no free foreign key leaves the instance ([Parts and entity instances](#parts-and-entity-instances)); for a part row `r`, `in↑({r})` holds `master(r)` and the part rows `r` references inside its instance, such as those on its chain, but not the sibling part rows that `r` does not reference. Then:
 
 ```
 D1⁰(S) = in↓(S)          D1ᵏ⁺¹(S) = D1ᵏ(S) ∪ in↓(child(D1ᵏ(S)))
@@ -625,7 +623,7 @@ The bounded expansions are extensive and monotone, like the closures (T1), and a
 
 #### Delete
 
-`Table.delete(part_integrity=m)` is exactly `Diagram.cascade(self, part_integrity=m).delete()`, in every mode, and the two have the same default, `"cascade"`. So `seed.delete()` deletes exactly the rows that `Diagram.cascade(seed)` previews, whole entity instances included: `(Session.Trial & key).delete()` deletes the sessions of the selected trials, with all their trials and everything that depends on them. To refuse a delete that would widen to master rows the seed did not select, pass `part_integrity="enforce"`. `Table.delete()` builds the cascade, and deletes its rows in **one transaction**. A diagram that is [closed downward](#closed-downward), such as any cascade, a `+` or `*` of cascades, or a cascade minus a trace, is deleted by its own [`delete()`](#deleting-a-diagram).
+`Table.delete(part_integrity=m)` is exactly `self.cascade(part_integrity=m).delete()`, in every mode, and the two have the same default, `"cascade"`. So `seed.delete()` deletes exactly the rows that `seed.cascade()` previews, whole entity instances included: `(Session.Trial & key).delete()` deletes the sessions of the selected trials, with all their trials and everything that depends on them. To refuse a delete that would widen to master rows the seed did not select, pass `part_integrity="enforce"`. `Table.delete()` builds the cascade, and deletes its rows in **one transaction**. A diagram that is [closed downward](#closed-downward), such as any cascade, a `+` or `*` of cascades, or a cascade minus a trace, is deleted by its own [`delete()`](#deleting-a-diagram).
 
 | `part_integrity` | Deletes |
 |---|---|
@@ -640,11 +638,11 @@ The delete decides nothing about entity integrity that the cascade has not alrea
 **Preview.** A delete can be previewed as a separate step: build the cascade, inspect it with `counts()`, iteration, or `d[T]`, and then delete it, or delete the same seed with `Table.delete()` and the same `part_integrity`, which builds the cascade again, and with `"ignore"` warns again. For a delete that runs unattended, this separate step, followed by `delete(verify=True, prompt=False)`, is the recommended dry run. With `prompt=True`, whose default comes from `dj.config["safemode"]`, the delete also shows a preview inside its transaction and asks before it commits ([Deleting a diagram](#deleting-a-diagram)).
 
 !!! version-changed "Changed in 2.4"
-    `Table.delete()` and `Part.delete()` default to `part_integrity="cascade"`. Through 2.3.7, they defaulted to `"enforce"`, and refused a delete that reached part rows without their master rows. From 2.4, such a delete removes the whole entity instances: `(Session.Trial & key).delete()` deletes the selected trials' sessions, all their trials, and everything that depends on them. Pass `part_integrity="enforce"` to keep the 2.3.7 refusal. A preview with `Diagram.cascade(seed).counts()`, and `delete(verify=...)`, show and check what a delete removes before it commits.
+    `Table.delete()` and `Part.delete()` default to `part_integrity="cascade"`. Through 2.3.7, they defaulted to `"enforce"`, and refused a delete that reached part rows without their master rows. From 2.4, such a delete removes the whole entity instances: `(Session.Trial & key).delete()` deletes the selected trials' sessions, all their trials, and everything that depends on them. Pass `part_integrity="enforce"` to keep the 2.3.7 refusal. A preview with `seed.cascade().counts()`, and `delete(verify=...)`, show and check what a delete removes before it commits.
 
 #### Trace
 
-`Diagram.trace(seed)` selects `U(S)`; with `part_integrity="ignore"`, `U1(S)`.
+`seed.trace()`, which is `dj.Diagram.expand(seed, "up")`, selects `U(S)`; with `part_integrity="ignore"`, `U1(S)`.
 
 #### Export
 
@@ -705,16 +703,16 @@ Every row of a part can be reached from its master row by `child` steps along it
 
 Conversely, an entity-closed set is lift-closed and part-complete. So an `"enforce"` expansion raises exactly when its rows are not entity-closed, and otherwise holds the rows of `"cascade"`. In a nested call, each expansion applies this to its own rows: if neither raises, `D1(S) = D(S)` and then `U1(D(S)) = U(D(S))`, but the inner one can raise although the outer one would make its rows entity-closed. For example, in [G1](traversal-shapes.md#g1-part-to-master-lift), the seed `Session.Trial & {"session_id": 3}` gives `D1 = {trial (3, 1)}`, a part row without its master, so the inner `"enforce"` expansion down raises, although `U1` of it, trial (3, 1) and session 3, is the whole instance. A part row held without its master row is the only split possible downward, and a master row held without all its part rows the only split possible upward, which is why each check of `"enforce"` looks only for that one.
 
-**T8, ordering.** `topo_sort` succeeds if and only if the graph of groups `Q` is acyclic. The **graph of groups** `Q` is the table-level foreign-key graph with each master and its parts merged into a single node; a part with no chain of required foreign keys to its master, declared before 2.4, is merged with its master too, for ordering only ([Parts declared before 2.4 that 2.4 refuses](#parts-declared-before-24-that-24-refuses)). In a valid schema, `Q` is acyclic ([Schema rules](#schema-rules-at-declaration)). When only some tables are ordered, such as the tables a traversal reaches, `Q` is taken over those tables: a part merges with its master only when the master is among them, and parts whose master is not among them stay separate nodes, even when they are siblings.
+**T8, ordering.** `topo_sort` succeeds if and only if the graph of groups `Q` is acyclic. The **graph of groups** `Q` is the table-level foreign-key graph with each master and its parts merged into a single node. In every schema, `Q` is acyclic ([Schema rules](#schema-rules-at-declaration)), and the library assumes it is: it does not check schemas at run time. Because `Q` is acyclic over all tables, the order of all loaded tables, restricted to the tables an operation reaches, is a valid order for that operation, so whether an operation sorts every loaded table or only those it reaches is an implementation choice, not a requirement.
 
-`topo_sort` keeps each part right after its master, so it sorts the table graph after adding, for each part, an edge from each of the part's parents outside its group to its master, and, for a part with no chain declared before 2.4, an edge from its master to the part. The master reaches each part along its chain of required foreign keys, or by that edge, so a cycle in `Q` becomes a cycle in that graph. Conversely, a cycle in that graph cannot stay inside one group, because foreign keys between tables never form a cycle, so it maps to a cycle in `Q`.
+`topo_sort` keeps each part right after its master, so it sorts the table graph after adding, for each part, an edge from each of the part's parents outside its group to its master. The master reaches each part along its chain of required foreign keys, so a cycle in `Q` becomes a cycle in that graph. Conversely, a cycle in that graph cannot stay inside one group, because foreign keys between tables never form a cycle, so it maps to a cycle in `Q`.
 
 **T9, combination.** If `A` and `B` are closed downward, so are `A ∪ B` and `A ∩ B`. The same holds for sets closed upward, and for entity-closed sets.
 
 Take a row `x` of `A ∩ B` and a row `y` in `child(x)`. `A` is closed downward, so `y ∈ A`; `B` is too, so `y ∈ B`; so `y ∈ A ∩ B`. For `A ∪ B`, `x` is in `A` or in `B`, and `y` is in the same one. The argument is the same with `parent` or `inst` in place of `child`. Hence, for diagrams:
 
-- `cascade(a) + cascade(b)` holds `D(S_a) ∪ D(S_b)`, which is `D(S_a ∪ S_b)` by T2: the rows a delete of both seeds removes.
-- `cascade(a) * cascade(b)` holds `D(S_a) ∩ D(S_b)`, the rows that depend on both seeds. It is closed downward and entity-closed, so removing it keeps P1 and P2 (T4).
+- `a.cascade() + b.cascade()` holds `D(S_a) ∪ D(S_b)`, which is `D(S_a ∪ S_b)` by T2: the rows a delete of both seeds removes.
+- `a.cascade() * b.cascade()` holds `D(S_a) ∩ D(S_b)`, the rows that depend on both seeds. It is closed downward and entity-closed, so removing it keeps P1 and P2 (T4).
 - An `"enforce"` cascade that did not raise holds `D(S)` (T7), and combines like a `"cascade"` one. An `"ignore"` cascade holds `D1(S)`, which is closed downward but need not be entity-closed: a `+` or `*` that includes it is closed downward, and can be deleted, but can split an instance.
 
 **T10, difference.** If `A` is closed downward and `B` is closed upward, then `A \ B` is closed downward. Likewise, if `A` is closed upward and `B` is closed downward, then `A \ B` is closed upward. If `A` and `B` are both entity-closed, so is `A \ B`. If `A` is entity-closed and `B` is closed upward, every entity instance that `A \ B` holds only in part is split the same way: `A \ B` holds some of its part rows, and `B` holds its master row.
@@ -723,12 +721,12 @@ Take a row `x` of `A \ B` and a row `y` in `child(x)`. `A` is closed downward, s
 
 The condition on `B` in the first statement cannot be dropped: a set closed downward minus a set that is only closed downward need not be closed downward. In the K schema, `D({subject 1})` minus `D({session (1, 2)})` holds subject 1 without its session (1, 2) ([K8](traversal-shapes.md#k8-diagram-difference), rows 2 and 3). And the third statement needs `B` entity-closed, not only closed upward: a set closed upward that is not entity-closed, such as `U1(S)` with a master row and not all its part rows, can split an instance, because the difference keeps the part rows `B` does not hold and loses their master row. Hence, for diagrams:
 
-- `cascade(a) - trace(b)` holds `D(S_a) \ U(S_b)`: what depends on `S_a`, except what `S_b` depends on. It is closed downward and entity-closed, so removing it keeps P1 and P2 (T4).
-- `cascade(a) - cascade(b)` and `cascade(a) - dj.Diagram(T & cond)` need not be closed downward, and are not tracked as closed downward.
-- `cascade(a) - trace(b, part_integrity="ignore")` is closed downward, and can split an instance: it can hold a part row whose master row the trace holds.
+- `a.cascade() - b.trace()` holds `D(S_a) \ U(S_b)`: what depends on `S_a`, except what `S_b` depends on. It is closed downward and entity-closed, so removing it keeps P1 and P2 (T4).
+- `a.cascade() - b.cascade()` and `a.cascade() - dj.Diagram(T & cond)` need not be closed downward, and are not tracked as closed downward.
+- `a.cascade() - b.trace(part_integrity="ignore")` is closed downward, and can split an instance: it can hold a part row whose master row the trace holds.
 - In general, a diagram tracked as closed downward or closed upward is built by `+`, `*`, and `-` from unbounded expansions only, since no other diagram is closed in either direction. Every `"cascade"` or `"enforce"` expansion holds whole instances, and so does an `"ignore"` expansion that does not warn when it is built (T7); unions, intersections, and differences of such sets hold whole instances too (T9 and the third statement). So such a diagram can split an instance only when some expansion in it, on either side of `-` and at any depth, was built with `"ignore"` and warned. That need not be a trace: a `"cascade"` trace minus a downward `"ignore"` cascade that warned is closed upward and can hold a master row without some of its part rows, and a cascade minus that difference can split the instance ([Closed downward](#closed-downward)).
 
-These results assume that both operands are evaluated against the same database state. For the most part they are: `counts()`, `d[T]`, and `delete()` evaluate the restrictions of both operands together, `d[T]` in one query and `counts()` and `delete()` in one transaction. The exceptions are the keys read while a diagram is built: those of `dj.Top` seeds, the master keys read for the fixpoint of a [group declared before 2.4 that 2.4 refuses](#parts-declared-before-24-that-24-refuses), and the keys the check of `"enforce"` compares. They reflect the database when each operand was built. A change in between, such as a row inserted into such a group, can leave the rows short of closed downward when `delete()` runs, as it can for a single cascade; such a delete fails on a foreign key, and the transaction rolls back ([Concurrency](#concurrency)). The check of `"enforce"` is run again inside the delete's transaction ([Deleting a diagram](#deleting-a-diagram)).
+These results assume that both operands are evaluated against the same database state. For the most part they are: `counts()`, `d[T]`, and `delete()` evaluate the restrictions of both operands together, `d[T]` in one query and `counts()` and `delete()` in one transaction. The exceptions are the keys read while a diagram is built: those of `dj.Top` seeds and the keys the check of `"enforce"` compares. They reflect the database when each operand was built. A change in between, such as a row inserted into such a group, can leave the rows short of closed downward when `delete()` runs, as it can for a single cascade; such a delete fails on a foreign key, and the transaction rolls back ([Concurrency](#concurrency)). The check of `"enforce"` is run again inside the delete's transaction ([Deleting a diagram](#deleting-a-diagram)).
 
 ### Schema rules at declaration
 
@@ -741,13 +739,13 @@ A schema that breaks either rule is invalid. The second rule is what lets DataJo
 
 The declaration of a part table is checked before any table is created. Three rules apply. The first two say how a part belongs to its master; the third keeps the graph of groups acyclic.
 
-1. **A part references its master through required foreign keys.** A part must have a foreign key that is not nullable to its master, or to another part of the same master that meets this rule, in its primary key or among its secondary attributes, possibly under renamed attributes. Following such foreign keys from the part leads to its master: the part's [chain of required foreign keys](#parts-and-entity-instances). This is the only requirement for a part to belong to its master. A part whose references to its master, directly or through other parts, are all nullable, or that has none, is refused with `DataJointError` ([#1619](https://github.com/datajoint/datajoint-python/issues/1619); [G6](traversal-shapes.md#g6-a-part-its-master-does-not-own)).
+1. **A part references its master through required foreign keys.** A part must have a foreign key that is not nullable to its master, or to another part of the same master that meets this rule, in its primary key or among its secondary attributes, possibly under renamed attributes. Following such foreign keys from the part leads to its master: the part's [chain of required foreign keys](#parts-and-entity-instances). This is the only requirement for a part to belong to its master. A part whose references to its master, directly or through other parts, are all nullable, or that has none, is refused with `DataJointError` ([#1619](https://github.com/datajoint/datajoint-python/issues/1619); [G6](traversal-shapes.md#g6-a-part-with-no-required-foreign-key-to-its-master)).
 2. **Foreign keys inside a group stay inside one entity instance.** Let `k1, …, kn` be the master's primary-key attributes. Each foreign key `e` from the part to its master, or to another part of the same master, maps attributes of the part onto them: a foreign key to the master maps, through `attr_map_e`, the attribute of the part paired with each `ki`; a foreign key to another part maps the attribute of the part paired, through `attr_map_e`, with that part's attribute that carries `ki`. A foreign key to another part pairs attributes only with that part's primary key, so that part must carry every `ki` in its primary key: a part that carries the master's key only among its secondary attributes, such as `Session.Segment` in [G9](traversal-shapes.md#g9-part-with-its-own-primary-key), cannot be referenced by the other parts of its master, because a foreign key to it would map no attribute onto the master's key and could point into another instance. Every such foreign key, required or nullable, in the primary key or not, must map the same attribute of the part onto each `ki`. A part therefore has exactly one route to its master's key, and every foreign key inside the group connects two rows that carry the same master key, rows of one entity instance. A part cannot reference another row of its master table, or a part row of another instance: that would break the independence of the entity instances in the same table. This is acyclicity again: no table may reference itself, and, with each group taken as one node, no entity instance may reference another instance of its own group. Rule 2 concerns foreign keys inside the group only; a part's foreign keys to other tables, including parts of other masters, are ordinary foreign keys, which rule 3 governs. A declaration that breaks rule 2 is refused with a `DataJointError` that names the part, the foreign key, and the attributes it maps onto the master's key ([X3](traversal-shapes.md#x3-part-references-that-leave-the-entity-instance-refused-at-declaration)). This refuses:
     - a second, renamed foreign key to the master, which points to another row of the master table, such as `-> master.proj(other_session="session_id")` beside `-> master` ([G3](traversal-shapes.md#g3-a-second-renamed-foreign-key-to-its-own-master));
     - a renamed foreign key to a sibling part, which can point into another instance, such as `-> Run.Step.proj(prev_run="run_id", prev_step="step_id")` ([G4](traversal-shapes.md#g4-renamed-sibling-foreign-key-chained-across-three-instances));
     - two chains to the master that map its key onto different attributes, such as `-> master` and `-> master.proj(ref_session="session_id")`, both in the primary key ([G8](traversal-shapes.md#g8-two-chains-to-the-master-that-disagree));
     - a foreign key to another part that carries the master's key only among its secondary attributes, such as `-> master.Segment` in another part of `Session` ([G9](traversal-shapes.md#g9-part-with-its-own-primary-key)).
-3. **The graph of groups stays acyclic.** A part may reference its master, another part of the same master, or a table that does not depend on its master, with groups taken whole. A reference to any other table would make the group its own ancestor, and the declaration is refused with a `DataJointError` that names the part, the referenced table, and the cycle ([#1619](https://github.com/datajoint/datajoint-python/issues/1619); [X2](traversal-shapes.md#x2-group-cycle-refused-at-declaration)). Two masters whose parts reference each other's masters form such a cycle too. To find the ancestors of the referenced table, the check follows foreign keys upward through every schema on the server, as [X1](traversal-shapes.md#x1-unloaded-downstream-schema) does downward, not only the schemas the process has activated; the warning at load time (below) finds cycles the same way.
+3. **The graph of groups stays acyclic.** A part may reference its master, another part of the same master, or a table that does not depend on its master, with groups taken whole. A reference to any other table would make the group its own ancestor, and the declaration is refused with a `DataJointError` that names the part, the referenced table, and the cycle ([#1619](https://github.com/datajoint/datajoint-python/issues/1619); [X2](traversal-shapes.md#x2-group-cycle-refused-at-declaration)). Two masters whose parts reference each other's masters form such a cycle too. To find the ancestors of the referenced table, the check follows foreign keys upward through every schema on the server, as [X1](traversal-shapes.md#x1-unloaded-downstream-schema) does downward, not only the schemas the process has activated.
 
 The message for rule 2 names the foreign key and the attribute that carries the master's key:
 
@@ -767,35 +765,12 @@ To relate an entity instance to another row of its master table, such as a sessi
 
 Checking part declarations is enough to keep these rules. A new table that is not a part is referenced by no table when it is declared, and a new master has no parts or descendants yet, so neither can close a cycle; `alter()` does not change foreign keys. Only a new part, which joins its master's group, can make an existing group depend on itself, or add a foreign key inside a group.
 
-A part declared before 2.4 that breaks the first or second rule is not refused when it loads: it loads with a warning, once per table and process ([Parts declared before 2.4 that 2.4 refuses](#parts-declared-before-24-that-24-refuses)).
-
 !!! version-changed "Changed in 2.4"
-    The chain of required foreign keys decides which parts belong to a master's group, and the foreign keys inside a group must stay inside one entity instance ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)). In 2.3, every part was grouped with its master by its table name, and every part was accepted, including one with no required foreign key to its master and one whose foreign keys reach other rows of its master table or other instances. A part with no chain of required foreign keys, declared before 2.4, no longer brings its master into a delete with `part_integrity="cascade"`, and `"enforce"` never raises on its account.
+    The chain of required foreign keys decides which parts belong to a master's group, and the foreign keys inside a group must stay inside one entity instance ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)). In 2.3, every part was grouped with its master by its table name, and every part was accepted, including one with no required foreign key to its master and one whose foreign keys reach other rows of its master table or other instances. 2.4 refuses such parts at declaration.
 
-#### Invalid schemas created before 2.4
+#### Schemas created before 2.4 {#invalid-schemas-created-before-24}
 
-A cycle of groups declared before 2.4 makes its schema invalid; it exists only because earlier versions did not check ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)). Such a schema still loads, so that the cycle can be found and repaired:
-
-- **Loading** logs a warning, once per cycle and process, that names the cycle and the repair: drop a part whose reference closes it.
-- **Listing and drawing** work. Listing the schema's tables and drawing its diagram order the tables of the cycle by name.
-- **Traversal that reaches the cycle raises.** `expand()`, `cascade()`, `trace()`, `delete()`, and `drop()` raise `DataJointError`, naming the cycle, when the tables they reach contain it: when those tables, with each part among them merged with its master if the master is among them too ([T8](#derived-results)), still form a cycle. Each operation orders only the tables it reaches, never every table on the connection. `schema.drop()` is a drop of every table in the schema and raises the same way. Operations whose tables do not contain the cycle work as usual.
-- **Dropping the part that closes the cycle works,** because it is the repair. `Master.Part.drop(part_integrity="ignore")` reaches only the part and the tables that depend on it, which never include its master. Its siblings among them stay separate nodes, because their master is not among them, so the tables it orders contain no cycle. `Master.Part.drop_quick()` also works, for a part that no other table references. Copy the part's rows first if they are still needed. To keep the reference, declare it on a table downstream of both the master and the referenced table, not on a part of the master.
-
-!!! version-changed "Changed in 2.4"
-    Through 2.3, every traversal and drop sorted every table on the connection, so `Master.Part.drop(part_integrity="ignore")` failed on such a schema too; only `drop_quick()` worked. 2.4 orders only the tables an operation reaches.
-
-#### Parts declared before 2.4 that 2.4 refuses
-
-Through 2.3, a part's declaration was not checked against the first two [schema rules](#schema-rules-at-declaration). A part declared earlier that breaks either of them loads with a warning, once per table and process, that names the rule, the foreign keys concerned, and the repair. Unlike a cycle of groups, such a part was allowed by the version that declared it: its schema is not invalid, and every operation works on it. Traversal treats it so that its data stay deletable and every closure stays correct:
-
-- **A part with no chain of required foreign keys to its master** has no master and no entity instance ([G6](traversal-shapes.md#g6-a-part-its-master-does-not-own)). It is a plain table for the rows: no lift or re-expansion reaches it, each of its foreign keys costs a step under `max_steps`, and `"enforce"` never raises on its account. Any reference it has to its master is an ordinary foreign key: deleting a master row deletes the part rows that reference it, as children. For ordering only, it stays in its master's node of the graph of groups `Q`, after its master, as every part did through 2.3 ([T8](#derived-results)). As a node of its own it could close a cycle in `Q` that the schema did not have before: when another part of the same master references it, `Q` would hold an edge from the group to it, through its reference to the master, and one back, through that part's foreign key, and `topo_sort` would fail. Inside its master's node, its foreign keys are ordinary edges, and when one of them leads back into the group, as that part's foreign key does, the group is closed under `"cascade"` by the local fixpoint below.
-- **A part whose foreign keys inside its group map different attributes onto the master's key** keeps its group and its entity instances, through one chain of required foreign keys, chosen as the engine chose it before 2.4: a chain with no renamed foreign key in it, which maps the master's key onto the master's own attribute names, if the part has one; otherwise the required foreign key, to the master or to another part, whose attributes come first in the part's heading, which follows the order of the definition. The part's other foreign keys inside the group, those that map other attributes onto the master's key, are ordinary foreign keys: each costs a step under `max_steps`, and the instance of a row is never completed through them. They are `other_session` in [G3](traversal-shapes.md#g3-a-second-renamed-foreign-key-to-its-own-master), `prev_run` in [G4](traversal-shapes.md#g4-renamed-sibling-foreign-key-chained-across-three-instances), and `ref_session` in [G8](traversal-shapes.md#g8-two-chains-to-the-master-that-disagree).
-
-With this treatment, the definitions of `D`, `U`, `D1`, and `U1` apply unchanged, and so do T1 to T10: every part row in a group still reaches one master row through a chain of required foreign keys, which is all that T7, T8, and T10 use about parts, and the ordinary foreign keys are crossed like any other. Every downward expansion without `max_steps` is closed downward, and every one with `"cascade"` holds whole entity instances.
-
-**The fixpoint.** With `"cascade"`, the one pass over the graph of groups is not exact for a group of the second kind, or for a group with a part of the first kind that a member of the group references. Its ordinary foreign keys inside the group can lead from a row of one instance to a row of another instance of the same group, which brings that whole instance, whose rows can lead to a third ([G4](traversal-shapes.md#g4-renamed-sibling-foreign-key-chained-across-three-instances)). One group step does not reach all of them, so the engine closes such a group by a **local fixpoint**: it repeats the group step, crossing the group's internal foreign keys by R1 and lifting and re-expanding, until the master keys stop growing. The rows are those the definitions give; only the number of steps differs. To know when to stop, the engine reads the group's master keys while the diagram is built, and a delete loads them into key tables on the server ([Materialization at delete time](#materialization-at-delete-time)). Apart from the keys of a `dj.Top` seed and those the comparison of `"enforce"` or `"ignore"` reads, this is the only step of a traversal that reads rows before a delete. A group whose master [holds all rows](#nodes-that-hold-all-rows) needs no fixpoint and reads no keys: its master and all its parts hold all rows. With `"enforce"` and `"ignore"`, nothing iterates: the group's foreign keys are crossed by R1 in the one pass over the table graph. The comparison treats an ordinary foreign key like one from outside the group: a part table reached through one is compared, so `"enforce"` down from `Run & {"run_id": 1}` in [G4](traversal-shapes.md#g4-renamed-sibling-foreign-key-chained-across-three-instances) raises, because it reaches carry (2, 1) through `prev_run` without run 2. Under `max_steps`, no fixpoint is taken: each ordinary foreign key is a step.
-
-**The repair.** Move each such foreign key out of the part. To relate an entity instance to another row of the master table, or to a part row of another instance, declare the relation in a table downstream of the master, such as a table with `-> Session` and `-> Session.proj(other_session="session_id")` in its primary key, and copy the rows there. Then drop the part, with `Master.Part.drop(part_integrity="ignore")` after copying its rows, and declare it again without the foreign key; `alter()` does not change foreign keys. For a part with no chain of required foreign keys, set the missing values and declare the reference to the master as required, or declare the table as a table of its own that references the master.
+Schemas created before 2.4 are expected to comply with these rules; the library does not check them at run time.
 
 ### Computation
 
@@ -807,8 +782,8 @@ The nodes of an expanded diagram are the tables that can hold rows of the expans
 
 - `down`: the seed's node in the [graph of groups](#derived-results) `Q` (its group, or the seed's table if it belongs to none) and that node's descendants in `Q`, each group taken whole: its master and all its parts. So they include the master of every part reached through a foreign key, and that master's descendants, such as `Review` in [G1](traversal-shapes.md#g1-part-to-master-lift) and `Report` in [G7](traversal-shapes.md#g7-part-of-part-with-renamed-attributes);
 - `up`: the seed's node in `Q` and its ancestors in `Q`, each group taken whole, so they include the parts of every ancestor master and the ancestors of those parts;
-- `D1` and `U1` (`expand()`, `cascade()`, or `trace()`, with `"enforce"` or `"ignore"`): the `down` and `up` node sets without the group step, that is, the seed's table and its descendants, or its ancestors, in the table-level foreign-key graph;
-- with `max_steps=n`, the same sets cut off at `n` steps: the tables reached from the seed's tables by a path of at most `n` foreign keys in the table-level graph, followed as the bounded closures follow them. The foreign keys inside a group cost no step: those from a part to its master or to another part of the same master, other than the ordinary foreign keys of a [group declared before 2.4 that 2.4 refuses](#parts-declared-before-24-that-24-refuses) ([Bounded expansions](#bounded-expansions-max_steps)). With `"cascade"`, each reached group is added whole; with `"enforce"` and `"ignore"`, those foreign keys are followed in the direction of travel only, from a master to its parts going down and from a part to its master going up.
+- `D1` and `U1` (`expand()`, `Table.cascade()`, or `Table.trace()`, with `"enforce"` or `"ignore"`): the `down` and `up` node sets without the group step, that is, the seed's table and its descendants, or its ancestors, in the table-level foreign-key graph;
+- with `max_steps=n`, the same sets cut off at `n` steps: the tables reached from the seed's tables by a path of at most `n` foreign keys in the table-level graph, followed as the bounded closures follow them. The foreign keys inside a group cost no step: those from a part to its master or to another part of the same master ([Bounded expansions](#bounded-expansions-max_steps)). With `"cascade"`, each reached group is added whole; with `"enforce"` and `"ignore"`, those foreign keys are followed in the direction of travel only, from a master to its parts going down and from a part to its master going up.
 
 For a [diagram seed](#diagram-seeds), the node set is the union of the node sets of its nodes' tables; so the nodes of `dj.Diagram.expand(dj.Diagram.expand(seed, "down"), "up")` are the `up` node set of the `down` node set. A node may hold zero rows.
 
@@ -907,7 +882,7 @@ A row of `C` with a NULL in an attribute of `e` references nothing through `e`, 
 
 **Nothing is passed upward, and no upward term is `True`.** A condition on `C` describes rows of `C`. Passed to `P`, even when it reads only attributes of `e`, it would select rows of `P` that no selected row of `C` references. With the K schema, `Session & {"subject_id": 4}` selects no session, so its upward closure is empty, while `Subject & {"subject_id": 4}`, the same dict renamed onto `Subject`, selects subject 4 ([K5](traversal-shapes.md#k5-empty-seeds)). For the same reason, `r = True` on `C` gives `key(P) IN (SELECT e_C FROM C)`, the rows of `P` that some row of `C` references, and not `True`: `dj.Diagram.expand(Session, "up")` restricts `Subject` to subjects 1, 2, and 3, without subject 4, which has no sessions ([K6](traversal-shapes.md#k6-unrestricted-seed)).
 
-**Keeping the depth small.** Some terms on a node `X` have the form `key(X) IN (SELECT c FROM Y WHERE s)`, in which every value of `c` with all its attributes set is the key of an existing row of `X`. Such a term **names rows of `X`**. Every upward term and every lift names rows of the node it reaches, because by P1 the foreign-key values of a row name an existing row; a lift does so also when a downward expansion built it, and that expansion is the [diagram seed](#diagram-seeds) of an upward one. So do the keys the engine reads from `X` itself: the keys that replace a `dj.Top` seed, the master keys read for the fixpoint of a [group declared before 2.4 that 2.4 refuses](#parts-declared-before-24-that-24-refuses), and keys [materialized](#materialization-at-delete-time) for a delete. A key that comes from the seed, such as a dict or the result of `.keys()`, does not: the engine cannot tell it from a key written by hand, which may name no row ([K5](traversal-shapes.md#k5-empty-seeds)).
+**Keeping the depth small.** Some terms on a node `X` have the form `key(X) IN (SELECT c FROM Y WHERE s)`, in which every value of `c` with all its attributes set is the key of an existing row of `X`. Such a term **names rows of `X`**. Every upward term and every lift names rows of the node it reaches, because by P1 the foreign-key values of a row name an existing row; a lift does so also when a downward expansion built it, and that expansion is the [diagram seed](#diagram-seeds) of an upward one. So do the keys the engine reads from `X` itself: the keys that replace a `dj.Top` seed, and keys [materialized](#materialization-at-delete-time) for a delete. A key that comes from the seed, such as a dict or the result of `.keys()`, does not: the engine cannot tell it from a key written by hand, which may name no row ([K5](traversal-shapes.md#k5-empty-seeds)).
 
 From a term that names rows of `X`, a step up across a foreign key `f` of `X` every attribute of which lies in `X`'s primary key skips `X`. The term on `X`'s parent `Q` reads the key of `Q` straight from `Y`:
 
@@ -979,7 +954,7 @@ Because `Q` is acyclic (T8), the engine visits each node of `Q` once: in topolog
 - A **plain table** `T` gets `R(T)` = its seed term OR the R1 term from each neighbor on the incoming side (its parents for `down`, its children for `up`), simplified ([Restrictions are conditions](#restrictions-are-conditions)). A term that is `True` absorbs the others.
 - A **group** with master `M` gets `R(M)` = the seed term on `M` OR the R1 terms into `M` OR the lift of each part's terms, which are the seed term on the part OR the R1 terms into the part. Then each part `Pi` gets the re-expansion of `R(M)`, and only that: the terms that reach a part go into the lift. No row is lost: each part row that one of the part's own terms selects has its master in the lift, so the re-expansion selects it. So a part holds all rows exactly when its master does ([Restrictions that simplify to True](#nodes-that-hold-all-rows)).
 
-`up` is the same pass with every edge reversed. Each group is exact in one step: every foreign key inside it connects rows of one entity instance ([Schema rules](#schema-rules-at-declaration)), so steps inside the group never leave the entity instances already in `R(M)`. A group declared before 2.4 that 2.4 refuses can need a fixpoint instead ([Parts declared before 2.4 that 2.4 refuses](#parts-declared-before-24-that-24-refuses)). The pass as a whole is exact because every neighbor on the incoming side is final before it is used.
+`up` is the same pass with every edge reversed. Each group is exact in one step: every foreign key inside it connects rows of one entity instance ([Schema rules](#schema-rules-at-declaration)), so steps inside the group never leave the entity instances already in `R(M)`. The pass as a whole is exact because every neighbor on the incoming side is final before it is used.
 
 For a [diagram seed](#diagram-seeds), the pass is seeded, table by table, with the seed diagram's restrictions, so `dj.Diagram.expand(dj.Diagram.expand(S, "down"), "up")` is the `up` pass seeded with the `down` pass's restrictions (T2).
 
@@ -997,13 +972,13 @@ With `"enforce"` or `"ignore"`, there is no group step: the pass visits the tabl
 - Literal keys and live conditions give the same rows ([K3](traversal-shapes.md#k3-seed-kinds-give-the-same-rows)).
 
 !!! version-changed "Changed in 2.4"
-    A projection is refused as a seed. Through 2.3.7, `cascade()` and `trace()` accepted a projection of one table, with or without renamed attributes, and used the rows of that table it selected. Restrict the table instead: `Session & cond` selects the same rows as `Session.proj() & cond`.
+    A projection is refused as a seed. Through 2.3.7, `Diagram.cascade()` and `Diagram.trace()` accepted a projection of one table, with or without renamed attributes, and used the rows of that table it selected. Restrict the table instead: `Session & cond` selects the same rows as `Session.proj() & cond`.
 
 #### The plan
 
-The engine first builds a **plan**: an intermediate form, not SQL. Its nodes are `Seed` (for a [diagram seed](#diagram-seeds), the seed diagram's own plan, whose restrictions are referred to by their handles and not copied), `Cross(foreign key, direction)` for R1, which records whether its term is passed or a subquery, and, going up, which node it skips, `Lift(part)` and `Reexpand(part)` for R2, `Union`, `GroupStep`, the local fixpoint, used only for a [group declared before 2.4 that 2.4 refuses](#parts-declared-before-24-that-24-refuses), and `Intersect`. `Union` and `Intersect` also combine, node by node, the restrictions of two diagrams under `+` and `*`, and `Difference` combines them under `-`: the left operand's restriction AND `(r) IS NOT TRUE`, for the right operand's restriction `r` ([Difference](#difference)). Each table's restriction is defined once, and other nodes refer to it by a handle, a passed term under its foreign key's renaming; compiled SQL is not copied from one restriction into another. The plan holds the terms of each node with the Boolean simplifications applied, so a node whose restriction is `True` is known from the plan. The plan compiles to SQL for the database, and it can also be evaluated against rows held in memory, which is how the test suite compares it with the definitions above.
+The engine first builds a **plan**: an intermediate form, not SQL. Its nodes are `Seed` (for a [diagram seed](#diagram-seeds), the seed diagram's own plan, whose restrictions are referred to by their handles and not copied), `Cross(foreign key, direction)` for R1, which records whether its term is passed or a subquery, and, going up, which node it skips, `Lift(part)` and `Reexpand(part)` for R2, `Union`, and `Intersect`. `Union` and `Intersect` also combine, node by node, the restrictions of two diagrams under `+` and `*`, and `Difference` combines them under `-`: the left operand's restriction AND `(r) IS NOT TRUE`, for the right operand's restriction `r` ([Difference](#difference)). Each table's restriction is defined once, and other nodes refer to it by a handle, a passed term under its foreign key's renaming; compiled SQL is not copied from one restriction into another. The plan holds the terms of each node with the Boolean simplifications applied, so a node whose restriction is `True` is known from the plan. The plan compiles to SQL for the database, and it can also be evaluated against rows held in memory, which is how the test suite compares it with the definitions above.
 
-**Bounded expansions** need one more node, `Steps(k)`: the handle of a table's restriction after `k` steps. The one pass over the graph of groups does not apply, because a table can be reached along paths of different lengths, and a row is included when its shortest path from the seed is within the bound. The plan is unrolled instead, for `k` from 1 to `n`: the restriction of `T` after `k` steps is the `Union` of its restriction after `k − 1` steps and the `Cross` of each foreign key that costs a step from its neighbors' restrictions after `k − 1` steps, each term built by R1 as in an unbounded expansion, passed or as a subquery. The foreign keys that cost no step are then followed within the same `k`: under `"cascade"`, by the group step (`Lift`, then `Reexpand`) applied to the new terms, in which a part's own terms after `k` steps, its seed term and its `Cross` terms, feed the lift, and the part's restriction after `k` steps is the `Reexpand` of its master's, as in the one pass; under `"enforce"` and `"ignore"`, by `Cross` along the free foreign keys, those that connect members of one entity instance, in the direction of travel. After 0 steps it is the seed, with the same free steps applied. A group declared before 2.4 that 2.4 refuses takes no local fixpoint here: each of its foreign keys that is not free is a step.
+**Bounded expansions** need one more node, `Steps(k)`: the handle of a table's restriction after `k` steps. The one pass over the graph of groups does not apply, because a table can be reached along paths of different lengths, and a row is included when its shortest path from the seed is within the bound. The plan is unrolled instead, for `k` from 1 to `n`: the restriction of `T` after `k` steps is the `Union` of its restriction after `k − 1` steps and the `Cross` of each foreign key that costs a step from its neighbors' restrictions after `k − 1` steps, each term built by R1 as in an unbounded expansion, passed or as a subquery. The foreign keys that cost no step are then followed within the same `k`: under `"cascade"`, by the group step (`Lift`, then `Reexpand`) applied to the new terms, in which a part's own terms after `k` steps, its seed term and its `Cross` terms, feed the lift, and the part's restriction after `k` steps is the `Reexpand` of its master's, as in the one pass; under `"enforce"` and `"ignore"`, by `Cross` along the free foreign keys, those that connect members of one entity instance, in the direction of travel. After 0 steps it is the seed, with the same free steps applied.
 
 #### Restrictions that simplify to True {#nodes-that-hold-all-rows}
 
@@ -1044,7 +1019,7 @@ A delete runs bottom up: table by table, in reverse topological order, leaves fi
 
 Stated exactly: before the first DELETE, inside the delete's transaction, the engine **materializes** every node restriction that reads, directly or through restrictions it refers to that are not themselves materialized, a table that is not a proper ancestor of the node's table in the foreign-key graph. Upstream means a proper ancestor: the node's own table is not upstream of it, nor are its descendants, nor tables that are neither its ancestors nor its descendants. Materializing replaces the restriction by the keys it selects, before anything is deleted. Every topological order puts a table after its ancestors, so a restriction that reads only proper ancestors sees them unchanged when its DELETE runs. The engine applies the rule in topological order, parents first; a reference to a restriction already materialized reads its keys, which no DELETE changes. A term passed from a parent is such a reference: it reads what the parent's restriction reads, and, when that restriction is materialized, its keys, under the foreign key's renaming.
 
-Not upstream is not the same as downstream. With the K schema, `dj.Diagram.cascade(Session - Flag) + dj.Diagram.cascade(Flag & {"flag_id": 1})` holds sessions (2, 1) and (2, 2), and flag 1. `Flag` is neither an ancestor nor a descendant of `Session`, and one valid order deletes `Flag` first. Live, `Session - Flag` would then also select the sessions of subject 1, whose flag is gone, and `Trial`, which inherits from `Session`, would select their trials too: both would be deleted, with no foreign-key error to stop them. The rule materializes `Session`'s restriction, because it reads `Flag`, which is not upstream of `Session`; it does so also in the cascade of `Session - Flag` alone, which does not delete from `Flag` ([K3](traversal-shapes.md#k3-seed-kinds-give-the-same-rows)).
+Not upstream is not the same as downstream. With the K schema, `(Session - Flag).cascade() + (Flag & {"flag_id": 1}).cascade()` holds sessions (2, 1) and (2, 2), and flag 1. `Flag` is neither an ancestor nor a descendant of `Session`, and one valid order deletes `Flag` first. Live, `Session - Flag` would then also select the sessions of subject 1, whose flag is gone, and `Trial`, which inherits from `Session`, would select their trials too: both would be deleted, with no foreign-key error to stop them. The rule materializes `Session`'s restriction, because it reads `Flag`, which is not upstream of `Session`; it does so also in the cascade of `Session - Flag` alone, which does not delete from `Flag` ([K3](traversal-shapes.md#k3-seed-kinds-give-the-same-rows)).
 
 A condition given as a string that contains a subquery is materialized whatever it reads, because the engine does not parse the tables that raw SQL names. It detects such a condition by the word `SELECT` outside quoted literals and identifiers, as 2.3.7 does.
 
@@ -1054,7 +1029,7 @@ The cases that follow from the rule:
 - **Seeds and conditions that read tables other than ancestors.** A seed restricted by one of its descendants, such as `Subject & (Session & "quality = 0")`, would match nothing once those sessions are deleted, and its rows would stay behind ([K1](traversal-shapes.md#k1-seed-restricted-by-a-descendant), [#1496](https://github.com/datajoint/datajoint-python/issues/1496)). An anti-restriction by a descendant fails the other way: `Subject - (Session & "quality = 0")` compiles to `NOT EXISTS`, and once rows of `Session` are deleted, it selects more subjects than the diagram holds, which the DELETE would remove too ([K1](traversal-shapes.md#k1-seed-restricted-by-a-descendant)). A condition on a table that is neither ancestor nor descendant fails the same ways when the delete deletes from that table first, as in the example above; when it does not, materializing it changes no row the delete removes. The same holds for such a condition in any operand of `+`, `*`, or `-`.
 - **Self-referencing restrictions.** A restriction whose subquery reads its own table, such as the seed of [K2](traversal-shapes.md#k2-self-referencing-seed). MySQL refuses a DELETE whose condition has a subquery on the table being deleted (error 1093). PostgreSQL evaluates the subquery against the statement's snapshot, where it is stable; the engine materializes it on both backends, for one behavior.
 - **String conditions with a subquery**, as above.
-- **Differences.** The restriction of a node of `d1 - d2` is `d1`'s restriction AND `(r2) IS NOT TRUE`, for `d2`'s restriction `r2` of that node ([Difference](#difference)), so it reads every table that `r2` reads, and the rule applies to it as to any other restriction. A `d2` that is a trace is seeded below most of the nodes it removes rows from, so most of its restrictions read descendants of their nodes, and the rule materializes them; the restriction of the trace's seed table, when it tests only that table's own columns, reads no other table and stays symbolic. Left symbolic, such a term fails in the direction that deletes too much: once the rows it reads are deleted, `d2`'s restriction selects fewer rows, so the difference selects more, and the DELETE removes rows that `d2` holds. In the K schema, `dj.Diagram.cascade(Subject) - dj.Diagram.trace(Subject & (Session & "quality = 0"))` holds subjects 3 and 4, and all sessions, trials, and flags. Every session is deleted before `Subject`; evaluated live after that, the trace's condition would select no subject, and the DELETE on `Subject` would remove subjects 1 and 2 as well. Materialized, the restriction of `Subject` keeps the keys of subjects 3 and 4 ([K8](traversal-shapes.md#k8-diagram-difference)).
+- **Differences.** The restriction of a node of `d1 - d2` is `d1`'s restriction AND `(r2) IS NOT TRUE`, for `d2`'s restriction `r2` of that node ([Difference](#difference)), so it reads every table that `r2` reads, and the rule applies to it as to any other restriction. A `d2` that is a trace is seeded below most of the nodes it removes rows from, so most of its restrictions read descendants of their nodes, and the rule materializes them; the restriction of the trace's seed table, when it tests only that table's own columns, reads no other table and stays symbolic. Left symbolic, such a term fails in the direction that deletes too much: once the rows it reads are deleted, `d2`'s restriction selects fewer rows, so the difference selects more, and the DELETE removes rows that `d2` holds. In the K schema, `Subject.cascade() - (Subject & (Session & "quality = 0")).trace()` holds subjects 3 and 4, and all sessions, trials, and flags. Every session is deleted before `Subject`; evaluated live after that, the trace's condition would select no subject, and the DELETE on `Subject` would remove subjects 1 and 2 as well. Materialized, the restriction of `Subject` keeps the keys of subjects 3 and 4 ([K8](traversal-shapes.md#k8-diagram-difference)).
 
 **In addition, for `"enforce"`.** This requirement does not follow from the rule: the masters of an `"enforce"` expansion are not lifted, so their restrictions read only their parents, and the rule would keep them symbolic. For each downward `"enforce"` expansion, for every master whose parts its check compares, the engine also materializes the master rows the expansion holds, so that the check run again inside the transaction and the rewritten part DELETEs ([The `"enforce"` plan at delete time](#one-pass-over-the-graph-of-groups)) use one set of master keys. A master that is not one of the expansion's nodes holds no rows and has nothing to materialize. Nor has a master that [holds all rows](#nodes-that-hold-all-rows): the check compares its parts with all its rows, and the parts it compares are compiled with no restriction.
 
@@ -1062,7 +1037,7 @@ Every other restriction stays symbolic: those inherited through R1 from parents,
 
 An upward expansion is never deleted itself, because it is not closed downward, and its restrictions are read only, for `counts()`, iteration, `d[T]`, or an export, which materialize nothing. They are materialized only when the upward expansion is the right operand of a difference that is deleted, as under **Differences** above.
 
-**Keys read when the diagram is built.** The keys that replace a `dj.Top` seed and the master keys read for the fixpoint of a [group declared before 2.4 that 2.4 refuses](#parts-declared-before-24-that-24-refuses) are read while the diagram is built, and reflect the database at that time (T9). The diagram holds them as literal keys. A delete loads them into key tables on the server inside its transaction, like materialized keys, instead of sending them in `IN` conditions.
+**Keys read when the diagram is built.** The keys that replace a `dj.Top` seed are read while the diagram is built, and reflect the database at that time (T9). The diagram holds them as literal keys. A delete loads them into key tables on the server inside its transaction, like materialized keys, instead of sending them in `IN` conditions.
 
 **Where the keys are held.** Materialized keys stay on the database server, in temporary tables of keys created inside the delete's transaction. They are never read into the client and sent back as lists of values in `IN` conditions. This needs:
 
@@ -1106,7 +1081,7 @@ The read-only property `d.tables` lists the keys, the tables in the diagram.
 
 ### Expanded diagrams
 
-A diagram returned by `expand()`, `cascade()`, or `trace()` is an **expanded diagram**. `cascade(seed, part_integrity="cascade")` is an alias of `expand(seed, "down", part_integrity=part_integrity)`, with the same default, so `cascade(seed)` is `expand(seed, "down")`. `trace(seed, part_integrity="cascade")` is an alias of `expand(seed, "up", part_integrity=part_integrity)`. `d + n` and `d - n`, the bounded expansions of 2.3.7, are removed; use `dj.Diagram.expand(d, "down", max_steps=n)` and `dj.Diagram.expand(d, "up", max_steps=n)` ([Removed in 2.4: `d + n` and `d - n`](#removed-in-24-d-n-and-d-n)).
+A diagram returned by `expand()`, `Table.cascade()`, or `Table.trace()` is an **expanded diagram**. `seed.cascade(part_integrity="cascade", max_steps=None)` is `dj.Diagram.expand(seed, "down", part_integrity=part_integrity, max_steps=max_steps)`, with the same defaults, so `seed.cascade()` is `dj.Diagram.expand(seed, "down")`, and `seed.trace()` is `dj.Diagram.expand(seed, "up")`. `Diagram.cascade()` and `Diagram.trace()` are removed ([Removed in 2.4: `Diagram.cascade()` and `Diagram.trace()`](#removed-in-24-diagramcascade-and-diagramtrace)). `d + n` and `d - n`, the bounded expansions of 2.3.7, are removed; use `dj.Diagram.expand(d, "down", max_steps=n)` and `dj.Diagram.expand(d, "up", max_steps=n)` ([Removed in 2.4: `d + n` and `d - n`](#removed-in-24-d-n-and-d-n)).
 
 The direction is an argument of the construction only. The diagram that `expand()` returns is a [value](#operators) like any other: a set of nodes, each holding rows. It keeps no direction, and no operator depends on one. Its nodes are the [table-level node set](#the-table-level-node-set) of the seed's tables, within `max_steps` when it is given, and a node may hold zero rows.
 
@@ -1142,24 +1117,22 @@ A node that holds all rows of its table changes nothing in `*` and absorbs the o
 
 ```python
 # Rows that depend on subject 1 or on session 5 of subject 2: closed downward
-d = dj.Diagram.cascade(Subject & {"subject_id": 1}) + dj.Diagram.cascade(
+d = (Subject & {"subject_id": 1}).cascade() + (
     Session & {"subject_id": 2, "session_id": 5}
-)
+).cascade()
 d.counts()
 d.delete()
 
 # Rows that depend on both a mouse subject and a 2024 session: closed downward
-mouse_2024 = dj.Diagram.cascade(Subject & {"species": "mouse"}) * dj.Diagram.cascade(
+mouse_2024 = (Subject & {"species": "mouse"}).cascade() * (
     Session & "session_date >= '2024-01-01'"
-)
+).cascade()
 
 # Inputs of one result together with its impact: a diagram like any other,
 # not closed downward. It does not stand on its own (see Closures);
 # for an export, use
 # dj.Diagram.expand(dj.Diagram.expand(Segmentation & key, "down"), "up").
-impact_and_inputs = dj.Diagram.trace(Segmentation & key) + dj.Diagram.cascade(
-    Segmentation & key
-)
+impact_and_inputs = (Segmentation & key).trace() + (Segmentation & key).cascade()
 ```
 
 #### Difference
@@ -1196,20 +1169,20 @@ Each follows from the same identity on sets of rows, table by table, and, for th
 ```python
 # Everything that depends on subject 1, except what trial (1, 2, 1) depends on:
 # closed downward, so it can be deleted
-d = dj.Diagram.cascade(Subject & {"subject_id": 1}) - dj.Diagram.trace(
+d = (Subject & {"subject_id": 1}).cascade() - (
     Trial & {"subject_id": 1, "session_id": 2, "trial_id": 1}
-)
+).trace()
 d.counts()
 d.delete()
 
 # A cascade with some rows taken out of one table: not closed downward
-d = dj.Diagram.cascade(Subject & {"subject_id": 1}) - (Session & {"session_id": 2})
+d = (Subject & {"subject_id": 1}).cascade() - (Session & {"session_id": 2})
 ```
 
 !!! version-changed "Changed in 2.4"
     `d1 - d2` is the difference of rows, node by node, and `d - (T & cond)` removes the rows `cond` selects. `-` never removes a node. Through 2.3.7, `d1 - d2` removed every node of `d2`, whatever rows it held, `d - (T & cond)` removed `T`'s whole node, and `d - Table` raised `KeyError` when `Table` was not a node of `d`; from 2.4 that changes nothing.
 
-    So the nodes of `d1` that `d2` holds stay, with the rows `d2` does not hold, where 2.3.7 removed them. The 2.3.7 idiom `dj.Diagram(schema) - Session` no longer takes `Session` out of the diagram: it keeps `Session` as a node that holds no rows. To take it out, write `dj.Diagram(schema).remove(Session)` ([`remove()`](#remove)). Likewise, `dj.Diagram(schema) - dj.Diagram(Lookup)` keeps `Lookup` as a node with no rows, and `dj.Diagram(schema) - dj.Diagram.trace(Session & key)` keeps every node the trace reaches, with the rows the trace does not hold.
+    So the nodes of `d1` that `d2` holds stay, with the rows `d2` does not hold, where 2.3.7 removed them. The 2.3.7 idiom `dj.Diagram(schema) - Session` no longer takes `Session` out of the diagram: it keeps `Session` as a node that holds no rows. To take it out, write `dj.Diagram(schema).remove(Session)` ([`remove()`](#remove)). Likewise, `dj.Diagram(schema) - dj.Diagram(Lookup)` keeps `Lookup` as a node with no rows, and `dj.Diagram(schema) - (Session & key).trace()` keeps every node the trace reaches, with the rows the trace does not hold.
 
 #### Closed downward
 
@@ -1221,11 +1194,11 @@ The property is tracked, not checked. A diagram carries it from its construction
 
 | Diagram | Closed downward |
 |---|---|
-| `expand(seed, "down")` and `cascade(seed)`, with `max_steps=None`, any `part_integrity`, and any seed, a diagram included | Yes. With `"enforce"`, an expansion that would split an instance raises instead of returning a diagram |
+| `expand(seed, "down")` and `seed.cascade()`, with `max_steps=None`, any `part_integrity`, and any seed, a diagram included | Yes. With `"enforce"`, an expansion that would split an instance raises instead of returning a diagram |
 | `d1 + d2` and `d1 * d2` | When both operands are (T9) |
 | `d1 - d2` | When `d1` is closed downward and `d2` is [closed upward](#closed-upward) (T10) |
 | `dj.Diagram(d)`, a copy, and `d.collapse()` | When `d` is |
-| `expand(seed, "up")` and `trace(seed)`, also with a downward expansion as the seed | No |
+| `expand(seed, "up")` and `seed.trace()`, also with a downward expansion as the seed | No |
 | `dj.Diagram(schema)`, `dj.Diagram(Table)`, `dj.Diagram(Table & cond)`, `Diagram.from_sequence(...)`, and other diagrams built by the constructor | No |
 | Bounded expansions, `expand(seed, direction, max_steps=n)` in every direction, also when the steps happen to reach every row the closure would | No |
 | `d + Table`, `d - Table`, `d - (Table & cond)`, `d.remove(X)`, and `prune()` | No. `dj.Diagram(Table)` and `dj.Diagram(Table & cond)` are neither closed downward nor tracked as closed upward, whatever rows they hold, so neither `+` nor `-` with them keeps the property. `remove()` and `prune()` do not keep it, for the reason given under [`remove()`](#remove) |
@@ -1236,12 +1209,12 @@ A `+` or `*` that includes any diagram not closed downward is not closed downwar
 
 Each operand raised or warned when it was built. `+`, `*`, and `-` compare nothing again and do not warn, and neither does deleting the result; only the check of `"enforce"` runs again, inside the delete's transaction, for each `"enforce"` operand on its own ([Deleting a diagram](#deleting-a-diagram)). A warning from an `"ignore"` operand can therefore report a split that the combination does not make: in a `+`, another operand can hold the master row too.
 
-**Deleting a difference.** `d1 - d2`, with `d1` closed downward and `d2` closed upward, can be deleted: it deletes what `d1` holds except what `d2` holds, and by T10 no row that stays references a deleted one. For example, `dj.Diagram.cascade(Session & s) - dj.Diagram.trace(Keep & k)` deletes what depends on the selected sessions, except the rows that the kept rows depend on. Whether it keeps entity instances whole again follows from the modes of its operands (T10):
+**Deleting a difference.** `d1 - d2`, with `d1` closed downward and `d2` closed upward, can be deleted: it deletes what `d1` holds except what `d2` holds, and by T10 no row that stays references a deleted one. For example, `(Session & s).cascade() - (Keep & k).trace()` deletes what depends on the selected sessions, except the rows that the kept rows depend on. Whether it keeps entity instances whole again follows from the modes of its operands (T10):
 
 - When `d1` and `d2` are built with `"cascade"` or `"enforce"`, and combined only by `+`, `*`, and `-`, both are entity-closed, and so is the difference: the delete removes whole instances.
 - A split is possible only when some expansion in `d1` or `d2`, at any depth, was built with `"ignore"` and warned when it was built (T10). In `d2`, that is an upward expansion with `"ignore"`, which can hold a master row without all its part rows, or a downward `"ignore"` cascade subtracted inside `d2`, which can leave `d2` holding a master row without some of its part rows. Either way the difference can hold part rows whose master row `d2` holds: the delete removes those part rows and keeps their master row. This is the split a downward `"ignore"` cascade can make, and the expansion that allowed it warned when it was built. `delete()` accepts such a diagram, as it accepts every diagram that is closed downward.
 
-In the schema of [G1](traversal-shapes.md#g1-part-to-master-lift), `dj.Diagram.cascade(Session & {"session_id": 1})` holds session 1, trials (1, 1) and (1, 2), and review (1, 1). Less `dj.Diagram.trace(Session.Trial & {"trial_id": 2})`, which holds both trials and session 1, it holds review (1, 1) alone. Less the same trace with `part_integrity="ignore"`, which holds trial (1, 2) and session 1 and warns, it holds trial (1, 1) and review (1, 1): deleting it removes trial (1, 1) and keeps session 1 with trial (1, 2). With `part_integrity="enforce"`, building the trace raises. The same split arises with no `"ignore"` trace: `dj.Diagram.trace(Session.Trial & {"trial_id": 2}) - dj.Diagram.cascade(Session.Trial & {"session_id": 1, "trial_id": 1}, part_integrity="ignore")` holds session 1 and trial (1, 2), and its cascade, trial (1, 1) alone, warned when it was built. It is closed upward, and the cascade of session 1 less it holds trial (1, 1) and review (1, 1) again, which is closed downward: deleting it keeps session 1 with trial (1, 2).
+In the schema of [G1](traversal-shapes.md#g1-part-to-master-lift), `(Session & {"session_id": 1}).cascade()` holds session 1, trials (1, 1) and (1, 2), and review (1, 1). Less `(Session.Trial & {"trial_id": 2}).trace()`, which holds both trials and session 1, it holds review (1, 1) alone. Less the same trace with `part_integrity="ignore"`, which holds trial (1, 2) and session 1 and warns, it holds trial (1, 1) and review (1, 1): deleting it removes trial (1, 1) and keeps session 1 with trial (1, 2). With `part_integrity="enforce"`, building the trace raises. The same split arises with no `"ignore"` trace: `(Session.Trial & {"trial_id": 2}).trace() - (Session.Trial & {"session_id": 1, "trial_id": 1}).cascade(part_integrity="ignore")` holds session 1 and trial (1, 2), and its cascade, trial (1, 1) alone, warned when it was built. It is closed upward, and the cascade of session 1 less it holds trial (1, 1) and review (1, 1) again, which is closed downward: deleting it keeps session 1 with trial (1, 2).
 
 #### Closed upward
 
@@ -1249,7 +1222,7 @@ A diagram is **closed upward** when it was built by one of the constructions mar
 
 | Diagram | Closed upward |
 |---|---|
-| `expand(seed, "up")` and `trace(seed)`, with `max_steps=None`, any `part_integrity`, and any seed, a diagram included, such as the downward expansion in `dj.Diagram.expand(dj.Diagram.expand(seed, "down"), "up")` | Yes. With `"enforce"`, an expansion that would split an instance raises instead of returning a diagram |
+| `expand(seed, "up")` and `seed.trace()`, with `max_steps=None`, any `part_integrity`, and any seed, a diagram included, such as the downward expansion in `dj.Diagram.expand(dj.Diagram.expand(seed, "down"), "up")` | Yes. With `"enforce"`, an expansion that would split an instance raises instead of returning a diagram |
 | `d1 + d2` and `d1 * d2` | When both operands are (T9) |
 | `d1 - d2` | When `d1` is closed upward and `d2` is closed downward (T10) |
 | `dj.Diagram(d)`, a copy, and `d.collapse()` | When `d` is |
@@ -1266,7 +1239,7 @@ Deletes the rows the diagram holds, in one transaction, by the steps of `Table.d
 **Preview as a separate step.** The preview can be a separate step, before `delete()`: build the diagram, inspect it with `counts()`, iteration, or `d[T]`, and then delete it. `counts()` opens a transaction only while it counts, and iteration and `d[T]` open none, so the preview holds no locks afterward, so the rows can change before the delete runs; the delete removes the rows its restrictions select when it runs, and the check of `"enforce"` runs again then. With `verify=True`, the delete also compares the number of rows it removes from each table with the preview's counts, and rolls back if any differ. This is the recommended dry run for a delete that runs unattended, such as one in a script:
 
 ```python
-d = dj.Diagram.cascade(Session & {"subject_id": 1})
+d = (Session & {"subject_id": 1}).cascade()
 c = d.counts()                        # the preview: rows per table
 ...                                   # inspect c, or d[T]
 d.delete(verify=True, prompt=False)   # rolls back unless the counts still hold
@@ -1288,7 +1261,7 @@ After the DELETEs and before the commit, `delete()` compares, table by table, th
 
 A `dj.Top` seed's keys are read when the diagram is built ([Materialization at delete time](#materialization-at-delete-time)). `Diagram.delete()` uses those keys, so the seed's count matches the preview's unless some of those rows were deleted in between. `Table.delete()` builds its cascade inside its transaction and reads a `dj.Top` seed's keys again; the number of rows the seed selects is set by its limit whenever the table holds that many, so a different selection at the seed passes `verify`, and only the counts of downstream tables can show it.
 
-`Table.delete(verify=...)` takes only a `dict` of counts, such as the `counts()` of a preview built with `dj.Diagram.cascade(seed, part_integrity=m)` and the same `m`. It builds its own cascade inside its transaction and has no earlier `counts()` of its own, so `verify=True` raises `DataJointError` as an argument check, before the transaction opens or the cascade is built, as `Diagram.cascade(self, part_integrity=m).delete(verify=True)` does.
+`Table.delete(verify=...)` takes only a `dict` of counts, such as the `counts()` of a preview built with `seed.cascade(part_integrity=m)` and the same `m`. It builds its own cascade inside its transaction and has no earlier `counts()` of its own, so `verify=True` raises `DataJointError` as an argument check, before the transaction opens or the cascade is built, as `self.cascade(part_integrity=m).delete(verify=True)` does.
 
 `delete()` raises `DataJointError`, and deletes nothing, unless the diagram is closed downward. It does not fall back to checking the rows instead.
 
@@ -1298,8 +1271,8 @@ When the diagram is not closed downward, the message names the operation that ma
 
 ```
 DataJointError: This diagram cannot be deleted: it is not closed downward, because
-it was built by trace(). Deleting it could leave rows that reference deleted rows.
-Build a diagram to delete with dj.Diagram.cascade(seed) or
+it was built by expand(..., "up"). Deleting it could leave rows that reference
+deleted rows. Build a diagram to delete with seed.cascade() or
 dj.Diagram.expand(seed, "down"), combine such diagrams with + and *, and
 subtract from them only diagrams that are closed upward, such as traces.
 See "Deleting a diagram" in the Diagram specification.
@@ -1307,7 +1280,7 @@ See "Deleting a diagram" in the Diagram specification.
 
 For a diagram from `remove()` or `prune()`, the message names that method as the reason, for example "because it was built by remove(), which takes tables out of the diagram", and points to the diagram before it. For a bounded expansion, the message names `max_steps` as the reason, for example "because it was built by expand() with max_steps=2, and a bounded expansion is never closed downward", and points to the same call without `max_steps`. For a combination, the message names each operand's reason, in the order of the operands; for a difference, it says which operand lacks which property, such as a right operand that is a restricted table, which is not closed upward. The wording is not final.
 
-`Table.delete(part_integrity=m)` is exactly `Diagram.cascade(self, part_integrity=m).delete()`, in every mode, with no special case: it deletes the same rows and raises the same errors. Only the return value differs: `Table.delete()` returns the number of rows deleted from its own table, as through 2.3.7. With `"enforce"`, a delete whose cascade would split an instance raises while the cascade is built, before anything is deleted, with the message of the expansion, as through 2.3.7. With `"ignore"`, it deletes `D1(S)`; building the cascade logs the [`"ignore"` warning](#the-ignore-warning) if that splits an instance, and the delete does not warn again. `Part.delete()` is the same, with the same default, `"cascade"`, which deletes the whole entity instances of the selected part rows; with `"enforce"`, the cascade from part rows always holds a part row without its master row, since a master is never downstream of its own parts, so it raises unless the seed selects no rows.
+`Table.delete(part_integrity=m)` is exactly `self.cascade(part_integrity=m).delete()`, in every mode, with no special case: it deletes the same rows and raises the same errors. Only the return value differs: `Table.delete()` returns the number of rows deleted from its own table, as through 2.3.7. With `"enforce"`, a delete whose cascade would split an instance raises while the cascade is built, before anything is deleted, with the message of the expansion, as through 2.3.7. With `"ignore"`, it deletes `D1(S)`; building the cascade logs the [`"ignore"` warning](#the-ignore-warning) if that splits an instance, and the delete does not warn again. `Part.delete()` is the same, with the same default, `"cascade"`, which deletes the whole entity instances of the selected part rows; with `"enforce"`, the cascade from part rows always holds a part row without its master row, since a master is never downstream of its own parts, so it raises unless the seed selects no rows.
 
 !!! version-added "New in 2.4"
     `Diagram.delete()`, the tracking of whether a diagram is closed downward, and the `verify` argument of `Diagram.delete()` and `Table.delete()`.
@@ -1316,9 +1289,9 @@ For a diagram from `remove()` or `prune()`, the message names that method as the
     Through 2.3.7:
 
     - `d1 + d2` and `d1 * d2` combined only the nodes; the result kept the left operand's restrictions and dropped the right operand's;
-    - `d[T]` worked only on diagrams returned by `trace()`, and returned a `FreeTable` for a class key;
+    - `d[T]` worked only on diagrams returned by `Diagram.trace()`, and returned a `FreeTable` for a class key;
     - `counts()` ran one query per node;
-    - `prune()` raised on diagrams returned by `trace()` as well as `cascade()`;
+    - `prune()` raised on diagrams returned by `Diagram.trace()` as well as `Diagram.cascade()`;
     - `counts()` raised on a diagram with no restriction and left out nodes with no restriction;
     - `d + Table` kept the restriction of a node `d` already held;
     - `d1 - d2` removed every node of `d2`, so `dj.Diagram(schema) - Session` took `Session` out of the diagram; from 2.4, `-` never removes a node ([Difference](#difference)), and `dj.Diagram(schema).remove(Session)` takes it out ([`remove()`](#remove));
@@ -1328,7 +1301,7 @@ For a diagram from `remove()` or `prune()`, the message names that method as the
     - `Part.delete()` with `"enforce"` raised "Cannot delete from a Part directly" before any traversal, also for a seed that selects no rows;
     - `Table.delete()` and `Part.delete()` defaulted to `part_integrity="enforce"`; from 2.4 they default to `"cascade"` ([Delete](#delete)).
 
-    Kept from 2.3.7: with `part_integrity="enforce"`, `Diagram.cascade()` raises while it is built when the cascade reaches a part row without its master row, and `Table.delete()` raises the same error before deleting anything.
+    Kept from 2.3.7: with `part_integrity="enforce"`, building the cascade raises when the cascade reaches a part row without its master row, and `Table.delete()` raises the same error before deleting anything.
 
 ### Removed in 2.4: `restrict()`
 
@@ -1340,8 +1313,8 @@ For a diagram from `remove()` or `prune()`, the message names that method as the
 | Method | 2.3 | 2.4 |
 |---|---|---|
 | `Diagram.restrict(expr)` | Propagates downstream, AND where restrictions meet | Removed |
-| `Diagram.cascade(seed, part_integrity)` | Its own propagation | Alias of `expand(seed, "down", part_integrity=part_integrity)` |
-| `Diagram.trace(seed, part_integrity)` | Its own propagation, no `part_integrity` | Alias of `expand(seed, "up", part_integrity=part_integrity)` |
+| `Diagram.cascade(seed, part_integrity)` | Its own propagation | Removed; `seed.cascade()` or `dj.Diagram.expand(seed, "down")` ([below](#removed-in-24-diagramcascade-and-diagramtrace)) |
+| `Diagram.trace(seed)` | Its own propagation, no `part_integrity` | Removed; `seed.trace()` or `dj.Diagram.expand(seed, "up")` |
 | `Diagram.expand(seed, direction, part_integrity, max_steps)` | — | New |
 
 `restrict()` intersected the conditions that reached a table (AND), which can split an entity instance, keeping a master with only some of its parts ([#1501](https://github.com/datajoint/datajoint-python/issues/1501)). It also kept every other table of the diagram, ancestors and unrelated tables included, with all their rows. `expand` takes unions instead, so its results are larger: they hold everything the seed reaches, and never part of an instance. Its nodes are the seed's table and the tables reachable from it in the chosen direction.
@@ -1349,8 +1322,8 @@ For a diagram from `remove()` or `prune()`, the message names that method as the
 | Use of `restrict` | Replacement |
 |---|---|
 | One condition, for export | `dj.Diagram.expand(dj.Diagram.expand(Session & cond, "down"), "up")` |
-| One condition, for impact or delete | `dj.Diagram.cascade(Session & cond)`, which is `dj.Diagram.expand(Session & cond, "down")` |
-| One condition, with the rows it depends on | `dj.Diagram.trace(Session & cond)`, which is `dj.Diagram.expand(Session & cond, "up")` |
+| One condition, for impact or delete | `(Session & cond).cascade()`, which is `dj.Diagram.expand(Session & cond, "down")` |
+| One condition, with the rows it depends on | `(Session & cond).trace()`, which is `dj.Diagram.expand(Session & cond, "up")` |
 | Several conditions that share a descendant | Seed the descendant with all of them, e.g. `dj.Diagram.expand(dj.Diagram.expand(Session & (Subject & cond_a) & cond_b, "down"), "up")` |
 | Chained calls from several seeds, AND where they meet | `dj.Diagram.expand(seed_a, "down") * dj.Diagram.expand(seed_b, "down")`, or the recipe below |
 | `dj.Diagram(schema).restrict(seed)`, limited to one schema | `dj.Diagram(schema) * dj.Diagram.expand(seed, "down")` |
@@ -1422,11 +1395,38 @@ A table `T` can be passed to `expand` directly as the seed: `dj.Diagram.expand(T
 The one-step neighborhood, `dj.Diagram.expand(T, "down", max_steps=1) + dj.Diagram.expand(T, "up", max_steps=1)`, is the view of a table with its parents and children. It is not the replacement for 2.3.7's `dj.Diagram(T) + 1 - 1`: it holds the rows within one step of `T`'s rows, down or up, and so leaves out the other parents of `T`'s children. The nested chain in the table counts each step from its own seed, so its up step starts from the children it reached and includes their other parents ([Bounded expansions](#bounded-expansions-max_steps)).
 
 !!! version-changed "Changed in 2.4"
-    The replacements are bounded expansions, computed with the default `part_integrity="cascade"`, and their results differ from what 2.3.7's `d + n` and `d - n` drew. Through 2.3.7, they added the tables within `n` levels, each holding all its rows, or drawn with no restriction; a table that was already a node kept its rows; a master or a part entered only as one more level, as a parent or a child like any other table, and no group was completed within a level; on a diagram returned by `cascade()` or `trace()`, only the tables it had reached could be added; `d + 0` and `d - 0` returned a copy; and a negative `n` was ignored. With `expand()`:
+    The replacements are bounded expansions, computed with the default `part_integrity="cascade"`, and their results differ from what 2.3.7's `d + n` and `d - n` drew. Through 2.3.7, they added the tables within `n` levels, each holding all its rows, or drawn with no restriction; a table that was already a node kept its rows; a master or a part entered only as one more level, as a parent or a child like any other table, and no group was completed within a level; on a diagram returned by `Diagram.cascade()` or `Diagram.trace()`, only the tables it had reached could be added; `d + 0` and `d - 0` returned a copy; and a negative `n` was ignored. With `expand()`:
 
     - **Tables.** With `"cascade"`, each group that the seed holds or that a step reaches is completed at no cost: the master and the sibling parts of each part, and the parts of each master. The remaining steps then continue from the whole group. For a plain seed, such as `T` or `dj.Diagram(schema)`, the tables shown are the same as 2.3.7's when the seed holds no master or part and no step before the last reaches one. Otherwise the expansion adds the members of each completed group, and the tables within the remaining steps of them. For example, if a child of `T` is the part `P` of the master `M`, and `M` has another child `X`, then `dj.Diagram.expand(T, "down", max_steps=2)` shows `M`, `P`'s sibling parts, and `X`; 2.3.7's `dj.Diagram(T) + 2` showed none of them, since `M` is a parent of `P`, not a child. Upward, the expansion adds the parts of each master reached, and, with a further step, the other parents of those parts.
-    - **Rows.** Every table holds the rows reached from all of the seed's rows, so a table that the seed already held can gain rows. With the tables of [S6](traversal-shapes.md#s6-diamond-with-a-shared-key), `dj.Diagram.expand(dj.Diagram.trace(Recording & {"subject_id": 1, "session_id": 2, "implant_id": 2}), "down", max_steps=1)` holds sessions (1, 1) and (1, 2) and implants (1, 1) and (1, 2), reached from subject 1; 2.3.7's `+ 1` on the trace kept only (1, 2) in `Session` and `Implant`. An added table holds only the rows reached, which differs from all rows for a restricted seed. For a plain seed, the rows differ in two ways: downward, a child row whose foreign key to the seed's tables is NULL is not reached; upward, a parent row that no row of the seed references is not reached, such as a subject with no sessions in `dj.Diagram.expand(Session, "up", max_steps=1)`.
+    - **Rows.** Every table holds the rows reached from all of the seed's rows, so a table that the seed already held can gain rows. With the tables of [S6](traversal-shapes.md#s6-diamond-with-a-shared-key), `dj.Diagram.expand((Recording & {"subject_id": 1, "session_id": 2, "implant_id": 2}).trace(), "down", max_steps=1)` holds sessions (1, 1) and (1, 2) and implants (1, 1) and (1, 2), reached from subject 1; 2.3.7's `+ 1` on the trace kept only (1, 2) in `Session` and `Implant`. An added table holds only the rows reached, which differs from all rows for a restricted seed. For a plain seed, the rows differ in two ways: downward, a child row whose foreign key to the seed's tables is NULL is not reached; upward, a parent row that no row of the seed references is not reached, such as a subject with no sessions in `dj.Diagram.expand(Session, "up", max_steps=1)`.
     - **Arguments.** `max_steps` must be `None` or an integer of at least 0 ([`expand()`](#diagramexpand)). `max_steps=0` completes the groups of the seed's rows, so it can add masters and parts, where 2.3.7's `d + 0` and `d - 0` returned a copy.
+
+### Removed in 2.4: `Diagram.cascade()` and `Diagram.trace()` {#removed-in-24-diagramcascade-and-diagramtrace}
+
+!!! version-deprecated "Removed in 2.4"
+    `Diagram.cascade()` and `Diagram.trace()`; use `dj.Diagram.expand(seed, "down", ...)` and `dj.Diagram.expand(seed, "up", ...)`, or, on a table, `Table.cascade()` and `Table.trace()`.
+
+`Diagram.cascade()` and `Diagram.trace()` are removed in 2.4, with no deprecation period, like `restrict()` and `d ± n`. `dj.Diagram.expand(seed, "down" | "up")` is the one way to follow foreign keys ([Design Principles](#design-principles)), and a second name for each direction on `Diagram` would only repeat it. Calling either raises `DataJointError`, and the message names the replacement, for example:
+
+```text
+Diagram.cascade() is removed in DataJoint 2.4. Use dj.Diagram.expand(<seed>, "down", ...),
+or <table>.cascade(...) on a table or a restricted table.
+Diagram.trace() is removed in DataJoint 2.4. Use dj.Diagram.expand(<seed>, "up", ...),
+or <table>.trace(...) on a table or a restricted table.
+```
+
+The wording is not final. On a table, the same expansions remain as shorthands: [`Table.cascade()`](#tablecascade) is `dj.Diagram.expand(self, "down", ...)` and [`Table.trace()`](#tabletrace) is `dj.Diagram.expand(self, "up", ...)`, each with `part_integrity="cascade"` and `max_steps=None` by default. They are methods of `Table`, so a table and a restricted table have them, and a join, a projection, or a diagram does not; for a diagram seed, call `dj.Diagram.expand()`. `Table.delete(part_integrity=m, ...)` is exactly `self.cascade(part_integrity=m).delete(...)`.
+
+| 2.3.7 | 2.4 |
+|---|---|
+| `dj.Diagram.cascade(T & c)` | `(T & c).cascade(part_integrity="enforce")`, the same rows as the 2.3.7 default; or `(T & c).cascade()`, whole entity instances |
+| `dj.Diagram.cascade(T & c, part_integrity=m)` | `(T & c).cascade(part_integrity=m)`, or `dj.Diagram.expand(T & c, "down", part_integrity=m)` |
+| `dj.Diagram.cascade(T & c).counts()`, then `(T & c).delete()` | `(T & c).cascade().counts()`, then `(T & c).delete()`, or the preview's own `.delete()` |
+| `dj.Diagram.trace(T & c)` | `(T & c).trace()`, or `dj.Diagram.expand(T & c, "up")` |
+| `dj.Diagram.cascade(d)` or `dj.Diagram.trace(d)`, for a diagram `d` | `dj.Diagram.expand(d, "down")` or `dj.Diagram.expand(d, "up")` |
+
+!!! version-changed "Changed in 2.4"
+    The default mode changes with the name. Through 2.3.7, `Diagram.cascade()` defaulted to `part_integrity="enforce"`, and raised on a cascade that reached a part row without its master row. `Table.cascade()`, like `expand()` and `Table.delete()`, defaults to `part_integrity="cascade"`, and takes the whole entity instances. Pass `part_integrity="enforce"` for the 2.3.7 refusal. `Diagram.trace()` took no `part_integrity`; `Table.trace()` defaults to `"cascade"`, and its rows differ from 2.3.7's in the parts of the masters it reaches ([`Table.trace()`](#tabletrace)).
 
 ---
 
@@ -1552,7 +1552,7 @@ A master and its parts are one entity: a master row and its part rows are insert
 
 - **Grouping.** Within its schema's cluster, a master and its parts that the diagram shows are enclosed in a nested, unlabeled cluster with a light fill (`#F3F5F8` in the light theme, `#2A313D` in the dark theme) and no border. Edges are drawn over it.
 - **Part labels.** Inside the group, a part shows its own name only (`Scan`, not `Acquisition.Scan`), because the group carries the membership. A part shown without its master is labeled `Master.Part`.
-- **Membership.** The group holds the master's parts, each of which references the master through a [chain of required foreign keys](#parts-and-entity-instances): the same group that delete and trace use. A part with no such chain, declared before 2.4, is drawn outside the group and labeled `Master.Part` ([G6](traversal-shapes.md#g6-a-part-its-master-does-not-own)).
+- **Membership.** The group holds the master's parts, each of which references the master through a [chain of required foreign keys](#parts-and-entity-instances): the same group that delete and trace use.
 - **Layout.** The master and its parts share a rank, so the direction of the layout reads as derivation and the other direction as containment. A part that references a sibling part is left off that rank, so the chain inside the group descends.
 - **Edges.** A master-to-part edge follows the ordinary [weight rule](#edge-styles). A part almost always adds a key attribute, so the edge is thin, and the part is underlined when it introduces a dimension.
 

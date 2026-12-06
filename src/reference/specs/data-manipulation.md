@@ -329,7 +329,7 @@ def delete(
 | `"ignore"` | Allow deleting parts without masters: breaks entity integrity on purpose; building the cascade logs a warning when it splits an entity instance (foreign keys still hold) |
 
 !!! version-changed "Changed in 2.4"
-    `delete()` defaults to `part_integrity="cascade"`, the default of `dj.Diagram.cascade()`, so `restricted.delete()` deletes exactly what `dj.Diagram.cascade(restricted)` previews. Through 2.3.7, it defaulted to `"enforce"`, and a delete that reached part rows without their master rows raised; from 2.4, it deletes the whole entity instances. Pass `part_integrity="enforce"` to keep the 2.3.7 refusal.
+    `delete()` defaults to `part_integrity="cascade"`, the default of `Table.cascade()`, so `restricted.delete()` deletes exactly what `restricted.cascade()` previews. Through 2.3.7, it defaulted to `"enforce"`, and a delete that reached part rows without their master rows raised; from 2.4, it deletes the whole entity instances. Pass `part_integrity="enforce"` to keep the 2.3.7 refusal.
 
 `"ignore"` breaks entity integrity on purpose. Use it only when you intend to split a master from its parts ([Master-Part](master-part.md#44-breaking-integrity-ignore)). It belongs with the other operations on this page that bypass the pipeline's integrity rules: inserting directly into an auto-populated table with `allow_direct_insert=True` ([2.6](#26-auto-populated-tables)), `update1()` ([3](#3-update-operations)), which can also move a part row to another entity instance ([3.5](#35-when-to-use-updates)), and `delete_quick()` on a part table ([4.7](#47-delete_quick-method)). Each is a deliberate exception to those rules, for the pipeline's overall QA process to review. When the cascade of a delete with `"ignore"` splits an entity instance, building it logs a warning naming the part tables and their masters, before any row is deleted; the delete does not warn again ([The `"ignore"` warning](diagram.md#the-ignore-warning)).
 
@@ -683,7 +683,7 @@ rows per table that the preview counted:
 
 ```python
 restricted = Subject & condition
-cascade = dj.Diagram.cascade(restricted)
+cascade = restricted.cascade()
 counts = cascade.counts()  # preview
 cascade.delete(verify=True, prompt=False)
 ```
@@ -694,13 +694,13 @@ inserted in between, it rolls back the whole delete and raises `DataJointError` 
 those tables. `restricted.delete(verify=counts, prompt=False)` does the same with the
 `dict` that `cascade.counts()` returned.
 
-`Table.delete()` and `Diagram.cascade()` both default to `part_integrity="cascade"`.
+`Table.delete()` and `Table.cascade()` both default to `part_integrity="cascade"`.
 Deleting with `restricted.delete()` after the preview deletes the same rows when both get
 the same `part_integrity`, as they do by default, unless the data change in between. With `"ignore"`, building
 the cascade logs the warning when it splits an entity instance, so the preview logs it,
 and so does `restricted.delete()`, which builds its own cascade; `cascade.delete()` does
 not log it again. `restricted.delete(part_integrity=m)` is exactly
-`dj.Diagram.cascade(restricted, part_integrity=m).delete()`. With
+`restricted.cascade(part_integrity=m).delete()`. With
 `part_integrity="enforce"`, building the cascade raises `DataJointError` when it would
 delete a part row whose master row is not also deleted, so the preview raises, and
 `delete()` raises before any row is deleted, as through 2.3.7. From 2.4, `delete()` also

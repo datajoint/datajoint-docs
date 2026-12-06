@@ -1,8 +1,8 @@
-# Upstream Trace: `Diagram.trace` and `self.upstream` — Specification
+# Upstream Trace: `Table.trace` and `self.upstream` — Specification
 
 This document specifies two interlocking features that give DataJoint a first-class **upstream read surface** — a way to query, from any set of rows, the exact ancestor rows they were derived from:
 
-1. **`Diagram.trace(table_expr)`** — the upstream mirror of `Diagram.cascade()`; selects every row the seed's rows depend on.
+1. **`Table.trace()`** — the upstream mirror of `Table.cascade()`; selects every row the seed's rows depend on. It is the shorthand for `dj.Diagram.expand(seed, "up")` on a table or a restricted table.
 2. **`self.upstream`** — a property on `AutoPopulate` tables that exposes the trace for the current `key` during `make()` execution.
 
 The two are designed as a unit. `trace` is the underlying graph operation; `self.upstream` is the ergonomic surface for `make()`. Together they make the "read from declared upstream" convention easy to follow and to inspect — which is what makes a `make()` reproducible and statically verifiable (see the [make() reproducibility contract](autopopulate.md#43-the-make-reproducibility-contract)).
@@ -10,13 +10,13 @@ The two are designed as a unit. `trace` is the underlying graph operation; `self
 !!! version-added "New in DataJoint 2.3"
     Introduced together. Existing code that does not use these features is unaffected.
 
-`Diagram.trace(seed, part_integrity="cascade")` is an alias of `Diagram.expand(seed, "up", part_integrity=part_integrity)`. The rows it selects are defined once, in the [Diagram specification](diagram.md#closures); this page specifies the upstream-specific behavior and the `self.upstream` surface. For the downstream case, see the [Cascade Specification](cascade.md). For `make()` itself, see the [AutoPopulate Specification](autopopulate.md).
+`seed.trace(part_integrity="cascade", max_steps=None)` equals `dj.Diagram.expand(seed, "up", part_integrity=part_integrity, max_steps=max_steps)`. The rows it selects are defined once, in the [Diagram specification](diagram.md#closures); this page specifies the upstream-specific behavior and the `self.upstream` surface. For the downstream case, see the [Cascade Specification](cascade.md). For `make()` itself, see the [AutoPopulate Specification](autopopulate.md).
 
 ## Why this exists
 
 A computed row's reproducibility rests on the convention that `make(self, key)` reads only from its declared upstream dependencies. Making that convention easy to follow — and its result easy to inspect — requires two pieces working together:
 
-1. A way to **construct** the upstream view as a query object: `Diagram.trace()`.
+1. A way to **construct** the upstream view as a query object: `Table.trace()`, or `dj.Diagram.expand(seed, "up")`.
 2. A way to **expose** that view ergonomically inside `make()` so users naturally do the right thing: `self.upstream`.
 
 Without (1), downstream tools that need row-level lineage (data-lineage viewers, CDC publishers, audit logs) have to reimplement the foreign-key walk themselves — repeatedly, with subtly different bugs. Without (2), even users who follow the convention write awkward boilerplate (`(Upstream & key).fetch1(...)` everywhere).
@@ -25,12 +25,12 @@ Without (1), downstream tools that need row-level lineage (data-lineage viewers,
 
 ### Trace as the upstream mirror of cascade
 
-`Diagram.cascade()` walks **downstream** from a restricted seed and answers *"what is affected if these rows are deleted?"* `Diagram.trace()` walks **upstream** and answers *"what contributed to these rows?"* They are the two directions of one traversal, `expand`, over the same dependency graph and the same rules:
+`Table.cascade()` walks **downstream** from a restricted seed and answers *"what is affected if these rows are deleted?"* `Table.trace()` walks **upstream** and answers *"what contributed to these rows?"* They are the two directions of one traversal, `expand`, over the same dependency graph and the same rules:
 
 | Method | `expand` direction | Rows | Question answered |
 |---|---|---|---|
-| `Diagram.cascade(expr, part_integrity="cascade")` | `down` | `D(S)` | What's affected if these rows are deleted? |
-| `Diagram.trace(expr)` | `up` | `U(S)` | What contributed to these rows? |
+| `(T & c).cascade()` | `down` | `D(S)` | What's affected if these rows are deleted? |
+| `(T & c).trace()` | `up` | `U(S)` | What contributed to these rows? |
 
 `U(S)` is the upward closure of the seed rows `S`: the smallest set of rows that contains `S` and, with each of its rows, the rows it references through a foreign key and its whole entity instance (a master row with its part rows). It stands on its own: every foreign key of its rows resolves inside it, and every entity instance in it is whole ([T5](diagram.md#derived-results)).
 
@@ -40,7 +40,7 @@ The two directions are exact mirrors ([T3](diagram.md#derived-results)): a row `
 
 `trace` crosses each foreign key upward by **restriction**: the parent is restricted to the rows referenced by at least one restricted child row, `key(parent) IN (SELECT fk FROM child WHERE r)`, with renamed attributes mapped back through the foreign key's `attr_map`. A condition on the child is never passed to the parent, because it describes child rows, and no upward term simplifies to `True`: from a child that holds all rows, the parent is restricted to the rows some child row references ([R1, up](diagram.md#up-from-a-child-to-a-parent)). A child row whose foreign key has a NULL column references nothing through it. To keep the subqueries shallow, an ancestor reached along foreign keys in primary keys reads its key straight from the table that the first upward term reads, skipping the tables in between; a step through a foreign key with a secondary attribute reads from the table it starts from. The first step up from a seed condition, or from a part completed by re-expansion, reads from that table, and a skip after a nullable foreign key also requires the key it reads to be fully set ([R1, up](diagram.md#up-from-a-child-to-a-parent)).
 
-The master lift ([R2](diagram.md#r2-the-master-lift)) applies upward as it does downward: a part row brings its master and the master's other part rows, and a master row brings its part rows. A part with no chain of required foreign keys to its master, declared before 2.4, is a plain table ([parts and entity instances](diagram.md#parts-and-entity-instances)). Parallel foreign keys are each crossed on their own. Every foreign key inside a group stays inside one entity instance, so each group takes one pass; a group declared before 2.4 whose foreign keys can leave the instance is closed by a local fixpoint ([Parts declared before 2.4 that 2.4 refuses](diagram.md#parts-declared-before-24-that-24-refuses)).
+The master lift ([R2](diagram.md#r2-the-master-lift)) applies upward as it does downward: a part row brings its master and the master's other part rows, and a master row brings its part rows. Parallel foreign keys are each crossed on their own. Every foreign key inside a group stays inside one entity instance, so each group takes one pass ([parts and entity instances](diagram.md#parts-and-entity-instances)).
 
 This is `part_integrity="cascade"`, the default of `trace()`. With `"ignore"`, a trace follows foreign keys only and holds `U1(S)`: a master row it reaches comes without the part rows it does not reach by foreign keys, and the trace [warns](diagram.md#the-ignore-warning) when it holds such a master row. With `"enforce"`, it follows foreign keys only and raises `DataJointError` if it holds a master row without all of its part rows; a part row always brings its master, through its chain of required foreign keys, so that is the only split it can find ([`part_integrity` in each direction](diagram.md#part_integrity-in-each-direction)). Most traces that pass through a master with parts would raise with `"enforce"`, which is why `"cascade"` is the default.
 
@@ -59,22 +59,23 @@ This is the **read/write boundary**: data flows in from declared ancestors and o
 - **`self.upstream`** is the recommended read channel. Reading through it keeps every dependency visible to the foreign-key graph and pre-restricted to the current `key`.
 - **`self`** (and its Parts) is the write target.
 
-## 1. `Diagram.trace(table_expr)`
+## 1. `Table.trace()` {#1-tabletrace}
 
 ### Signature
 
 ```python
-@classmethod
-def trace(cls, table_expr: Table | Diagram, part_integrity: str = "cascade") -> Diagram:
-    ...
+class Table:
+    def trace(self, part_integrity: str = "cascade", max_steps: int | None = None) -> Diagram:
+        return Diagram.expand(self, "up", part_integrity=part_integrity, max_steps=max_steps)
 ```
 
 | Parameter | Type | Description |
 |---|---|---|
-| `table_expr` | Restricted table or `Diagram` | The seed: a restricted table, where a table alone is `T & True`, or another diagram (see [Seeds](diagram.md#seeds)). A projection, join, aggregation, union, or `dj.U` expression raises `DataJointError`. |
+| `self` | Table or restricted table | The seed: a table, which is `T & True`, or a restricted table (see [Seeds](diagram.md#seeds)). `trace()` is a method of `Table`, so only tables and restricted tables have it: `T & c` is still an instance of `T`'s class, while a projection, join, aggregation, union, or `dj.U` expression has no `trace()`. To trace from a diagram, call `dj.Diagram.expand(d, "up")`. |
 | `part_integrity` | `str` | `"cascade"` (default), `"enforce"`, or `"ignore"`; see [`part_integrity` in each direction](diagram.md#part_integrity-in-each-direction). Any other value raises `ValueError`. |
+| `max_steps` | `int` or `None` | `None` (default) for the whole closure; an integer bounds the number of foreign keys followed ([Bounded expansions](diagram.md#bounded-expansions-max_steps)). A bounded trace is not closed upward. |
 
-Returns the `Diagram` that `expand(table_expr, "up", part_integrity=part_integrity)` builds. The rest of this page describes the default, `"cascade"`. Like every diagram, it keeps no direction once built. Its nodes are the seed's table and every table reachable upward from it, across all loaded schemas, including the parts of every master reached. Each node holds that table's rows in `U(S)`, possibly none.
+Returns the `Diagram` that `dj.Diagram.expand(self, "up", part_integrity=part_integrity, max_steps=max_steps)` builds. The rest of this page describes the default, `"cascade"`. Like every diagram, it keeps no direction once built. Its nodes are the seed's table and every table reachable upward from it, across all loaded schemas, including the parts of every master reached. Each node holds that table's rows in `U(S)`, possibly none.
 
 ### Behavior
 
@@ -82,10 +83,10 @@ Returns the `Diagram` that `expand(table_expr, "up", part_integrity=part_integri
 2. Compute `U(S)` in one pass over the tables in reverse topological order: each table is restricted by its seed and by the restricted rows of its children; each master-part group by the masters its members reach, after which each part takes all part rows of those masters ([Computation](diagram.md#computation)).
 3. Keep the seed's table and the tables reachable upward, with groups taken whole. Descendants of the seed and unrelated tables are not included.
 
-The trace stays symbolic: no rows are read until a node is indexed, counted, or fetched. The exceptions are the keys of a `dj.Top` seed and the master keys of a [group declared before 2.4 that 2.4 refuses](diagram.md#parts-declared-before-24-that-24-refuses), which are read while the trace is built.
+The trace stays symbolic: no rows are read until a node is indexed, counted, or fetched. The exception is the keys of a `dj.Top` seed, which are read while the trace is built.
 
 !!! version-changed "Changed in 2.4"
-    `trace()` takes `part_integrity`. Through 2.3.7, it took only `table_expr`.
+    `Diagram.trace()` is removed; calling it raises `DataJointError` naming `dj.Diagram.expand(seed, "up", ...)` ([Removed in 2.4](diagram.md#removed-in-24-diagramcascade-and-diagramtrace)). `Table.trace()` is new, the shorthand for it on a table or a restricted table, and takes `part_integrity` and `max_steps`. Through 2.3.7, `Diagram.trace(table_expr)` took only the seed.
 
     A trace includes all parts of every master it reaches, and the ancestors of those parts ([#1481](https://github.com/datajoint/datajoint-python/issues/1481)). In 2.3 it included a part only if the part lay on a foreign-key path to the seed. Upward crossings are always restrictions; 2.3 copied some conditions upward, which is correct only for keys of existing child rows.
 
@@ -97,7 +98,7 @@ The primary user-facing operation. Returns the table pre-restricted to its rows 
     A class key returns an instance of the user's class, `T() & condition`. Through 2.3.7, it returned a `FreeTable`.
 
 ```python
-trace = dj.Diagram.trace(MyChild & key)
+trace = (MyChild & key).trace()
 session = trace[Session]              # QueryExpression: Session restricted to the rows MyChild & key depends on
 session.fetch1("session_date")
 trace[ExtractTraces].to_arrays("trace")
@@ -119,7 +120,7 @@ Requesting a table that is not a node of the trace raises `DataJointError`. A no
 | `trace.counts()` | `dict[str, int]` mapping each node's full table name (e.g. `` `imaging`.`subject` ``) to its row count. Includes the seed. Mirror of `cascade.counts()`. Counts all nodes in one transaction, against one snapshot; inside a transaction that is already open, such as in `make()`, it reads in that transaction ([`counts()`](diagram.md#counts)). From 2.4; through 2.3.7, one query per node, with no transaction of its own. |
 | `iter(trace)` | Iterate over pre-restricted `FreeTable`s in topological order (parents first). |
 | `trace.prune()` | Remove nodes with zero rows (from 2.4; through 2.3.7 it raised on traces). The result is not closed upward ([`prune()`](diagram.md#prune)). |
-| `trace.remove(X)` | Take the tables of `X`, a table or another diagram, out of the diagram; they hold no rows and are not drawn. No data is deleted. The result is not closed upward ([`remove()`](diagram.md#remove)). New in 2.4. |
+| `trace.remove(X)` | Take the tables of `X`, a table, a schema, a module, or another diagram, out of the diagram; they hold no rows and are not drawn. No data is deleted. The result is not closed upward ([`remove()`](diagram.md#remove)). New in 2.4. |
 | `trace1 + trace2` | The union of their rows, table by table: the trace of both seeds ([T2](diagram.md#derived-results)). Any two diagrams combine this way ([Union and intersection](diagram.md#union-and-intersection)). Through 2.3.7, the right operand's rows were dropped. |
 | `trace1 * trace2` | The intersection of their rows, table by table, over the tables both reach: the rows both seeds depend on. Through 2.3.7, the right operand's rows were dropped. |
 | `trace1 - trace2` | The difference of their rows, table by table ([Difference](diagram.md#difference)). Through 2.3.7, it removed every table of `trace2`, whatever rows it held. |
@@ -178,7 +179,7 @@ Given a populated `Summary` row, the trace reaches every ancestor:
 
 ```python
 key = {"subject_id": 1, "session_id": 5, "scan_id": 2}
-trace = dj.Diagram.trace(Summary & key)
+trace = (Summary & key).trace()
 
 trace[Subject].fetch1("subject_id")           # 1
 trace[Session].fetch1("session_date")         # date of session 5
@@ -196,7 +197,7 @@ For a renamed foreign key, the restriction maps the attributes back through `att
 For a **merge table** — a master whose parts each reference a different upstream table — the trace from a downstream row reaches the merge master, its part row, and the upstream table that part names ([G5](traversal-shapes.md#g5-merge-table)):
 
 ```python
-trace = dj.Diagram.trace(Analysis & {"recording_id": 1})
+trace = (Analysis & {"recording_id": 1}).trace()
 trace[Recording.Ephys]     # the part row of recording 1
 trace[EphysSource]         # the source that produced recording 1
 ```
@@ -210,7 +211,7 @@ Before invoking `make(self, key)`, the framework records the current key but def
 The row for `key` does not exist yet while `make()` runs, so `self.upstream` cannot be a trace of `self & key`, which selects nothing. It is built from the rows that the new row will reference through its primary key. Let `S_k` be, for each foreign key `e` in the table's primary key, the parent row `P_e & relabel_e(key)` (the key's values renamed onto `P_e`'s primary key). Then
 
 ```
-self.upstream = U(S_k) = ⋃ over primary foreign keys e of  Diagram.trace(P_e & relabel_e(key))
+self.upstream = U(S_k) = ⋃ over primary foreign keys e of  (P_e & relabel_e(key)).trace()
 ```
 
 the upward closure of the parents' rows, which by additivity is the table-by-table union of their traces. It is computed as one `up` plan with several seeds. See [`self.upstream`](diagram.md#selfupstream) in the Diagram specification.
@@ -280,7 +281,7 @@ The `key` argument to `make()` — and any `make_kwargs` optionally forwarded th
 
 The two features compose into a single upstream read surface:
 
-1. `Diagram.trace()` defines the upstream view as a first-class query object.
+1. `Table.trace()` and `dj.Diagram.expand(seed, "up")` define the upstream view as a first-class query object.
 2. `self.upstream` exposes the per-`key` slice of that view inside `make()`.
 
 End-to-end:
@@ -319,7 +320,7 @@ class Spectrum(dj.Computed):
         ])
 ```
 
-Because every read went through `self.upstream`, every column in `Spectrum.fetch1(key)` derives from data reachable via `Diagram.trace(Spectrum & key)` — the row is reproducible from its declared upstream, and downstream tooling (row-level lineage views, CDC publishers, audit logs) can reconstruct its inputs by traversal alone.
+Because every read went through `self.upstream`, every column in `Spectrum.fetch1(key)` derives from data reachable via `(Spectrum & key).trace()` — the row is reproducible from its declared upstream, and downstream tooling (row-level lineage views, CDC publishers, audit logs) can reconstruct its inputs by traversal alone.
 
 ## Migration path
 
@@ -338,8 +339,8 @@ In 2.4, traces and `self.upstream` also include the parts of ancestor masters an
 
 ## References
 
-- Source: `src/datajoint/diagram.py` (`Diagram.expand`, `Diagram.trace`), `src/datajoint/autopopulate.py` (`AutoPopulate.upstream`). First implemented in [#1471](https://github.com/datajoint/datajoint-python/pull/1471) (trace) and [#1473](https://github.com/datajoint/datajoint-python/pull/1473) (self.upstream).
-- Issues: [#1423](https://github.com/datajoint/datajoint-python/issues/1423) (Diagram.trace), [#1424](https://github.com/datajoint/datajoint-python/issues/1424) (self.upstream), [#1481](https://github.com/datajoint/datajoint-python/issues/1481) (parts of ancestor masters).
+- Source: `src/datajoint/diagram.py` (`Diagram.expand`), `src/datajoint/table.py` (`Table.trace`), `src/datajoint/autopopulate.py` (`AutoPopulate.upstream`). First implemented in [#1471](https://github.com/datajoint/datajoint-python/pull/1471) (trace) and [#1473](https://github.com/datajoint/datajoint-python/pull/1473) (self.upstream).
+- Issues: [#1423](https://github.com/datajoint/datajoint-python/issues/1423) (upstream trace), [#1424](https://github.com/datajoint/datajoint-python/issues/1424) (self.upstream), [#1481](https://github.com/datajoint/datajoint-python/issues/1481) (parts of ancestor masters).
 - [Diagram Specification](diagram.md#traversal-specification) — the definitions of `U` and the rules it is computed by.
 - [Traversal Shape Catalog](traversal-shapes.md) — worked examples, with the rows each trace returns.
 - [Cascade Specification](cascade.md) — the downstream case of the same traversal.

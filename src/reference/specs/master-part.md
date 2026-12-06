@@ -118,10 +118,10 @@ class Session(dj.Manual):
 Each `Segment` row belongs to the session that its secondary attributes `subject_id` and `session_idx` name. Deleting the session deletes its segments, and deleting a segment with the default `part_integrity="cascade"` deletes its session, with all its parts. No other part of `Session` can reference `Segment`, because a reference would copy only `segment_id`. Changing a part's secondary foreign key to its master with `update1()` moves the row to another entity instance: it is a deliberate exception to compositional integrity, like the others listed in [§4.4](#44-breaking-integrity-ignore).
 
 !!! version-changed "Changed in 2.4"
-    A part with no required foreign key to its master is refused at declaration, and so is a part whose foreign keys to its master or to other parts of the same master can reach another entity instance ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)). Through 2.3 both were accepted. One declared earlier still loads, with a warning ([Parts declared before 2.4 that 2.4 refuses](diagram.md#parts-declared-before-24-that-24-refuses)). A part with no required foreign key to its master behaves as a plain table: deleting it with `part_integrity="cascade"` does not delete its master, and `"enforce"` never raises on its account.
+    A part with no required foreign key to its master is refused at declaration, and so is a part whose foreign keys to its master or to other parts of the same master can reach another entity instance ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)). Through 2.3 both were accepted. Schemas created before 2.4 are expected to comply with these rules; the library does not check them at run time ([Schemas created before 2.4](diagram.md#invalid-schemas-created-before-24)).
 
 !!! version-changed "Fixed in 2.4"
-    Earlier versions did not check that groups form no cycle, and accepted by mistake a part whose reference closes one ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)). 2.4 refuses it at declaration. A schema created earlier with such a cycle loads with a warning and can be repaired by dropping that part ([Invalid schemas created before 2.4](diagram.md#invalid-schemas-created-before-24)).
+    Earlier versions did not check that groups form no cycle, and accepted by mistake a part whose reference closes one ([#1619](https://github.com/datajoint/datajoint-python/issues/1619)). 2.4 refuses it at declaration. Schemas created before 2.4 are expected to comply; the library does not check them at run time ([Schemas created before 2.4](diagram.md#invalid-schemas-created-before-24)).
 
 ### 1.6 In Diagrams
 
@@ -302,11 +302,11 @@ def delete(self, part_integrity: str = "cascade", ...) -> int
 | `"ignore"` | Follow foreign keys only, and allow deleting parts without their masters. Breaks entity integrity on purpose: can split entity instances, and building the cascade logs a warning when it does; never leaves a row that references a deleted one |
 
 !!! version-changed "Changed in 2.4"
-    `delete()` defaults to `part_integrity="cascade"`, for every table, Part tables included. Through 2.3.7, it defaulted to `"enforce"`, and a delete that reached part rows without their master rows raised. From 2.4, such a delete removes the whole entity instances ([§4.5](#45-cascade-to-master-cascade)). Pass `part_integrity="enforce"` to keep the 2.3.7 refusal ([§4.3](#43-refusing-a-split-enforce)). `seed.delete()` deletes exactly what `dj.Diagram.cascade(seed)` previews.
+    `delete()` defaults to `part_integrity="cascade"`, for every table, Part tables included. Through 2.3.7, it defaulted to `"enforce"`, and a delete that reached part rows without their master rows raised. From 2.4, such a delete removes the whole entity instances ([§4.5](#45-cascade-to-master-cascade)). Pass `part_integrity="enforce"` to keep the 2.3.7 refusal ([§4.3](#43-refusing-a-split-enforce)). `seed.delete()` deletes exactly what `seed.cascade()` previews.
 
 ### 4.3 Refusing a Split (enforce)
 
-`Part.delete()` is the delete of any table: `(Session.Trial & cond).delete(part_integrity=m)` is `dj.Diagram.cascade(Session.Trial & cond, part_integrity=m).delete()`. With `"enforce"`, the cascade from part rows holds them without their master rows, since a master is never downstream of its own parts, so it raises before anything is deleted, unless the restriction selects no rows:
+`Part.delete()` is the delete of any table: `(Session.Trial & cond).delete(part_integrity=m)` is `(Session.Trial & cond).cascade(part_integrity=m).delete()`. With `"enforce"`, the cascade from part rows holds them without their master rows, since a master is never downstream of its own parts, so it raises before anything is deleted, unless the restriction selects no rows:
 
 ```python
 Session.Trial.delete(part_integrity="enforce")
@@ -328,7 +328,7 @@ A delete that starts at another table can also reach a Part table through the ca
 Going down, a master row always brings all its part rows, so a part row without its master row is the only split a cascade can make, and the only one `"enforce"` checks.
 
 !!! version-changed "Changed in 2.3.7"
-    This check compares rows and runs before deleting, in `delete()` and in the `dj.Diagram.cascade()` preview. Through 2.3.6, it ran after the deletes and compared tables, so a cascade that also deleted other rows of the master table was not caught.
+    This check compares rows and runs before deleting, in `delete()` and in the cascade preview (`Diagram.cascade()` in 2.3.7, `Table.cascade()` from 2.4). Through 2.3.6, it ran after the deletes and compared tables, so a cascade that also deleted other rows of the master table was not caught.
 
 !!! version-changed "Changed in 2.4"
     `Part.delete()` with `"enforce"` no longer raises its own error before any traversal. Through 2.3.7, it raised "Cannot delete from a Part directly", also for a restriction that selects no rows; from 2.4 the cascade raises the error above whenever the restriction selects a part row. The check runs again inside the delete's transaction, so a part row inserted concurrently cannot turn the delete into a split.
@@ -344,7 +344,7 @@ Going down, a master row always brings all its part rows, so a part row without 
 
 When the delete does split an entity instance, building its cascade logs a warning, before any row is deleted, naming each part table it splits, its master table, and the number of master rows concerned. The delete itself does not warn again ([The `"ignore"` warning](diagram.md#the-ignore-warning)).
 
-The delete is `dj.Diagram.cascade(..., part_integrity="ignore").delete()`: the cascade follows foreign keys only, so it leaves no row that references a deleted one, but it does not keep master-part groups whole.
+The delete is `seed.cascade(part_integrity="ignore").delete()`: the cascade follows foreign keys only, so it leaves no row that references a deleted one, but it does not keep master-part groups whole.
 
 !!! version-changed "Changed in 2.4"
     A cascade built with `"ignore"` can be deleted by its own `delete()`. Through 2.3.7, no diagram could be deleted.
@@ -358,7 +358,7 @@ The delete is `dj.Diagram.cascade(..., part_integrity="ignore").delete()`: the c
 
 **Behavior:** The restricted part rows identify their master rows, through the part's foreign keys to its master ([§1.5](#15-belonging-to-the-master)), and those masters join the delete. Every part row of those masters is then deleted with them, so the entire entity instance (master plus all its part rows) is deleted, not just the originally restricted part rows. A master joins only if at least one of its part rows was reached.
 
-A master is never itself a part ([§7.4](#74-avoiding-deep-nesting)), so the step does not continue upward. From 2.4, each master's group is handled once, in one pass over the diagram: every foreign key inside a group stays inside one entity instance. A group declared before 2.4 whose parts reference other entity instances of the same master is repeated until no new master rows are added ([Parts declared before 2.4 that 2.4 refuses](diagram.md#parts-declared-before-24-that-24-refuses)). The [Cascade Specification](cascade.md#part_integrity-modes) gives the exact rows.
+A master is never itself a part ([§7.4](#74-avoiding-deep-nesting)), so the step does not continue upward. From 2.4, each master's group is handled once, in one pass over the diagram: every foreign key inside a group stays inside one entity instance. The [Cascade Specification](cascade.md#part_integrity-modes) gives the exact rows.
 
 ### 4.6 Behavior Matrix
 
@@ -536,5 +536,5 @@ class TrialEvent(dj.Manual):  # Not a Part, but references Trial
 | Error | Cause | Solution |
 |-------|-------|----------|
 | "Cannot drop Part directly" | Called Part.drop() with part_integrity="enforce" | Drop master table, or use part_integrity="ignore" |
-| "Attempt to delete part table ... before its master ..." | With part_integrity="enforce", a cascade, from a part table or any other table, reaches part rows without their master rows. Raised while `dj.Diagram.cascade()` is built, so `delete()` raises before anything is deleted. Through 2.3.7, `Part.delete()` raised "Cannot delete from a Part directly" instead | Delete from the master, or drop part_integrity="enforce": the default, "cascade", deletes the whole instances ("ignore" splits them) |
-| "part_integrity="enforce": the expansion holds rows of the master ... without all of their part rows ..." | With part_integrity="enforce", `expand(seed, "up")` or `trace()` reaches master rows without all of their part rows | Use part_integrity="cascade", the default of `trace()` |
+| "Attempt to delete part table ... before its master ..." | With part_integrity="enforce", a cascade, from a part table or any other table, reaches part rows without their master rows. Raised while the cascade (`Table.cascade()`) is built, so `delete()` raises before anything is deleted. Through 2.3.7, `Part.delete()` raised "Cannot delete from a Part directly" instead | Delete from the master, or drop part_integrity="enforce": the default, "cascade", deletes the whole instances ("ignore" splits them) |
+| "part_integrity="enforce": the expansion holds rows of the master ... without all of their part rows ..." | With part_integrity="enforce", `expand(seed, "up")` or `Table.trace()` reaches master rows without all of their part rows | Use part_integrity="cascade", the default of `Table.trace()` |

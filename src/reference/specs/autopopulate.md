@@ -357,7 +357,7 @@ def make(self, key):
     self.insert1({**key, "spectrum": compute_spectrum(samples, rate)})
 ```
 
-DataJoint 2.3 introduced `self.upstream` (and the underlying [`Diagram.trace`](diagram.md)) to make this convention easy to follow and to inspect. The framework does not enforce it at runtime, so keeping reads within the upstream cone remains the pipeline author's responsibility; a `make()` that reads outside it produces results the pipeline cannot reproduce.
+DataJoint 2.3 introduced `self.upstream` (and the underlying upward trace, now [`Table.trace()`](diagram.md#tabletrace)) to make this convention easy to follow and to inspect. The framework does not enforce it at runtime, so keeping reads within the upstream cone remains the pipeline author's responsibility; a `make()` that reads outside it produces results the pipeline cannot reproduce.
 
 `self.upstream` behavior:
 
