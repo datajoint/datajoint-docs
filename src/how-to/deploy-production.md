@@ -90,6 +90,28 @@ class NewTable(dj.Manual):
 NewTable()  # Creates the table
 ```
 
+### Jobs Tables
+
+!!! version-changed "Changed in 2.4"
+    Jobs tables are declared with their tables and are never created when `populate()` runs.
+
+Declaring an auto-populated (Ingest or Compute) table also declares its jobs table
+(`~~table_name`), in the same step. `populate(reserve_jobs=True)` and `Table.jobs` never create
+a table, so the processes that run `populate()` need no privilege to create tables (see
+[datajoint-python#1649](https://github.com/datajoint/datajoint-python/issues/1649)). If a jobs
+table is missing, they raise `DataJointError`.
+
+Tables declared before 2.4 may have no jobs tables yet. Declare the missing ones once, when the
+schema is set up, with a login that can create tables:
+
+```python
+schema = dj.Schema('myproject_ephys', create_tables=True)
+schema.declare_jobs()  # declares the missing jobs tables, returns them
+```
+
+`schema.declare_jobs()` declares nothing when every jobs table exists, so it is safe to run on
+every setup. See [Declaring jobs tables](../reference/specs/autopopulate.md#declaring-jobs-tables).
+
 ## Use Schema Name Prefixes
 
 When multiple projects share a database server, give the schemas of each project a common prefix to avoid naming collisions and organize schemas.

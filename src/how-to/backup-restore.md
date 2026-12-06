@@ -151,7 +151,7 @@ mysql -h host -u user -p -e "SET FOREIGN_KEY_CHECKS=0; SOURCE backup.sql; SET FO
 
 ### Jobs Tables
 
-Jobs tables (`~~table_name`) are recreated automatically. You can exclude them:
+Jobs tables (`~~table_name`) hold job state, not results, so you can exclude them from a backup:
 
 ```bash
 # Exclude jobs tables from backup
@@ -160,6 +160,16 @@ mysqldump -h host -u user -p database_name \
     --ignore-table=database_name.~~table2 \
     > backup.sql
 ```
+
+After restoring a backup made without them, declare the jobs tables again. DataJoint 2.4 does
+not create a missing jobs table when `populate(reserve_jobs=True)` runs; it raises `DataJointError` instead. Run
+this once per schema, with a login that can create tables:
+
+```python
+schema.declare_jobs()  # declares the missing jobs tables, returns them
+```
+
+See [Declaring jobs tables](../reference/specs/autopopulate.md#declaring-jobs-tables).
 
 ### Blob Data
 
