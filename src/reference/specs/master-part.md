@@ -13,11 +13,11 @@ Master-Part relationships model compositional data where a master entity contain
 
 ### 1.1 Master Table
 
-Any table class (`Manual`, `Lookup`, `Imported`, `Computed`) can serve as a master:
+Any table class (`Lookup`, `Entry`, `Ingest`, `Compute`) can serve as a master:
 
 ```python
 @schema
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     subject_id : varchar(16)
     session_idx : int16
@@ -32,7 +32,7 @@ Part tables are nested classes inheriting from `dj.Part`:
 
 ```python
 @schema
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     subject_id : varchar(16)
     session_idx : int16
@@ -88,7 +88,7 @@ The usual form puts `-> master` in the part's primary key. A part can also have 
 
 ```python
 @schema
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     subject_id : varchar(16)
     session_idx : int16
@@ -136,13 +136,13 @@ Each `Segment` row belongs to the session that its secondary attributes `subject
 Master-Part relationships enforce **compositional integrity**:
 
 1. **Existence**: Parts cannot exist without their master
-2. **Cohesion**: Parts should be deleted/dropped with their master
+2. **Cohesion**: Parts are deleted with their master; dropping a master drops its parts
 3. **Atomicity**: Master and parts form a logical unit
 4. **Transitive completeness**: a dependency on the master is a dependency on all of its parts
 
-For Computed and Imported tables, a master and its parts are inserted
+For Compute and Ingest tables, a master and its parts are inserted
 atomically: `populate()` wraps each `make()` call in a transaction, so the
-master and all of its parts commit together or not at all. For Manual
+master and all of its parts commit together or not at all. For Entry
 master-part sets this atomicity is a convention rather than an enforced
 guarantee — insert the master and its parts within a single transaction
 (`with schema.connection.transaction:`) to preserve it. Deletion cascades in either
@@ -199,12 +199,12 @@ with schema.connection.transaction:
     Session.Trial.insert(trials_data)
 ```
 
-### 3.3 Computed Tables with Parts
+### 3.3 Compute Tables with Parts
 
 In `make()` methods, use `self.insert1()` for master and `self.PartName.insert()` for parts:
 
 ```python
-class ProcessedSession(dj.Computed):
+class ProcessedSession(dj.Compute):
     definition = """
     -> Session
     ---
@@ -229,7 +229,7 @@ class ProcessedSession(dj.Computed):
 
 #### Parts carry new dimensions
 
-An auto-populated master introduces new dimensions only through its parts. A `Computed` or `Imported` table's primary key comes entirely from its dependencies, because `populate()` calls `make()` once per key of its key source. When one `make()` call produces several results that each need an identifier, that identifier goes in a part table, and the master row records the call as a whole.
+An auto-populated master introduces new dimensions only through its parts. A `Compute` or `Ingest` table's primary key comes entirely from its dependencies, because `populate()` calls `make()` once per key of its key source. When one `make()` call produces several results that each need an identifier, that identifier goes in a part table, and the master row records the call as a whole.
 
 The master row is also what records that the computation ran. A computation that yields zero items still inserts its master row, with no part rows. If the items were stored in the master table itself, a call that yields none would leave no row, and its key would be computed again on every `populate()`.
 
@@ -240,7 +240,7 @@ A part's key does one of two things:
 
 ```python
 @schema
-class Detection(dj.Computed):
+class Detection(dj.Compute):
     definition = """
     -> Image
     ---
@@ -258,7 +258,7 @@ class Detection(dj.Computed):
 
 
 @schema
-class Analysis(dj.Computed):
+class Analysis(dj.Compute):
     definition = """
     -> Recording
     """
@@ -373,30 +373,30 @@ A master is never itself a part ([§7.4](#74-avoiding-deep-nesting)), so the ste
 
 ## 5. Drop Operations
 
+Drop is a schema operation: it removes tables, with their definitions and all their rows. It takes no `part_integrity` argument. Dropping a table drops every table that references it, directly or through other tables, and the master-part groups follow from that rule.
+
 ### 5.1 Drop Master
 
-Dropping a master table also drops all its part tables:
+Dropping a master table also drops all its part tables, since every part references its master:
 
 ```python
 Session.drop()  # Drops Session AND Session.Trial
 ```
 
-### 5.2 Drop Part Directly
+### 5.2 Drop Part
 
-Part tables cannot be dropped directly by default:
+A part table can be dropped like any other table. `Part.drop()` drops the part and every table that references it:
 
 ```python
-Session.Trial.drop()
-# DataJointError: Cannot drop a Part directly. Drop master instead,
-# or use part_integrity='ignore' to force.
-
-# Override with part_integrity="ignore"
-Session.Trial.drop(part_integrity="ignore")
+Session.Trial.drop()  # Drops Session.Trial and the tables that reference it; Session stays
 ```
 
-Dropping a part table with `"ignore"` removes every row of the part and keeps every master row, so it too breaks entity integrity on purpose. Use it only when you intend to remove the part from its master's entities; like a delete with `"ignore"` ([§4.4](#44-breaking-integrity-ignore)), it is a deliberate exception to the pipeline's integrity rules, for the pipeline's overall QA process to review.
+The master and its other parts stay. Each master row loses its rows in that part: the group loses a part, which is a change of the schema, not a split of entity instances. A part of another master that references the dropped table is dropped alone, in the same way, and its own group loses a part. With `safemode` on, `drop()` asks for confirmation, as for any table.
 
-**Note:** `part_integrity="cascade"` is not supported for drop (too destructive).
+Dropping a part of an auto-populated (Ingest or Compute) master is allowed. The master rows were computed together with the dropped part rows, so the stored results should be recomputed: delete the master rows and populate them again, or drop the master too. This rule is not final; the alternative is to refuse dropping such a part unless the master is dropped with it.
+
+!!! version-changed "Changed in 2.4"
+    `drop()` and `Part.drop()` take no `part_integrity` argument. Through 2.3.7, `Part.drop()` raised unless called with `part_integrity="ignore"`.
 
 ### 5.3 Schema Drop
 
@@ -468,7 +468,7 @@ Session.aggr(
 ### 7.2 Naming Conventions
 
 ```python
-class Master(dj.Manual):
+class Master(dj.Entry):
     class Detail(dj.Part):      # Singular, descriptive
         ...
     class Items(dj.Part):       # Or plural for collections
@@ -480,7 +480,7 @@ class Master(dj.Manual):
 Include minimal additional keys beyond master reference:
 
 ```python
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     session_id : int64
     ---
@@ -503,13 +503,13 @@ Part tables cannot have their own parts. For hierarchical data:
 ```python
 # Instead of nested parts, use separate tables with FKs
 @schema
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """..."""
     class Trial(dj.Part):
         definition = """..."""
 
 @schema
-class TrialEvent(dj.Manual):  # Not a Part, but references Trial
+class TrialEvent(dj.Entry):  # Not a Part, but references Trial
     definition = """
     -> Session.Trial
     event_idx : int16
@@ -535,6 +535,5 @@ class TrialEvent(dj.Manual):  # Not a Part, but references Trial
 
 | Error | Cause | Solution |
 |-------|-------|----------|
-| "Cannot drop Part directly" | Called Part.drop() with part_integrity="enforce" | Drop master table, or use part_integrity="ignore" |
 | "Attempt to delete part table ... before its master ..." | With part_integrity="enforce", a cascade, from a part table or any other table, reaches part rows without their master rows. Raised while the cascade (`Table.cascade()`) is built, so `delete()` raises before anything is deleted. Through 2.3.7, `Part.delete()` raised "Cannot delete from a Part directly" instead | Delete from the master, or drop part_integrity="enforce": the default, "cascade", deletes the whole instances ("ignore" splits them) |
 | "part_integrity="enforce": the expansion holds rows of the master ... without all of their part rows ..." | With part_integrity="enforce", `expand(seed, "up")` or `Table.trace()` reaches master rows without all of their part rows | Use part_integrity="cascade", the default of `Table.trace()` |

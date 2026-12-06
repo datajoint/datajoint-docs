@@ -145,14 +145,14 @@ Subject.insert1({"subject_id": 1, "unknown_field": "x"}, ignore_extra_fields=Tru
 
 ### 2.6 Auto-Populated Tables
 
-Computed and Imported tables normally only accept inserts from their `make()` method:
+Compute and Ingest tables (formerly Computed and Imported) normally only accept inserts from their `make()` method:
 
 ```python
 # Raises DataJointError by default
-ComputedTable.insert1({"key": 1, "result": 42})
+ComputeTable.insert1({"key": 1, "result": 42})
 
 # Explicit override
-ComputedTable.insert1({"key": 1, "result": 42}, allow_direct_insert=True)
+ComputeTable.insert1({"key": 1, "result": 42}, allow_direct_insert=True)
 ```
 
 ### 2.7 Chunked Insertion
@@ -269,12 +269,12 @@ Session.update1({"session_id": 5, "notes": "Excluded from analysis"})
 **Inappropriate (use delete + insert + populate instead):**
 ```python
 # DON'T: Update source data that affects computed results
-Trial.update1({"trial_id": 1, "stimulus": "new_stim"})  # Computed tables now stale!
+Trial.update1({"trial_id": 1, "stimulus": "new_stim"})  # Compute tables now stale!
 
 # DO: Delete and recompute
 (Trial & {"trial_id": 1}).delete()  # Cascades to computed tables
 Trial.insert1({"trial_id": 1, "stimulus": "new_stim"})
-ComputedResults.populate()
+ComputeResults.populate()
 ```
 
 **On a part table:** a part may reference its master through a secondary foreign key, as in `segment_id : uuid` followed by `---` and `-> master` ([Master-Part](master-part.md#15-belonging-to-the-master)). `update1()` can change such a foreign key, or a secondary foreign key to another part of the same master, and so move the row to another entity instance: the part row leaves one master's set of parts and joins another's. Only that row moves: no other part of the same master can reference a part that carries the master's key among its secondary attributes ([Schema rules](diagram.md#schema-rules-at-declaration)). Like `part_integrity="ignore"` on a delete ([4](#4-delete-operations)), this bypasses compositional integrity, and is a deliberate exception for the pipeline's overall QA process to review. To move a member from one entity to another, delete both entities and insert them again.
@@ -517,7 +517,7 @@ Part tables are inserted via their master:
 
 ```python
 @schema
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     session_id : int
     ---

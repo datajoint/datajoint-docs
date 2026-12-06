@@ -12,7 +12,7 @@ Each shape has a tiny schema, a few rows, one or more seeds, and the exact rows 
 - **Directions.** *down* is `dj.Diagram.expand(seed, "down")`, which equals `seed.cascade()` for a table or a restricted table. *up* is `dj.Diagram.expand(seed, "up")`, which equals `seed.trace()`. *down, then up* is `dj.Diagram.expand(dj.Diagram.expand(seed, "down"), "up")`, the region an export takes, `U(D(S))`; there is no direction `"both"`. All three use `part_integrity="cascade"`, the default of `expand()`, `Table.cascade()`, and `Table.trace()`.
 - **Modes.** The group shapes also give the rows with `part_integrity="enforce"` and `"ignore"`, which follow foreign keys only (`D1` and `U1`), in both directions. With `"enforce"`, the expansion raises when those rows split an entity instance: downward, when they hold a part row without its master row; upward, when they hold a master row without all of its part rows ([`part_integrity` in each direction](diagram.md#part_integrity-in-each-direction)). Every downward result without `max_steps`, in every mode, can be deleted. `"ignore"` breaks entity integrity on purpose: the shapes show where it splits an instance, marked *Warns*, which is exactly where `"enforce"` raises in *down* and *up*; an expansion that splits an instance logs a warning while it is built ([The `"ignore"` warning](diagram.md#the-ignore-warning)); use it only when you intend to split a master from its parts.
 - **Bounds.** The B shapes, and some rows of K7, pass `max_steps` ([Bounded expansions](diagram.md#bounded-expansions-max_steps)), written as, for example, *down, `max_steps=1`*.
-- **Schemas.** Each shape is its own schema, declared with `schema = dj.Schema(...)`; table names repeat across shapes. Tables are `dj.Manual` unless the shape says otherwise.
+- **Schemas.** Each shape is its own schema, declared with `schema = dj.Schema(...)`; table names repeat across shapes. Tables are `dj.Entry` unless the shape says otherwise.
 - **Rows** are written as primary-key tuples, in the order of the primary key. When a column outside the primary key matters, it follows a semicolon: `(1, 2; NULL)` is a row with primary key `(1, 2)` whose foreign-key column is NULL.
 - **Results** list every table in the diagram's [table-level node set](diagram.md#the-table-level-node-set). *none* means the table is a node with zero rows.
 
@@ -56,14 +56,14 @@ Each shape has a tiny schema, a few rows, one or more seeds, and the exact rows 
 
 ```python
 @schema
-class Subject(dj.Manual):
+class Subject(dj.Entry):
     definition = """
     subject_id : int32
     """
 
 
 @schema
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     -> Subject
     session_id : int32
@@ -93,7 +93,7 @@ class Rig(dj.Lookup):
 
 
 @schema
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     session_id : int32
     ---
@@ -117,14 +117,14 @@ class Session(dj.Manual):
 
 ```python
 @schema
-class Subject(dj.Manual):
+class Subject(dj.Entry):
     definition = """
     subject_id : int32
     """
 
 
 @schema
-class Surgery(dj.Manual):
+class Surgery(dj.Entry):
     definition = """
     -> Subject
     surgery_id : int32
@@ -132,7 +132,7 @@ class Surgery(dj.Manual):
 
 
 @schema
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     -> Subject
     session_id : int32
@@ -160,14 +160,14 @@ class Session(dj.Manual):
 
 ```python
 @schema
-class Neuron(dj.Manual):
+class Neuron(dj.Entry):
     definition = """
     neuron_id : int32
     """
 
 
 @schema
-class Input(dj.Manual):
+class Input(dj.Entry):
     definition = """
     -> Neuron.proj(source_id="neuron_id")
     input_id : int32
@@ -194,14 +194,14 @@ class Input(dj.Manual):
 
 ```python
 @schema
-class Neuron(dj.Manual):
+class Neuron(dj.Entry):
     definition = """
     neuron_id : int32
     """
 
 
 @schema
-class Synapse(dj.Manual):
+class Synapse(dj.Entry):
     definition = """
     -> Neuron
     -> Neuron.proj(target_id="neuron_id")
@@ -225,14 +225,14 @@ class Synapse(dj.Manual):
 
 ```python
 @schema
-class Subject(dj.Manual):
+class Subject(dj.Entry):
     definition = """
     subject_id : int32
     """
 
 
 @schema
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     -> Subject
     session_id : int32
@@ -240,7 +240,7 @@ class Session(dj.Manual):
 
 
 @schema
-class Implant(dj.Manual):
+class Implant(dj.Entry):
     definition = """
     -> Subject
     implant_id : int32
@@ -248,7 +248,7 @@ class Implant(dj.Manual):
 
 
 @schema
-class Recording(dj.Manual):
+class Recording(dj.Entry):
     definition = """
     -> Session
     -> Implant
@@ -277,14 +277,14 @@ class Recording(dj.Manual):
 
 ```python
 @schema
-class Lab(dj.Manual):
+class Lab(dj.Entry):
     definition = """
     lab_id : int32
     """
 
 
 @schema
-class Rig(dj.Manual):
+class Rig(dj.Entry):
     definition = """
     rig_id : int32
     ---
@@ -293,7 +293,7 @@ class Rig(dj.Manual):
 
 
 @schema
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     -> Lab
     session_id : int32
@@ -326,7 +326,7 @@ A session belongs to a lab through its primary key and uses a rig, which may bel
 
 ```python
 @schema
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     session_id : int32
     """
@@ -339,7 +339,7 @@ class Session(dj.Manual):
 
 
 @schema
-class Review(dj.Manual):
+class Review(dj.Entry):
     definition = """
     -> Session
     review_id : int32
@@ -365,22 +365,22 @@ The same seed in each `part_integrity` mode:
 |---|---|---|
 | `"cascade"` | The *down* rows above | The *up* rows above |
 | `"enforce"` | Raises: `D1` is `Session.Trial`: (1, 2), a part row without its master, session 1 | Raises: `U1` holds session 1 without its trial (1, 1) |
-| `"ignore"` | Warns. `Session.Trial`: (1, 2) | Warns. `Session.Trial`: (1, 2)<br>`Session`: 1 |
+| `"ignore"` | Warns. `Session.Trial`: (1, 2)<br>`Session`: none | Warns. `Session.Trial`: (1, 2)<br>`Session`: 1 |
 
-`(Session.Trial & {"trial_id": 2}).delete()` uses the default, `"cascade"`, and deletes the *down* rows: session 1, both its trials, and review (1, 1). With `part_integrity="enforce"` it raises before deleting anything, as it did by default through 2.3.7; with `part_integrity="ignore"` building the cascade warns, and the delete removes trial (1, 2) only, and leaves session 1 with trial (1, 1). With `"ignore"`, the only node downward is `Session.Trial`, because the node set has no group step; upward, the nodes are `Session.Trial` and `Session`.
+`(Session.Trial & {"trial_id": 2}).delete()` uses the default, `"cascade"`, and deletes the *down* rows: session 1, both its trials, and review (1, 1). With `part_integrity="enforce"` it raises before deleting anything, as it did by default through 2.3.7; with `part_integrity="ignore"` building the cascade warns, and the delete removes trial (1, 2) only, and leaves session 1 with trial (1, 1). With `"ignore"`, the nodes downward are `Session.Trial` and `Session`, which holds no rows: foreign keys alone do not reach it, but a diagram's tables are always whole groups ([Whole groups](diagram.md#whole-groups)). `Review` is not a node, because the node set takes no group step from `Session`. Upward, the nodes are `Session.Trial` and `Session`.
 
 ### G2. Part-of-part with two chains
 
 ```python
 @schema
-class Ext(dj.Manual):
+class Ext(dj.Entry):
     definition = """
     ext_id : int32
     """
 
 
 @schema
-class Master(dj.Manual):
+class Master(dj.Entry):
     definition = """
     master_id : int32
     """
@@ -424,16 +424,16 @@ The same seeds in each `part_integrity` mode:
 | `part_integrity` | *down* from `Ext & {"ext_id": 1}` | *up* from `Master.P & {"master_id": 1, "p_id": 100}` |
 |---|---|---|
 | `"cascade"` | The *down* rows above | The *up* rows above |
-| `"enforce"` | Raises: `D1` holds Q (1, 10), reached through `ext_id`, without master 1, which is not a node | The *up* rows above. Does not raise: P (1, 100) reaches Q (1, 10) and master 1 by foreign keys, and they are all of master 1's part rows |
-| `"ignore"` | Warns. `Ext`: 1<br>`Master.Q`: (1, 10)<br>`Master.P`: (1, 100), (2, 200) | The *up* rows above. No warning |
+| `"enforce"` | Raises: `D1` holds Q (1, 10), reached through `ext_id`, without master 1, whose node holds no rows | The *up* rows above. Does not raise: P (1, 100) reaches Q (1, 10) and master 1 by foreign keys, and they are all of master 1's part rows |
+| `"ignore"` | Warns. `Ext`: 1<br>`Master.Q`: (1, 10)<br>`Master.P`: (1, 100), (2, 200)<br>`Master`: none | The *up* rows above. No warning |
 
-Downward with `"ignore"`, `Ext` 1 reaches Q (1, 10) and P (2, 200), and Q (1, 10) reaches P (1, 100); `Master` is not a node, since it is not a descendant of `Ext`.
+Downward with `"ignore"`, `Ext` 1 reaches Q (1, 10) and P (2, 200), and Q (1, 10) reaches P (1, 100); `Master` is a node that holds no rows: it is not a descendant of `Ext`, and it is a node only because its group is.
 
 ### G3. A second, renamed foreign key to its own master
 
 ```python
 @schema
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     session_id : int32
     """
@@ -458,7 +458,7 @@ class Session(dj.Manual):
 
 ```python
 @schema
-class Run(dj.Manual):
+class Run(dj.Entry):
     definition = """
     run_id : int32
     """
@@ -489,21 +489,21 @@ A `Carry` row of one run would reference a `Step` row of an earlier run. `Carry`
 
 ```python
 @schema
-class EphysSource(dj.Manual):
+class EphysSource(dj.Entry):
     definition = """
     ephys_id : int32
     """
 
 
 @schema
-class ImagingSource(dj.Manual):
+class ImagingSource(dj.Entry):
     definition = """
     imaging_id : int32
     """
 
 
 @schema
-class Recording(dj.Manual):
+class Recording(dj.Entry):
     definition = """
     recording_id : int32
     """
@@ -524,7 +524,7 @@ class Recording(dj.Manual):
 
 
 @schema
-class Analysis(dj.Manual):
+class Analysis(dj.Entry):
     definition = """
     -> Recording
     """
@@ -560,15 +560,15 @@ In each `part_integrity` mode:
 |---|---|---|
 | `"cascade"` | The second row above | The first row above |
 | `"enforce"` | Raises: `D1` holds `Recording.Ephys`: 2 without recording 2 | Raises: `U1` holds recording 1 without its part row `Recording.Ephys`: 1 |
-| `"ignore"` | Warns. `EphysSource`: 2<br>`Recording.Ephys`: 2 | Warns. `Analysis`: 1<br>`Recording`: 1 |
+| `"ignore"` | Warns. `EphysSource`: 2<br>`Recording.Ephys`: 2<br>`Recording`: none<br>`Recording.Imaging`: none | Warns. `Analysis`: 1<br>`Recording`: 1<br>`Recording.Ephys`: none<br>`Recording.Imaging`: none |
 
-`(EphysSource & {"ephys_id": 2}).delete()` uses the default, `"cascade"`, and deletes the rows of the `"cascade"` row: the source, the whole of recording 2, and its analysis. With `part_integrity="enforce"`, it raises before deleting anything, because the part row would go without its master. With `"ignore"`, building the cascade warns, and the delete removes the source and the part row, and leaves recording 2 with no source and its analysis in place. Upward, a trace with `"ignore"` stops at `Recording`: `EphysSource` is not a node, so `trace[EphysSource]` raises. This is the shape that makes `"cascade"` the default of `Table.trace()`.
+`(EphysSource & {"ephys_id": 2}).delete()` uses the default, `"cascade"`, and deletes the rows of the `"cascade"` row: the source, the whole of recording 2, and its analysis. With `part_integrity="enforce"`, it raises before deleting anything, because the part row would go without its master. With `"ignore"`, building the cascade warns, and the delete removes the source and the part row, and leaves recording 2 with no source and its analysis in place. Upward, a trace with `"ignore"` stops at `Recording`: its parts are nodes that hold no rows, because the group is taken whole, and `EphysSource` is not a node, so `trace[EphysSource]` raises. This is the shape that makes `"cascade"` the default of `Table.trace()`.
 
 ### G6. A part with no required foreign key to its master
 
 ```python
 @schema
-class Probe(dj.Manual):
+class Probe(dj.Entry):
     definition = """
     probe_id : int32
     """
@@ -594,7 +594,7 @@ The part-of-part shape of [#1429](https://github.com/datajoint/datajoint-python/
 
 ```python
 @schema
-class Master(dj.Manual):
+class Master(dj.Entry):
     definition = """
     master_id : int32
     """
@@ -613,7 +613,7 @@ class Master(dj.Manual):
 
 
 @schema
-class Report(dj.Manual):
+class Report(dj.Entry):
     definition = """
     -> Master
     report_id : int32
@@ -642,7 +642,7 @@ In each `part_integrity` mode, from the same seed:
 |---|---|---|
 | `"cascade"` | The *down* rows above | The *up* rows above |
 | `"enforce"` | Raises: `D1` is part B row (1, 10, 100), without master 1 | Raises: `U1` holds master 1 without part A row (1, 11) and part B row (1, 11, 110) |
-| `"ignore"` | Warns. `Master.PartB`: (1, 10, 100) | Warns. `Master.PartB`: (1, 10, 100)<br>`Master.PartA`: (1, 10)<br>`Master`: 1 |
+| `"ignore"` | Warns. `Master.PartB`: (1, 10, 100)<br>`Master`: none<br>`Master.PartA`: none | Warns. `Master.PartB`: (1, 10, 100)<br>`Master.PartA`: (1, 10)<br>`Master`: 1 |
 
 `(Master.PartB & {"part_b_id": 100}).delete()` uses the default, `"cascade"`, and deletes the *down* rows: the whole of master 1's instance and its report. With `part_integrity="enforce"`, it raises before deleting anything, naming `Master.PartB` and `Master`, as in [G1](#g1-part-to-master-lift). Upward with `"ignore"`, part B row (1, 10, 100) reaches its master through part A row (1, 10), along its chain of required foreign keys.
 
@@ -650,7 +650,7 @@ In each `part_integrity` mode, from the same seed:
 
 ```python
 @schema
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     session_id : int32
     """
@@ -673,7 +673,7 @@ Each comparison would relate its session to a reference session. Both foreign ke
 
 ```python
 @schema
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     session_id : int32
     """
@@ -707,7 +707,7 @@ In each `part_integrity` mode, from the seed `Session.Segment & {"segment_id": 1
 |---|---|---|
 | `"cascade"` | The *down* rows above | The *up* rows above |
 | `"enforce"` | Raises: `D1` is segment 10, without session 1 | Raises: `U1` holds session 1 without segment 11 |
-| `"ignore"` | Warns. `Session.Segment`: 10 | Warns. `Session.Segment`: 10<br>`Session`: 1 |
+| `"ignore"` | Warns. `Session.Segment`: 10<br>`Session`: none | Warns. `Session.Segment`: 10<br>`Session`: 1 |
 
 No other part of `Session` can reference `Session.Segment`: a foreign key to it would copy only `segment_id`, map no attribute onto the master's key, and could point to a segment of another session, so the declaration is refused ([X3](#x3-part-references-that-leave-the-entity-instance-refused-at-declaration)). A table outside the group may reference it.
 
@@ -721,7 +721,7 @@ K1 to K8 share one schema:
 
 ```python
 @schema
-class Subject(dj.Manual):
+class Subject(dj.Entry):
     definition = """
     subject_id : int32
     ---
@@ -730,7 +730,7 @@ class Subject(dj.Manual):
 
 
 @schema
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     -> Subject
     session_id : int32
@@ -740,7 +740,7 @@ class Session(dj.Manual):
 
 
 @schema
-class Trial(dj.Manual):
+class Trial(dj.Entry):
     definition = """
     -> Session
     trial_id : int32
@@ -748,7 +748,7 @@ class Trial(dj.Manual):
 
 
 @schema
-class Flag(dj.Manual):
+class Flag(dj.Entry):
     definition = """
     flag_id : int32
     ---
@@ -909,8 +909,8 @@ The schema and rows of [G1](#g1-part-to-master-lift). The seed is `seed = Sessio
 |---|---|
 | `dj.Diagram.expand(seed, "down", max_steps=0)` | `Session.Trial`: (1, 1), (1, 2)<br>`Session`: 1 |
 | `dj.Diagram.expand(seed, "down", max_steps=1)` | `Session.Trial`: (1, 1), (1, 2)<br>`Session`: 1<br>`Review`: (1, 1) |
-| `dj.Diagram.expand(seed, "down", max_steps=0, part_integrity="ignore")` | Warns. `Session.Trial`: (1, 2) |
-| `dj.Diagram.expand(seed, "down", max_steps=1, part_integrity="ignore")` | Warns. `Session.Trial`: (1, 2) |
+| `dj.Diagram.expand(seed, "down", max_steps=0, part_integrity="ignore")` | Warns. `Session.Trial`: (1, 2)<br>`Session`: none |
+| `dj.Diagram.expand(seed, "down", max_steps=1, part_integrity="ignore")` | Warns. `Session.Trial`: (1, 2)<br>`Session`: none |
 | `dj.Diagram.expand(Session & {"session_id": 1}, "down", max_steps=0, part_integrity="enforce")` | `Session`: 1<br>`Session.Trial`: (1, 1), (1, 2) |
 | `dj.Diagram.expand(Session & {"session_id": 1}, "down", max_steps=1, part_integrity="enforce")` | `Session`: 1<br>`Session.Trial`: (1, 1), (1, 2)<br>`Review`: (1, 1) |
 | `dj.Diagram.expand(seed, "up", max_steps=0, part_integrity="enforce")` | Raises: session 1 without its trial (1, 1) |
@@ -930,7 +930,7 @@ lab = dj.Schema("shapes_lab")
 
 
 @lab
-class Subject(dj.Manual):
+class Subject(dj.Entry):
     definition = """
     subject_id : int32
     """
@@ -941,7 +941,7 @@ analysis = dj.Schema("shapes_analysis")
 
 
 @analysis
-class Score(dj.Manual):
+class Score(dj.Entry):
     definition = """
     -> Subject
     score_id : int32
@@ -967,7 +967,7 @@ This is not a schema to traverse: it breaks a rule of every DataJoint schema, th
 
 ```python
 @schema
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     session_id : int32
     """
@@ -980,7 +980,7 @@ class Session(dj.Manual):
 
 
 @schema
-class Review(dj.Manual):
+class Review(dj.Entry):
     definition = """
     -> Session
     """
@@ -990,7 +990,7 @@ Later, a new part is added to `Session` that references `Review`:
 
 ```python
 @schema
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     session_id : int32
     """
@@ -1015,14 +1015,14 @@ class Session(dj.Manual):
 
 ```python
 @schema
-class Rig(dj.Manual):
+class Rig(dj.Entry):
     definition = """
     rig_id : int32
     """
 
 
 @schema
-class Protocol(dj.Manual):
+class Protocol(dj.Entry):
     definition = """
     protocol_id : int32
     """
@@ -1038,7 +1038,7 @@ Later, a new part is added to `Rig` that references `Protocol`:
 
 ```python
 @schema
-class Rig(dj.Manual):
+class Rig(dj.Entry):
     definition = """
     rig_id : int32
     """

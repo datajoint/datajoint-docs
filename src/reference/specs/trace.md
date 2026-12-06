@@ -119,8 +119,8 @@ Requesting a table that is not a node of the trace raises `DataJointError`. A no
 |---|---|
 | `trace.counts()` | `dict[str, int]` mapping each node's full table name (e.g. `` `imaging`.`subject` ``) to its row count. Includes the seed. Mirror of `cascade.counts()`. Counts all nodes in one transaction, against one snapshot; inside a transaction that is already open, such as in `make()`, it reads in that transaction ([`counts()`](diagram.md#counts)). From 2.4; through 2.3.7, one query per node, with no transaction of its own. |
 | `iter(trace)` | Iterate over pre-restricted `FreeTable`s in topological order (parents first). |
-| `trace.prune()` | Remove nodes with zero rows (from 2.4; through 2.3.7 it raised on traces). The result is not closed upward ([`prune()`](diagram.md#prune)). |
-| `trace.remove(X)` | Take the tables of `X`, a table, a schema, a module, or another diagram, out of the diagram; they hold no rows and are not drawn. No data is deleted. The result is not closed upward ([`remove()`](diagram.md#remove)). New in 2.4. |
+| `trace.prune()` | Remove the master-part groups in which no node holds rows (from 2.4; through 2.3.7 it raised on traces). The result is not closed upward ([`prune()`](diagram.md#prune)). |
+| `trace.remove(X)` | Take the whole master-part groups of the tables of `X`, a table, a schema, a module, or another diagram, out of the diagram; they hold no rows and are not drawn. No data is deleted. When it removes a table, the result is not closed upward ([`remove()`](diagram.md#remove)). New in 2.4. |
 | `trace1 + trace2` | The union of their rows, table by table: the trace of both seeds ([T2](diagram.md#derived-results)). Any two diagrams combine this way ([Union and intersection](diagram.md#union-and-intersection)). Through 2.3.7, the right operand's rows were dropped. |
 | `trace1 * trace2` | The intersection of their rows, table by table, over the tables both reach: the rows both seeds depend on. Through 2.3.7, the right operand's rows were dropped. |
 | `trace1 - trace2` | The difference of their rows, table by table ([Difference](diagram.md#difference)). Through 2.3.7, it removed every table of `trace2`, whatever rows it held. |
@@ -137,13 +137,13 @@ import datajoint as dj
 schema = dj.Schema("imaging")
 
 @schema
-class Subject(dj.Manual):
+class Subject(dj.Entry):
     definition = """
     subject_id : int32
     """
 
 @schema
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     -> Subject
     session_id : int32
@@ -152,14 +152,14 @@ class Session(dj.Manual):
     """
 
 @schema
-class Scan(dj.Imported):
+class Scan(dj.Ingest):
     definition = """
     -> Session
     scan_id : int32
     """
 
 @schema
-class ExtractTraces(dj.Computed):
+class ExtractTraces(dj.Compute):
     definition = """
     -> Scan
     ---
@@ -167,7 +167,7 @@ class ExtractTraces(dj.Computed):
     """
 
 @schema
-class Summary(dj.Computed):
+class Summary(dj.Compute):
     definition = """
     -> ExtractTraces
     ---
@@ -208,7 +208,7 @@ trace[EphysSource]         # the source that produced recording 1
 
 Before invoking `make(self, key)`, the framework records the current key but defers constructing the trace. The trace is built the first time `make()` accesses `self.upstream`, and memoized for the rest of the call; `make()` implementations that never read `self.upstream` never build it. Both the key and the memoized trace are cleared after `make()` returns (including when it raises).
 
-The row for `key` does not exist yet while `make()` runs, so `self.upstream` cannot be a trace of `self & key`, which selects nothing. It is built from the rows that the new row will reference through its primary key. Let `S_k` be, for each foreign key `e` in the table's primary key, the parent row `P_e & relabel_e(key)` (the key's values renamed onto `P_e`'s primary key). Then
+`make()` may read from the upstream cone of the entire row it inserts, not just of its primary key: the upward closure of every row outside the new entity instance that the new row and its parts reference. Some of those references are known before `make()` runs, through the primary key; the others, the **made references**, `make()` chooses (see [Made references](#made-references) below). The row for `key` does not exist yet while `make()` runs, so `self.upstream` cannot be a trace of `self & key`, which selects nothing. It starts from the rows that the new row will reference through its primary key. Let `S_k` be, for each foreign key `e` in the table's primary key, the parent row `P_e & relabel_e(key)` (the key's values renamed onto `P_e`'s primary key). Then
 
 ```
 self.upstream = U(S_k) = ⋃ over primary foreign keys e of  (P_e & relabel_e(key)).trace()
@@ -225,7 +225,7 @@ Once built, the trace is reused for the remainder of the call. The underlying SQ
 
 ### What it returns
 
-`self.upstream[T]` returns table `T` pre-restricted to its rows in `U(S_k)`: the rows that the current `key` depends on. All `QueryExpression` operators work; the standard fetch API (`fetch`, `fetch1`, `to_arrays`, `to_dicts`, `to_pandas`) is fully supported.
+`self.upstream[T]` returns table `T` pre-restricted to its rows in `U(S_k)`, and in the upstream of the made references fixed so far ([Made references](#made-references)): the rows that the current `key` depends on. All `QueryExpression` operators work; the standard fetch API (`fetch`, `fetch1`, `to_arrays`, `to_dicts`, `to_pandas`) is fully supported.
 
 An entity instance in `U(S_k)` is whole. If a primary-key parent is a part row, for example `-> Segmentation.Cell`, then `self.upstream[Segmentation.Cell]` returns every cell of that segmentation, not only the referenced one, because the new row depends on the segmentation as a whole. Read the referenced row as `self.upstream[Segmentation.Cell] & key`.
 
@@ -240,7 +240,34 @@ A table in this set can hold zero rows for a key; indexing it returns an empty e
 
 - tables outside this set;
 - `self`'s own table and parts, which `make()` writes. Read nothing from them in `make()`;
-- tables reached only through `self`'s secondary foreign keys, or through its parts' references to tables other than `self` and its parts, and the tables above them. These are **made references**: `make()` chooses their values, so they are not known before it runs. Read such a table by its declared key, `(Model & {"model_id": model_id}).fetch1()`, and store that key in the new row, which then references the row it read. The error message says so.
+- tables reachable only through made references whose values are not fixed yet ([Made references](#made-references)). The error names the reference; the result is not an empty expression.
+
+### Made references
+
+The **made references** are the rows outside the new entity instance that the new row and its parts reference other than through the primary key: the targets of `self`'s secondary foreign keys, and of its parts' foreign keys to tables outside the group, a part's primary foreign keys beyond its master included. `make()` chooses their values, so they are not known before it runs. The rows `make()` may read are the upstream cone of the whole row:
+
+```
+cone = U(S_k) ∪ U(made references)
+```
+
+The design below is proposed; the name of the fetch call and its details are not final. `self.upstream[T]` serves `U(S_k)` together with the upstream of every made reference fixed so far in the call. A made reference is fixed in one of three ways:
+
+1. **Fetched by declared key.** `self.upstream.fetch1(Model, {"model_id": model_id})` returns the one row of `Model` whose declared primary key, or a declared unique key, equals the given values, and raises `DataJointError` if no row matches. For a nullable reference, `make()` may store NULL instead, and the stored NULL records the miss. The call then adds the upstream of that row to `self.upstream`.
+2. **Computed or copied.** `make()` computes the value from rows already read, from code, or from a random draw, or copies it from a row already read, and stores it; the foreign key checks it at insert. To read above it, `make()` registers it with the same call.
+3. **Chosen among parts.** `make()` chooses among the part rows of a master already in `self.upstream`.
+
+A made reference justifies no read made before its value is fixed. Searching a table to choose a reference, such as a restriction that picks the best match, an ordering with a limit, or a test that nothing matches, is not a fetch by declared key: its answer depends on rows it did not find, which nothing in the stored row records.
+
+```python
+def make(self, key):
+    params = self.upstream[Params].fetch1()           # a primary-key parent: in U(S_k)
+    # Model is a made reference (a secondary foreign key of this table): fix it first
+    model = self.upstream.fetch1(Model, {"model_id": params["model_id"]})
+    layers = self.upstream[Architecture].fetch1("layers")  # a parent of Model: now served
+    self.insert1({**key, "model_id": model["model_id"], "score": score(model, layers)})
+```
+
+The library does not enforce the contract; `self.upstream` makes following it the easy path. Open questions: the name of the fetch call; whether declared unique keys are accepted besides primary keys; whether a table reachable only through unfixed made references raises (as written) or returns an empty result. See [`self.upstream`](diagram.md#selfupstream) in the Diagram specification.
 
 ### Examples
 
@@ -290,7 +317,7 @@ End-to-end:
 import datajoint as dj
 
 @schema
-class Spectrum(dj.Computed):
+class Spectrum(dj.Compute):
     definition = """
     -> Recording
     ---
@@ -330,7 +357,7 @@ Teams adopt the read surface incrementally:
 2. **Start using `self.upstream` in new `make()` implementations.** Reads become ergonomic; nothing else changes.
 3. **Migrate existing `make()` implementations** as opportunity allows. Replace `(Upstream & key).fetch(...)` with `self.upstream[Upstream].fetch(...)`. No semantic difference — but the read is now visibly confined to the declared upstream.
 
-In 2.4, traces and `self.upstream` also include the parts of ancestor masters and the tables reached through them. Code that relied on `trace[T]` raising for such a table now receives its rows. Code that read a table above a made reference through `self.upstream` now gets an error that points to a read by declared key.
+In 2.4, traces and `self.upstream` also include the parts of ancestor masters and the tables reached through them. Code that relied on `trace[T]` raising for such a table now receives its rows. Code that read a table above a made reference through `self.upstream` now gets an error that names the reference, until the reference is fixed, as proposed under [Made references](#made-references).
 
 ## What is not in this specification
 
