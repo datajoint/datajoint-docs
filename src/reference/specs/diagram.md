@@ -85,7 +85,7 @@ Diagrams support set algebra for combining and filtering. Each operator applies 
 | `diag1 * diag2` | Intersection: the nodes of both | Intersection: the rows both operands' nodes hold (AND) | `dj.Diagram(schema1) * dj.Diagram(schema2)` |
 | `diag1 - diag2` | Difference: the nodes of `diag1`, less each node that `diag2` holds with no restriction | Difference: the rows `diag1`'s node holds and `diag2`'s node does not (AND NOT) | `dj.Diagram(schema) - dj.Diagram(Lookup)` |
 
-The operators are `+` (union), `*` (intersection), and `-` (difference). In `d + X` and `d - X`, `X` is anything the [constructor](#constructor) accepts, and `d + X` is `d + dj.Diagram(X)`, `d - X` is `d - dj.Diagram(X)`. Any other query expression raises in both, as it does in the constructor. A number is never an operand: `d + n` and `d - n` for an integer `n` are removed in 2.4 and raise `DataJointError`, with a message that gives the replacement, `dj.Diagram.expand(d, "down", max_steps=n)` or `dj.Diagram.expand(d, "up", max_steps=n)` ([Removed in 2.4: `d + n` and `d - n`](#removed-in-24-d-n-and-d-n)).
+The operators are `+` (union), `*` (intersection), and `-` (difference). In `d + X` and `d - X`, `X` is anything the [constructor](#constructor) accepts, and `d + X` is `d + dj.Diagram(X)`, `d - X` is `d - dj.Diagram(X)`. Any other query expression raises in both, as it does in the constructor. A number is never an operand: `d + x` and `d - x` raise `DataJointError` for any number `x`, `True` and `False` included. For an integer `n`, `d + n` and `d - n` are removed in 2.4, and the message names the replacement, `dj.Diagram.expand(d, "down", max_steps=n)` or `dj.Diagram.expand(d, "up", max_steps=n)` ([Removed in 2.4: `d + n` and `d - n`](#removed-in-24-d-n-and-d-n)).
 
 For diagrams whose nodes hold all rows, such as schema diagrams, the row columns change nothing: the operators combine the tables shown. For diagrams built by `expand()`, `+`, `*`, and `-` combine the rows table by table ([Union and intersection](#union-and-intersection), [Difference](#difference)), and the results that can be deleted are listed under [Closed downward](#closed-downward).
 
@@ -879,7 +879,7 @@ The rows deleted are the rows the preview holds, unless the data change in betwe
 
 ### Expanded diagrams
 
-A diagram returned by `expand()`, `cascade()`, or `trace()` is an **expanded diagram**. `cascade(seed, part_integrity="cascade")` is an alias of `expand(seed, "down", part_integrity=part_integrity)`, with the same default, so `cascade(seed)` is `expand(seed, "down")`. `trace(seed, part_integrity="cascade")` is an alias of `expand(seed, "up", part_integrity=part_integrity)`. `d + n` and `d - n`, the bounded expansions of 2.3.7, are removed; use `expand(d, "down", max_steps=n)` and `expand(d, "up", max_steps=n)` ([Removed in 2.4: `d + n` and `d - n`](#removed-in-24-d-n-and-d-n)).
+A diagram returned by `expand()`, `cascade()`, or `trace()` is an **expanded diagram**. `cascade(seed, part_integrity="cascade")` is an alias of `expand(seed, "down", part_integrity=part_integrity)`, with the same default, so `cascade(seed)` is `expand(seed, "down")`. `trace(seed, part_integrity="cascade")` is an alias of `expand(seed, "up", part_integrity=part_integrity)`. `d + n` and `d - n`, the bounded expansions of 2.3.7, are removed; use `dj.Diagram.expand(d, "down", max_steps=n)` and `dj.Diagram.expand(d, "up", max_steps=n)` ([Removed in 2.4: `d + n` and `d - n`](#removed-in-24-d-n-and-d-n)).
 
 The direction is an argument of the construction only. The diagram that `expand()` returns is a [value](#operators) like any other: a set of nodes, each holding rows. It keeps no direction, and no operator depends on one. Its nodes are the [table-level node set](#the-table-level-node-set) of the seed's tables, within `max_steps` when it is given, and a node may hold zero rows.
 
@@ -958,7 +958,7 @@ A node removed and a node kept with no rows hold the same rows, none; they diffe
 
 **Tables and restricted tables.** `d - X`, for a table or a restricted table `X`, is `d - dj.Diagram(X)`, so only `X`'s table changes: `d - (T & cond)` removes from `T`'s node the rows `cond` selects, and `d - T` removes all of `T`'s rows, and its node. A chain such as `d - ((T & cond_a) - cond_b)` removes the rows the chain selects.
 
-**No number operand.** `-` is only the difference. `d - n` for an integer `n` raises `DataJointError`, with a message that gives the replacement, `dj.Diagram.expand(d, "up", max_steps=n)` ([Removed in 2.4: `d + n` and `d - n`](#removed-in-24-d-n-and-d-n)). Through 2.3.7, `d - n` was a bounded expansion upstream, unrelated to `d - T` although the two looked alike.
+**No number operand.** `-` is only the difference. `d - x` raises `DataJointError` for any number `x`; for an integer `n`, the message names the replacement, `dj.Diagram.expand(d, "up", max_steps=n)` ([Removed in 2.4: `d + n` and `d - n`](#removed-in-24-d-n-and-d-n)). Through 2.3.7, `d - n` was a bounded expansion upstream, unrelated to `d - T` although the two looked alike.
 
 **Identities.** For any diagrams `d`, `d1`, `d2`, and `d3`, these hold for nodes and rows alike, except where noted:
 
@@ -1177,14 +1177,14 @@ The [Traversal Shape Catalog](traversal-shapes.md) gives the exact rows for each
 !!! version-deprecated "Removed in 2.4"
     `d + n` and `d - n` for an integer `n`; use `dj.Diagram.expand(d, "down", max_steps=n)` and `dj.Diagram.expand(d, "up", max_steps=n)`.
 
-`d + n` and `d - n` for an integer `n` are removed in 2.4, with no deprecation period, as `restrict()` is. Through 2.3.7, `d + n` added the tables within `n` levels downstream, and `d - n` the tables within `n` levels upstream. In 2.4, both raise `DataJointError`, and the message gives the exact replacement for the call, for example:
+`d + n` and `d - n` for an integer `n` are removed in 2.4, with no deprecation period, like `restrict()`. Through 2.3.7, `d + n` added the tables within `n` levels downstream, and `d - n` the tables within `n` levels upstream. In 2.4, both raise `DataJointError`, and the message names the `expand()` call that replaces it, with the caller's `n` and direction. The library cannot know the caller's variable name, so the message shows a placeholder for the diagram, for example:
 
 ```text
-Diagram + 2 is removed in DataJoint 2.4. Use dj.Diagram.expand(d, "down", max_steps=2).
-Diagram - 1 is removed in DataJoint 2.4. Use dj.Diagram.expand(d, "up", max_steps=1).
+Diagram + 2 is removed in DataJoint 2.4. Use dj.Diagram.expand(<diagram>, "down", max_steps=2).
+Diagram - 1 is removed in DataJoint 2.4. Use dj.Diagram.expand(<diagram>, "up", max_steps=1).
 ```
 
-The wording is not final. Numbers are never operands of diagram operators: `+` is the union, `*` the intersection, and `-` the difference, and `d + Table`, `d - Table`, `d - (Table & cond)`, and the operators between two diagrams are unchanged by the removal.
+The wording is not final. Any other number, `True` and `False` included, also raises `DataJointError`, with no replacement to name. Numbers are never operands of diagram operators: `+` is the union, `*` the intersection, and `-` the difference, and `d + Table`, `d - Table`, `d - (Table & cond)`, and the operators between two diagrams are unchanged by the removal.
 
 | 2.3.7 | 2.4 |
 |---|---|
