@@ -94,7 +94,7 @@ cascade.delete(verify=True, prompt=False)   # a separate step, checked against t
 !!! version-changed "Changed in 2.4"
     Through 2.3.7, the preview also read, while it was built, the keys of every lifted master and of every seed restricted by a subquery. From 2.4 only the delete materializes them.
 
-Its nodes are every table the cascade can reach, including tables with zero matching rows. `prune()` and `remove()` take tables out only of a copy, which is not closed downward and cannot be deleted, and delete no data: a table empty when the preview is built can gain rows before the delete runs. The counts of a preview equal the counts the delete then removes, unless the data change in between.
+Its nodes are every table the cascade can reach, including tables with zero matching rows. `prune()` and `remove()` take tables out only of a copy, which is not closed downward and cannot be deleted, and delete no data. `remove()` is refused because a delete must keep every table it can reach; `prune()`, because a table empty when the preview is built can gain rows before the delete runs. The counts of a preview equal the counts the delete then removes, unless the data change in between.
 
 ## Delete execution
 

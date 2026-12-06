@@ -97,7 +97,7 @@ Diagrams support set algebra for combining and filtering. Each operator applies 
 
 The operators are `+` (union), `*` (intersection), and `-` (difference). In `d + X` and `d - X`, `X` is anything the [constructor](#constructor) accepts, and `d + X` is `d + dj.Diagram(X)`, `d - X` is `d - dj.Diagram(X)`. Any other query expression raises in both, as it does in the constructor. A number is never an operand: `d + x` and `d - x` raise `DataJointError` for any number `x`, `True` and `False` included. For an integer `n`, `d + n` and `d - n` are removed in 2.4, and the message names the replacement, `dj.Diagram.expand(d, "down", max_steps=n)` or `dj.Diagram.expand(d, "up", max_steps=n)` ([Removed in 2.4: `d + n` and `d - n`](#removed-in-24-d-n-and-d-n)).
 
-For diagrams whose nodes hold all rows, such as schema diagrams, `+` and `*` combine the tables shown, and `-` keeps the tables of its left operand, leaving the tables it shares with its right operand with no rows. `-` acts on rows only and never removes a node; [`remove()`](#remove) and [`prune()`](#prune) are the only ways to drop nodes, and neither deletes data. For diagrams built by `expand()`, `+`, `*`, and `-` combine the rows table by table ([Union and intersection](#union-and-intersection), [Difference](#difference)), and the results that can be deleted are listed under [Closed downward](#closed-downward).
+For diagrams whose nodes hold all rows, such as schema diagrams, `+` and `*` combine the tables shown, and `-` keeps the tables of its left operand, leaving the tables it shares with its right operand with no rows. `-` acts on rows only and never removes a node; `*` keeps only the tables of both operands; [`remove()`](#remove) and [`prune()`](#prune) take tables out of one diagram, and neither deletes data. For diagrams built by `expand()`, `+`, `*`, and `-` combine the rows table by table ([Union and intersection](#union-and-intersection), [Difference](#difference)), and the results that can be deleted are listed under [Closed downward](#closed-downward).
 
 ### Common Patterns
 
@@ -435,7 +435,7 @@ Takes tables out of the diagram. A removed table is no longer a node: it holds n
 
 - `X` is a table, which removes that table, or another diagram, which removes every table that diagram includes, whatever rows it holds there.
 - A restricted table raises `DataJointError`: `remove()` acts on whole tables. To take some rows out of a node, use the difference, `d - (T & cond)` ([Difference](#difference)).
-- A table that is not a node of `diag` changes nothing.
+- A table that is not a node of `diag` takes out no node and no rows. The result is still neither closed downward nor closed upward: these properties are tracked from how a diagram is built, not read from its nodes ([Design Principles](#design-principles)).
 
 `remove()` changes only the diagram. It never deletes data: the rows of a removed table stay in the database, and the diagram no longer includes them.
 
@@ -460,7 +460,7 @@ dj.Diagram.expand(Subject, "down").remove(dj.Diagram(analysis))
 diag.prune()
 ```
 
-Removes every table that holds no rows: `diag.prune()` is `diag.remove(...)` of the nodes whose count is zero ([`remove()`](#remove)). `prune()` queries the database for the counts; no table or data is modified. A node that holds all rows is removed when its table is empty. `remove()` and `prune()` are the only operations that remove nodes: `-` removes rows, never nodes ([Difference](#difference)).
+Removes every table that holds no rows: `diag.prune()` is `diag.remove(...)` of the nodes whose count is zero ([`remove()`](#remove)). `prune()` queries the database for the counts; no table or data is modified. A node that holds all rows is removed when its table is empty. `-` removes rows, never nodes ([Difference](#difference)); `*` keeps only the tables of both operands; `remove()` and `prune()` take tables out of one diagram.
 
 **Returns:** a new `Diagram` without the empty nodes. As for `remove()`, the result is not [closed downward](#closed-downward), so its `delete()` raises: a delete must keep every table it can reach, because a table that is empty when the diagram is built can gain rows before the delete runs.
 
@@ -1089,16 +1089,16 @@ The rows deleted are the rows the preview holds, unless the data change in betwe
 !!! note "Not normative"
     This note describes how the engine holds a diagram. The definitions above are normative; this is one way to meet them.
 
-The schema does not change during diagram operations ([Traversal specification](#traversal-specification)), so every diagram on a connection shares one graph: the tables of the loaded schemas and their foreign keys. A diagram does not hold a graph of its own. It holds one mapping from full table name to restriction condition. Its keys are the tables in the diagram, its nodes; the value is the node's restriction, `True` for a node that holds all rows. A table that is not a key holds no rows.
+The schema does not change during diagram operations ([Traversal specification](#traversal-specification)), so every diagram on a connection shares one graph: the tables of the loaded schemas and their foreign keys. A diagram does not hold a graph of its own. It holds one mapping from full table name to restriction condition. Its keys are the tables in the diagram, its nodes; the value is the node's restriction, `True` for a node that holds all rows. A table that is not a key holds no rows. The conditions refer to the [plan](#the-plan)'s definitions by handle, so removing a key never removes a definition that another key's condition refers to. Besides the mapping, a diagram keeps the rest of [what it carries](#what-a-diagram-carries): the closure flags with their reason, the plan, the collapse marks, and the last `counts()`.
 
 The operators and methods act on the mapping:
 
 - `remove(X)` deletes the keys of `X`'s tables;
 - `d1 + d2` takes the keys of either, with the OR of the two conditions for a key in both;
 - `d1 * d2` keeps the keys in both, with the AND of the two conditions;
-- `d1 - d2` keeps the keys of `d1`, each with `r1 AND (r2) IS NOT TRUE`;
+- `d1 - d2` keeps the keys of `d1`, with `r1 AND (r2) IS NOT TRUE` for a key also in `d2`; other keys keep `r1`;
 - `prune()` deletes the keys of the tables that hold no rows;
-- drawing draws exactly the keys, with the foreign keys between them from the shared graph.
+- drawing draws exactly the keys, with the foreign keys between them from the shared graph, subject to the collapse marks and master-part grouping.
 
 Loading a schema during an expansion, such as a downstream schema the process had not activated ([Unloaded schemas](#unloaded-schemas)), adds its tables to the shared graph. Diagrams built earlier do not have them as keys, so they hold no rows of them. Combining two diagrams built on different connections raises `DataJointError`.
 

@@ -957,7 +957,7 @@ In the fourth row, the trace is the seed alone, subjects 1 and 2, since `Subject
 
 In the fifth row, flag 3's `subject_id` is NULL. The difference removes the rows the restricted table holds, flag 1, and only those, so flag 3 stays. The sixth row is the anti-restriction of the table, which negates the condition's text: `NOT (subject_id = 1)` is NULL on flag 3, not true, so flag 3 is dropped. The two differ only on rows where the condition tests a NULL.
 
-In the last three rows, `dj.Diagram(Trial)` holds all rows of `Trial`, so the difference leaves `Trial` as a node that holds no rows; `-` never removes a node. Through 2.3.7, `dj.Diagram(schema) - Trial` removed the node. `prune()` removes it, together with any other node that holds no rows; here every other table has rows. `remove(Trial)` takes `Trial` out directly, whatever rows it holds, and is the 2.4 form of the 2.3.7 idiom. None of them deletes data.
+In the two rows before the last, `dj.Diagram(Trial)` holds all rows of `Trial`, so the difference leaves `Trial` as a node that holds no rows; `-` never removes a node. Through 2.3.7, `dj.Diagram(schema) - Trial` removed the node. `prune()` removes it, together with any other node that holds no rows; here every other table has rows. In the last row, `remove(Trial)` takes `Trial` out directly, whatever rows it holds, and is the 2.4 form of the 2.3.7 idiom. None of them deletes data.
 
 ---
 
