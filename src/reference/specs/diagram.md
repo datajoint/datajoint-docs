@@ -518,7 +518,7 @@ Each iteration yields a `FreeTable` restricted to the node's rows, once for each
 ## Traversal specification
 
 !!! version-added "New in 2.4"
-    This section is the normative definition of `Diagram.expand()`, its shorthands `Table.cascade()` and `Table.trace()`, and `self.upstream`, whose keyed reads follow paths of the same steps, through foreign keys and entity instances. The test suite checks the engine against an executable copy of these definitions, and the [Traversal Shape Catalog](traversal-shapes.md) works through one example per schema shape.
+    This section is the normative definition of `Diagram.expand()`, its shorthands `Table.cascade()` and `Table.trace()`, and `self.upstream`, whose keyed reads are upward expansions. The test suite checks the engine against an executable copy of these definitions, and the [Traversal Shape Catalog](traversal-shapes.md) works through one example per schema shape.
 
 The definitions are about rows. The computation is about tables and restrictions, and must select the same rows.
 
@@ -681,48 +681,55 @@ The delete decides nothing about entity integrity that the cascade has not alrea
 | Form | Returns |
 |---|---|
 | `self.upstream[X]` | `X`, with no restriction |
-| `self.upstream[X, key]` | `X` restricted to the rows that `key` reaches along the paths upward from `T` or its parts to `X`, through foreign keys and entity instances |
-| `self.upstream[X, key, via]` | the same, along the paths that pass through `via` |
+| `self.upstream[X, key]` | the rows of `X` that the rows `key` names, through the foreign keys of `T` and of its parts, depend on: the rows of `X` in their upward expansion |
 
 `X` may be:
 
-- **a table class**, such as `Session`, or a table object with no restriction, such as `Session()`;
+- **a table class**, such as `Session`, or a table object with no restriction, such as `Session()`. A restricted table, such as `Session & key`, is refused with `DataJointError`: the restriction comes from `key`;
 - **an attribute name**, a `str` such as `"session_date"`. It names the one table of `C` where that attribute originates: the table that declares it itself, not one that inherits it through a foreign key. The table is found from the attribute lineage that the library records ([Semantic Matching](semantic-matching.md)). For an attribute without a lineage record, such as a secondary attribute that no foreign key supplies, or any attribute of a schema without lineage records, it is the table whose heading has the attribute and none of whose foreign keys supplies it. When no table of `C`, or more than one, declares the attribute, the call raises `DataJointError` that lists the candidates.
 
 The result is an instance of the user's class for `X` when that class can be found, and otherwise a `FreeTable`. It is a query expression like any other: every fetch method works on it (`fetch1()`, `fetch()`, `to_dicts()`, `to_arrays()`, `to_pandas()`, `keys()`, iteration, `len()`), and so does every query operator. Neither form assumes one row, and neither raises for an empty result: `self.upstream[X, key]` selects whatever rows `key` reaches, possibly none, and a fetch reports an empty result as it does for any query.
 
 Both forms raise `DataJointError` for `T` and its parts, which `make()` writes, and for a table outside `C`.
 
-##### Following paths upward
+##### Keyed reads
 
-`key` is a `dict`, usually the key passed to `make()`. It may be extended with values of `T`'s secondary foreign-key attributes, or with values of attributes of one of `T`'s parts, such as the value `make()` chose for a secondary reference.
+`key` is a `dict`, usually the key passed to `make()`. It may be extended with values of `T`'s secondary foreign-key attributes, or with values of attributes of one of `T`'s parts, such as the value `make()` chose for a secondary reference. It may also be narrowed to the attributes of one foreign key ([Two references to the same table](#two-references-to-the-same-table)).
 
-A **path** from `T` to `X` starts at `T` or at one of `T`'s parts, `T0`, and moves upward by the steps that [`dj.Diagram.expand(seed, "up")`](#closures) takes, with its default `part_integrity="cascade"`:
+**Definition.** The **references** of `T` are its foreign keys, in the primary key or among the secondary attributes, renamed or not, and the foreign keys of `T`'s parts, other than those to `T` and to other parts of `T`. Let `e1, e2, …` be the references whose attributes `key` gives in full, each with a value other than `None`. Each `ei` leads from `T` or one of its parts to a table `Pi`, and `ki` is the dict on `Pi` that pairs `Pi`'s attributes with the values `key` gives for `ei`, through the foreign key's attribute map, renamed references included. Then
 
-- a **foreign-key step**, from a child to its parent across a foreign key, as in [R1, up](#up-from-a-child-to-a-parent), between two tables that do not belong to the same group;
-- an **instance step**, inside the group of an upstream master, where a master row and its part rows form one [entity instance](#parts-and-entity-instances): from a part to its master, along the part's route, as the [lift](#r2-the-master-lift) follows it, one step per anchor; and from the master to one of its parts, as the [re-expansion](#r2-the-master-lift) follows it.
+```python
+self.upstream[X, key] == (
+    dj.Diagram.expand(P1 & k1, "up") + dj.Diagram.expand(P2 & k2, "up") + ...
+)[X]
+```
 
-Entity instances are taken whole, as the upward expansion takes them. A path that reaches a part by a foreign-key step continues to its master by instance steps, so the rows it holds in every member of the group are all the rows of the instances it reaches, not only the part rows the foreign key named. From the master, the path may go to any part of the group, and from any member it continues upward through that member's own foreign keys to tables outside the group. So a part of an upstream master, and a table that only a part of an upstream master references, can be read with a key, like any other table of `C`.
+In words: take the rows that `key` names through the references it gives, and return the rows of `X` among those rows and the rows they depend on. A reference with an attribute that `key` leaves out, or gives as `None`, adds no term. An attribute of `key` that belongs to no reference it gives restricts nothing: with `{"session_id": 5, "trial_id": 3}`, the read of `Session.Trial` holds every trial of session 5. To narrow a result further, restrict it, as in [Reading within the contract](#reading-within-the-contract).
 
-A path moves between two members of a group only through instance steps, part to master and master to part. A foreign key between two members of an upstream group is not a step of a path, whether it lies on a part's route or off it ([Parts and entity instances](#parts-and-entity-instances)): the instance steps already reach every member of the instance, as the upward expansion with `"cascade"` does. A part's reference off its route to a sibling part therefore adds no path of its own. A path passes each table at most once, and, since the [graph of groups](#derived-results) is acyclic, it enters each group at most once.
+**Computation.** By additivity ([T2](#derived-results)), the sum is one upward expansion of the union of the seeds, and that is how the library computes it: one [diagram seed](#diagram-seeds) with a node for each referenced table, restricted to the dicts of the references to it, and one call to `dj.Diagram.expand(seed, "up")`, with its default `part_integrity="cascade"`. Every rule of the upward expansion applies unchanged: [R1, up](#up-from-a-child-to-a-parent) across foreign keys, renamed or not; the [master lift and re-expansion](#r2-the-master-lift) inside the group of an upstream master, so entity instances are taken whole and a part of an upstream master, or a table that only such a part references, is read with the key like any other table of `C`; and the [computation](#computation) of the restrictions as subqueries. So a keyed read agrees with the upward expansion by construction. Building the expansion reads no rows, so indexing reads nothing from the database.
 
-Each path compiles into a query, step by step. The state at each table is either a dict or a restriction by subquery:
+**Errors.** A keyed read raises `DataJointError` only for reasons that depend on the schema and on which attributes `key` gives, never on the rows:
 
-1. The starting state is `key`, as a dict on `T0`.
-2. Across a foreign key `e` from a child `Ci` to a parent `Pi`, while the state is a dict that gives a value for every attribute of `e` in `Ci`, the next state is again a dict: the parent's attributes paired with those values through `attr_map_e`, renamed references included.
-3. Across an instance step, the same rule holds with the pairs of attributes the step follows. From a part to its anchor, they pair the part's anchor attributes with the anchor's primary key: while the dict gives every anchor attribute, the next state is a dict on the anchor. From a master to a part, they pair the master's primary key with the attributes of the part that carry it: while the dict gives only attributes of the master's primary key, the next state is a dict on those attributes of the part. A part whose anchor is another part is reached from the master through its anchors, one step per anchor.
-4. Once a step's attributes are not all in the dict, the path continues by restriction by subquery for the rest of its steps: `Pi & (Ci restricted).proj(parent_attr="child_attr", …)` across a foreign key or up to a master or anchor, and `Part & (Master restricted).proj(part_attr="master_attr", …)` down to a part, mapping the attributes through the pairs of the step.
-5. A path whose first foreign key has attributes that `key` does not give is dropped.
+- `X` is `T` or one of its parts, or a table outside `C`, as for `self.upstream[X]`;
+- `key` gives no reference in full: the error names each reference of `T` and of its parts, and its attributes;
+- `X` is in `C` but not in the expansion of the references that `key` gives: the error names the references whose expansion would reach `X`, and their attributes, such as the secondary reference that `make()` chose and did not add to `key`.
 
-Two paths are **the same** when they select the rows of `X` the same way: from the same dict, or, once they restrict by subquery, from the same columns of the rows of the same table, restricted the same way. A path that restricts by subquery keeps its form across a foreign key whose attributes all lie in the attributes the path already carries onto the current table, its primary key; only a foreign key through other attributes, such as a secondary reference, starts a new subquery from the rows reached. So a diamond through primary keys counts as one path, both while the state is a dict and after a secondary reference, and so do two paths that reach the same master rows, one through the master and one through one of its parts. The library finds the distinct paths over the graph of tables, by keeping one entry per table and state, and does not enumerate every path.
+A read whose references name no existing row, or whose expansion holds no row of `X`, returns an empty result.
 
-- **One distinct path:** `self.upstream[X, key]` returns `X` restricted by it.
-- **No usable path:** it raises `DataJointError` that names the attributes `key` would have to give, the attributes of the first foreign key of each path to `X`.
-- **More than one distinct path:** it raises `DataJointError` that lists the paths, with their tables, their instance steps, and their renamed attributes (the first five, and how many more there are), and says how to choose one. A third item chooses: `self.upstream[X, key, via]`, where `via` is a table of `C`, or a tuple of them, that the path must pass through, a master or a part on the path included, or the name of an attribute of `T` or of one of its parts that the path's first foreign key must hold, such as a renamed reference `"pre_session"`.
+##### Two references to the same table
 
-**Agreement with the upward expansion.** A keyed read selects rows of the upward closure. Let `seed` be the rows that `key` names in the tables that `T` and its parts reference, through the foreign keys whose attributes `key` gives in full, as a diagram seed, the union of one restricted table per such foreign key. When exactly one distinct path leads from `T` to `X`, `self.upstream[X, key]` selects the same rows of `X` as `dj.Diagram.expand(seed, "up")[X]`, for a key whose referenced rows exist, as the key of `make()` does. With several distinct paths, the upward expansion holds the rows of all of them, and `self.upstream` raises instead of choosing. The test suite checks this agreement on every schema it uses.
+When `T` references a table through two foreign keys, such as `-> Session.proj(pre_session="session_id")` and `-> Session.proj(post_session="session_id")`, the key of `make()` gives both, and a keyed read holds the union: `self.upstream[Session, key]` holds both sessions, and `self.upstream[Animal, key]` the animals of both. To read one, pass a key with only the attributes of that reference:
 
-**Example.** A session references its animal through a secondary attribute:
+```python
+pre = self.upstream[Session, {"pre_session": key["pre_session"]}].fetch1()
+pre_animal = self.upstream[Animal, {"pre_session": key["pre_session"]}].fetch1()
+```
+
+Both readings stay within the row's upstream: the union holds what the row depends on through both references, and the narrowed read what it depends on through one. This is the only case where two readings of "the rows for this key" diverge in practice, because the code of `make()` gives the two references different roles. Other routes to the same table add only rows the row's lineage really depends on: two routes through primary keys, such as a diamond, reach the same rows, and two parts of an upstream master that reference the same table give the rows of the whole entity instance, which the row depends on as a whole. When a table above `T`, rather than `T` itself, references a table twice, a keyed read holds the rows of both references, and `make()` selects one by restricting the result with a value it has read, such as `self.upstream[Animal, key] & {"animal_id": pair["animal_a"]}`.
+
+##### Examples
+
+**A secondary reference upstream.** A session references its animal through a secondary attribute:
 
 ```python
 @schema
@@ -751,11 +758,9 @@ class Activity(dj.Compute):
     """
 ```
 
-In `Activity.make(key)`, `key` is `{"session_id": 5}`. `Animal & key` restricts by no attribute of `Animal`, so it selects every animal. `self.upstream[Animal, key]` follows `Activity -> Session -> Animal`: the first step keeps a dict, `{"session_id": 5}` on `Session`; `animal_id` is not in it, so the second step restricts by subquery, `Animal & (Session & {"session_id": 5}).proj("animal_id")`, and selects the session's animal. `self.upstream["species", key]` names the same table, and selects the same row.
+In `Activity.make(key)`, `key` is `{"session_id": 5}`. `Animal & key` restricts by no attribute of `Animal`, so it selects every animal. `self.upstream[Animal, key]` is `dj.Diagram.expand(Session & {"session_id": 5}, "up")[Animal]`: session 5 and the animal it references, compiled as `Animal & (Session & {"session_id": 5}).proj("animal_id")`. `self.upstream["species", key]` names the same table, and selects the same row.
 
-Two references to the same table make two paths. With `-> Session.proj(pre_session="session_id")` and `-> Session.proj(post_session="session_id")` in a table's primary key, `self.upstream[Animal, key]` raises and lists both paths, and `self.upstream[Animal, key, "pre_session"]` selects the animal of the earlier session.
-
-**Example with instance steps.** Sessions follow protocols, a protocol's steps use devices, and a session's trials are parts of the session:
+**Entity instances upstream.** Sessions follow protocols, a protocol's steps use devices, and a session's trials are parts of the session:
 
 ```python
 @schema
@@ -810,25 +815,25 @@ class SessionSummary(dj.Compute):
     """
 ```
 
-In `SessionSummary.make(key)`, `key` is `{"session_id": 5}`:
+In `SessionSummary.make(key)`, `key` is `{"session_id": 5}`, and the seed is `Session & {"session_id": 5}`:
 
-- `self.upstream[Session.Trial, key]` follows `SessionSummary -> Session`, then the instance step from `Session` to its part `Trial`. The state is the dict `{"session_id": 5}` on `Session`, and it stays a dict on `Session.Trial`, which carries `session_id`: the result is `Session.Trial & {"session_id": 5}`, every trial of session 5.
-- `self.upstream[Device, key]` follows `SessionSummary -> Session -> Protocol`, then the instance step from `Protocol` to `Protocol.Step`, then `Protocol.Step -> Device`. `protocol_id` is a secondary attribute of `Session`, so the step to `Protocol` restricts by subquery; the instance step passes that restriction onto `Protocol.Step`'s `protocol_id`, and the last step reads the devices of those steps, `Device & (Protocol.Step & (Session & {"session_id": 5}).proj("protocol_id")).proj("device_id")`. `Device` is reached only through a part of an upstream master, and is read with the key like any other table of `C`.
+- `self.upstream[Session.Trial, key]`: the expansion takes the entity instance of session 5 whole, so it holds every trial of session 5, `Session.Trial & {"session_id": 5}`.
+- `self.upstream[Device, key]`: session 5 references its protocol through a secondary attribute; the expansion takes that protocol's entity instance whole, with all its steps, and the devices those steps reference: `Device & (Protocol.Step & (Session & {"session_id": 5}).proj("protocol_id")).proj("device_id")`. `Device` is reached only through a part of an upstream master, and is read with the key like any other table of `C`.
 
-If `Protocol` had a second part, `Calibration`, that also references `Device`, two distinct paths would lead to `Device`, one through each part, though no foreign key of `SessionSummary` or of its ancestors is doubled: the ambiguity comes from the instance steps alone. `self.upstream[Device, key]` would raise and list both paths, and `self.upstream[Device, key, Protocol.Step]` would select the devices of the protocol's steps.
+If `Protocol` had a second part, `Calibration`, that also references `Device`, `self.upstream[Device, key]` would hold the devices of the protocol's steps and of its calibrations: the protocol's entity instance is one whole, and the session depends on all of it. To read the devices of the steps alone, restrict by the steps: `self.upstream[Device, key] & self.upstream[Protocol.Step, key].proj("device_id")`.
 
 ##### Reading within the contract
 
 `self.upstream` makes the reads of a `make()` easy to write and to inspect; it does not check them. A `make()` reads only from its row's upstream cone ([contract rule 3](autopopulate.md#43-the-make-reproducibility-contract)) when its code meets these conditions:
 
-1. Every table it reads is read through an expression that `self.upstream[X, key]` returned, with `key` the key of the call, possibly extended with the values the new row or its parts store in their secondary foreign keys. Such expressions may be combined with each other by the query operators, and restricted by dicts, by lists of dicts, and by strings that name only their own attributes and literal values. A table that `self.upstream[X]` returned without a key is read only restricted by such an expression. No other table, restricted table, or query expression is read: not `T` or its parts, not `T.key_source`, not `self.upstream[X]` alone, and no SQL sent through the connection.
+1. Every table it reads is read through an expression that `self.upstream[X, key]` returned, with `key` the key of the call, possibly extended with the values the new row or its parts store in their secondary foreign keys, or narrowed to the attributes of some of its references. Such expressions may be combined with each other by the query operators, and restricted by dicts, by lists of dicts, and by strings that name only their own attributes and literal values. A table that `self.upstream[X]` returned without a key is read only restricted by such an expression. No other table, restricted table, or query expression is read: not `T` or its parts, not `T.key_source`, not `self.upstream[X]` alone, and no SQL sent through the connection.
 2. A value stored in a secondary foreign key is computed, copied from a row already read, or chosen among rows already read; reading above it uses that stored value in `key`.
 3. It deletes no row of a table upstream of `T` ([contract rule 6](autopopulate.md#43-the-make-reproducibility-contract)).
 
 **Vanished parents.** If a row that the key references through a foreign key of `T`'s primary key no longer exists when `make()` runs, because another session deleted it after the key was reserved, `populate()` skips the job: it records no error, and the job does not get the `ignore` status ([Stale and orphaned jobs](autopopulate.md#124-stale-and-orphaned-jobs)). In a tripartite `make()`, this check is made again before the second run of `make_fetch`. It is a check of `populate()`, not of `self.upstream`.
 
 !!! version-changed "Changed in 2.4"
-    Through 2.3.7, `self.upstream` was `Diagram.trace(self & key)`, available only inside `make()`: it was built from the foreign keys of the primary key only, and `self.upstream[X]` came with the key already applied, because the engine copied the key's condition upward, which is not sound in general (see [R1, up](#up-from-a-child-to-a-parent)). In 2.4, `self.upstream` is the cone of `T` as a set of tables, secondary dependencies and the parts of upstream masters included, and does not depend on the key. `self.upstream[X]` returns `X` without restriction; code that read `self.upstream[X].fetch1()` reads `self.upstream[X, key].fetch1()`. A keyed read follows the steps of the upward expansion, foreign keys and entity instances, so it reaches every table of the cone, the parts of upstream masters and the tables above them included.
+    Through 2.3.7, `self.upstream` was `Diagram.trace(self & key)`, available only inside `make()`: it was built from the foreign keys of the primary key only, and `self.upstream[X]` came with the key already applied, because the engine copied the key's condition upward, which is not sound in general (see [R1, up](#up-from-a-child-to-a-parent)). In 2.4, `self.upstream` is the cone of `T` as a set of tables, secondary dependencies and the parts of upstream masters included, and does not depend on the key. `self.upstream[X]` returns `X` without restriction; code that read `self.upstream[X].fetch1()` reads `self.upstream[X, key].fetch1()`. A keyed read is the upward expansion of the rows that the key names through the foreign keys of `T` and of its parts, so it reaches every table of the cone above those references, the parts of upstream masters and the tables above them included.
 
 ### Derived results
 

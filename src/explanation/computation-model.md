@@ -47,7 +47,7 @@ result reproducible and `populate()` safely parallel:
 
 1. **Populate-only** — rows are produced only by `make()` through `populate()`, never inserted directly.
 2. **One entity per call, in isolation** — a `make(key)` computes exactly the entity named by `key` (plus its Part rows) and shares no state across calls.
-3. **Read only the upstream cone** — fetch only declared ancestors, and only the rows the current `key` reaches along the foreign keys and through the entity instances of upstream masters (`self.upstream[T, key]` builds these queries).
+3. **Read only the upstream cone** — fetch only declared ancestors, and only the rows that the rows the current `key` references depend on (`self.upstream[T, key]` builds these queries).
 4. **Write the result to `self` and its Parts** — atomically, as one unit; a `make()` may also add new rows to entry tables when a foreign key would be wrong or impossible, with their origin recorded (see [Writing to Entry Tables from make()](writing-to-entry-tables.md)).
 5. **No other result-affecting input** — anything that changes *what* is computed must enter through a declared upstream table.
 
