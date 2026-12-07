@@ -694,7 +694,7 @@ Both forms raise `DataJointError` for `T` and its parts, which `make()` writes, 
 
 ##### Keyed reads
 
-`key` is a `dict`, usually the key passed to `make()`. It may be extended with values of `T`'s secondary foreign-key attributes, or with values of attributes of one of `T`'s parts, such as the value `make()` chose for a secondary reference. It may also be narrowed to the attributes of one foreign key ([Two references to the same table](#two-references-to-the-same-table)).
+`key` is a `dict`, usually the key passed to `make()`. It may be extended with values of `T`'s secondary foreign-key attributes, or with values of attributes of one of `T`'s parts, such as the value `make()` chose for a secondary reference. It may also be narrowed to the attributes of one foreign key ([Several routes to one table](#several-routes-to-one-table)).
 
 **Definition.** The **references** of `T` are its foreign keys, in the primary key or among the secondary attributes, renamed or not, and the foreign keys of `T`'s parts, other than those to `T` and to other parts of `T`. Let `e1, e2, …` be the references whose attributes `key` gives in full, each with a value other than `None`. Each `ei` leads from `T` or one of its parts to a table `Pi`, and `ki` is the dict on `Pi` that pairs `Pi`'s attributes with the values `key` gives for `ei`, through the foreign key's attribute map, renamed references included. Then
 
@@ -716,7 +716,7 @@ In words: take the rows that `key` names through the references it gives, and re
 
 A read whose references name no existing row, or whose expansion holds no row of `X`, returns an empty result.
 
-##### Two references to the same table
+##### Several routes to one table
 
 When `T` references a table through two foreign keys, such as `-> Session.proj(pre_session="session_id")` and `-> Session.proj(post_session="session_id")`, the key of `make()` gives both, and a keyed read holds the union: `self.upstream[Session, key]` holds both sessions, and `self.upstream[Animal, key]` the animals of both. To read one, pass a key with only the attributes of that reference:
 
@@ -725,7 +725,14 @@ pre = self.upstream[Session, {"pre_session": key["pre_session"]}].fetch1()
 pre_animal = self.upstream[Animal, {"pre_session": key["pre_session"]}].fetch1()
 ```
 
-Both readings stay within the row's upstream: the union holds what the row depends on through both references, and the narrowed read what it depends on through one. This is the only case where two readings of "the rows for this key" diverge in practice, because the code of `make()` gives the two references different roles. Other routes to the same table add only rows the row's lineage really depends on: two routes through primary keys, such as a diamond, reach the same rows, and two parts of an upstream master that reference the same table give the rows of the whole entity instance, which the row depends on as a whole. When a table above `T`, rather than `T` itself, references a table twice, a keyed read holds the rows of both references, and `make()` selects one by restricting the result with a value it has read, such as `self.upstream[Animal, key] & {"animal_id": pair["animal_a"]}`.
+Both readings stay within the row's upstream: the union holds what the row depends on through both references, and the narrowed read what it depends on through one.
+
+The two readings diverge whenever two references that `key` gives reach one table by routes that do not carry the same attribute values. Two references to the same table are one such case. Two more arise in practice:
+
+- **A renamed reference to a table that another reference also reaches.** With `-> Session` and `-> Subject.proj(control_id="subject_id")` in `T`'s primary key, where `Session`'s primary key references `Subject`, `self.upstream[Subject, key]` holds the session's subject and the control. The session's subject is read with `{"subject_id": key["subject_id"], "session_id": key["session_id"]}`, and the control with `{"control_id": key["control_id"]}`.
+- **A direct reference beside a route through a secondary reference.** With `T` referencing `Session` and, through a secondary attribute, `Rig`, where each session references its own rig through a secondary attribute, a key extended with the chosen `rig_id` reads both rigs. The chosen rig is read with `{"rig_id": key["rig_id"]}`, and the session's rig with `{"session_id": key["session_id"]}`.
+
+In every case each row of the union is in the row's lineage, and a key narrowed to the attributes of one reference reads that reference alone. Routes that carry the same attribute values through primary keys, such as a diamond, reach the same rows, and two parts of an upstream master that reference the same table give the rows of the whole entity instance, which the row depends on as a whole. When a table above `T`, rather than `T` itself, references a table twice, no narrowed key separates the two references, since a key names only `T`'s references: a keyed read holds the rows of both, and `make()` selects one by restricting the result with a value it has read, such as `self.upstream[Animal, key] & {"animal_id": pair["animal_a"]}`.
 
 ##### Examples
 

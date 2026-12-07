@@ -251,9 +251,9 @@ Errors are structural, and depend only on the schema and on which attributes `ke
 
 An empty result never raises.
 
-**Two references to the same table.** With `-> Session.proj(pre_session="session_id")` and `-> Session.proj(post_session="session_id")`, the key of `make()` gives both references, and `self.upstream[Session, key]` holds both sessions. To read one, pass a key with only the attributes of that reference: `self.upstream[Session, {"pre_session": key["pre_session"]}]`. This is the only case where two readings of "the rows for this key" diverge in practice, because `make()` gives the two references different roles. Other routes to the same table add only rows the row's lineage really depends on: routes through primary keys reach the same rows, and two parts of an upstream master that reference the same table give the rows of the whole entity instance.
+**Several routes to one table.** With `-> Session.proj(pre_session="session_id")` and `-> Session.proj(post_session="session_id")`, the key of `make()` gives both references, and `self.upstream[Session, key]` holds both sessions. To read one, pass a key with only the attributes of that reference: `self.upstream[Session, {"pre_session": key["pre_session"]}]`. The same happens whenever two references that `key` gives reach one table by routes that do not carry the same attribute values: a renamed reference to a table that another reference also reaches, as with `-> Session` beside `-> Subject.proj(control_id="subject_id")`, or a direct reference beside a route through a secondary reference, as with `-> Rig` beside `-> Session` when each session references its own rig. Every row of the union is in the row's lineage, and a key narrowed to the attributes of one reference reads that one, such as `{"control_id": key["control_id"]}` for the control. Routes that carry the same attribute values through primary keys, such as a diamond, reach the same rows. When a table above `T` references a table twice, no narrowed key separates the two: restrict the result by a value already read.
 
-The [Diagram specification](diagram.md#keyed-reads) states the definition exactly.
+The [Diagram specification](diagram.md#keyed-reads) states the definition exactly, and [several routes to one table](diagram.md#several-routes-to-one-table) gives the cases.
 
 ### Example
 
