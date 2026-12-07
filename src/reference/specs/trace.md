@@ -224,7 +224,7 @@ trace[EphysSource]         # the source that produced recording 1
 | `self.upstream[X, key]` | `X` restricted to the rows that `key` reaches along the foreign-key paths from `T` or its parts to `X` |
 | `self.upstream[X, key, via]` | the same, along the paths that pass through `via` |
 
-`X` is a table class, a table object with no restriction, or an attribute name. An attribute name, such as `"session_date"`, names the one table of the cone that declares that attribute itself, rather than inheriting it through a foreign key; the library finds it from the attribute lineage it records ([Semantic Matching](semantic-matching.md)). When no table of the cone, or more than one, declares the attribute, the call raises `DataJointError` that lists the candidates.
+`X` is a table class, a table object with no restriction, or an attribute name. An attribute name, such as `"session_date"`, names the one table of the cone that declares that attribute itself, rather than inheriting it through a foreign key; the library finds it from the attribute lineage it records ([Semantic Matching](semantic-matching.md)), and, for an attribute without a lineage record, from the foreign keys of each table that has it. When no table of the cone, or more than one, declares the attribute, the call raises `DataJointError` that lists the candidates.
 
 The result is an instance of the user's class for `X` when that class can be found, and otherwise a `FreeTable`: a query expression on which every query operator and every fetch method works (`fetch1`, `fetch`, `to_arrays`, `to_dicts`, `to_pandas`, `keys`). Neither form assumes one row, and neither raises for an empty result; the query is evaluated when it is fetched, and nothing is cached.
 
@@ -234,7 +234,7 @@ Both forms raise `DataJointError` for `T` and its parts, and for a table outside
 
 `key` is a `dict`, usually the key passed to `make()`. It may be extended with values of `T`'s secondary foreign-key attributes or of attributes of `T`'s parts, such as the value `make()` chose for a secondary reference.
 
-`self.upstream[X, key]` follows each foreign-key path from `T`, or from one of its parts, up to `X`; inside a master-part group of the cone, a path may also go from the master to one of its parts. Along a path, the key stays a dict as long as each foreign key's attributes are all in it, mapped onto the parent's attribute names through the foreign key, renamed references included. From the first foreign key whose attributes are not all in the dict, the path continues by restriction by subquery: `Parent & (Child restricted).proj(parent_attr="child_attr", ...)`. A path whose first foreign key needs attributes that `key` does not give is dropped. Two paths that reach the same table with the same dict, and follow the same foreign keys after it, count as one, so a diamond through primary keys is one path.
+`self.upstream[X, key]` follows each foreign-key path from `T`, or from one of its parts, up to `X`. A path never goes down from a master to its parts: a part of an upstream master that no foreign-key path reaches is read through its master, as `self.upstream[Part] & self.upstream[Master, key].proj()`. Along a path, the key stays a dict as long as each foreign key's attributes are all in it, mapped onto the parent's attribute names through the foreign key, renamed references included. From the first foreign key whose attributes are not all in the dict, the path continues by restriction by subquery: `Parent & (Child restricted).proj(parent_attr="child_attr", ...)`. A path whose first foreign key needs attributes that `key` does not give is dropped. Two paths that select the rows of `X` the same way, from the same dict or from the same columns of the same restricted rows, count as one, so a diamond through primary keys is one path, above a secondary reference as well as below it.
 
 - With one distinct path, the result is `X` restricted along it.
 - With no usable path, the call raises `DataJointError` naming the attributes `key` would have to give.
@@ -293,13 +293,15 @@ class Fit(dj.Compute):
         params = self.upstream[Params, key].fetch1()
         # the value make() chooses for its secondary reference to Model
         key_model = {**key, "model_id": params["model_id"]}
-        weights = self.upstream[Model.Layer, key_model].to_arrays("weights", order_by="layer_id")
+        # Model.Layer is read through its master: no foreign key leads from Fit to it
+        layers = self.upstream[Model.Layer] & self.upstream[Model, key_model].proj()
+        weights = layers.to_arrays("weights", order_by="layer_id")
         activation = self.upstream[Architecture, key_model].fetch1("activation")
         score = evaluate(weights, activation, params["learning_rate"])  # evaluate() stands for the computation
         self.insert1({**key, "model_id": params["model_id"], "score": score})
 ```
 
-`self.upstream[Params, key]` follows `Fit -> Params` with the dict `{"params_id": ...}`. `self.upstream[Model.Layer, key_model]` follows `Fit -> Model` with the dict `{"model_id": ...}`, and then goes from `Model` to its part `Model.Layer`, so it selects every layer of that model. `self.upstream[Architecture, key_model]` follows `Fit -> Model -> Architecture`: `arch_id` is not in the dict, so the last step restricts by subquery and selects the model's architecture. With `key` alone, `self.upstream[Architecture, key]` raises `DataJointError` naming `model_id`, the attribute `key` would have to give.
+`self.upstream[Params, key]` follows `Fit -> Params` with the dict `{"params_id": ...}`. `self.upstream[Model, key_model]` follows `Fit -> Model` with the dict `{"model_id": ...}`, and restricting `self.upstream[Model.Layer]` by it selects every layer of that model. No foreign key leads from `Fit` to `Model.Layer`, so `self.upstream[Model.Layer, key_model]` raises `DataJointError`, and its message shows this form. `self.upstream[Architecture, key_model]` follows `Fit -> Model -> Architecture`: `arch_id` is not in the dict, so the last step restricts by subquery and selects the model's architecture. With `key` alone, `self.upstream[Architecture, key]` raises `DataJointError` naming `model_id`, the attribute `key` would have to give.
 
 The library does not check the contract at run time: `self.upstream` builds correct queries, and keeping every read within the cone of the row is the job of the code. The conditions under which the code of a `make()` shows that it does are in the [Diagram specification](diagram.md#reading-within-the-contract).
 
@@ -329,7 +331,8 @@ Part tables of upstream masters are in the cone:
 
 ```python
 def make(self, key):
-    annotations = self.upstream[Session.Annotation, key].to_dicts()
+    # a part of an upstream master, restricted by the master rows the key reaches
+    annotations = (self.upstream[Session.Annotation] & self.upstream[Session, key].proj()).to_dicts()
     ...
 ```
 
