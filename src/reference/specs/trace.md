@@ -17,7 +17,7 @@ This document specifies two features for reading upstream data:
 A computed row's reproducibility rests on the convention that `make(self, key)` reads only from its declared upstream dependencies. Making that convention easy to follow, and its result easy to inspect, requires two pieces:
 
 1. A way to **construct** the upstream view of given rows as a query object: `Table.trace()`, or `dj.Diagram.expand(seed, "up")`.
-2. A way to **write** the reads of a `make()` correctly: `self.upstream[X, key]`, which follows the foreign keys from the table to `X` instead of restricting `X` by the key directly.
+2. A way to **write** the reads of a `make()` correctly: `self.upstream[X, key]`, which follows the steps of the upward trace from the table to `X`, foreign keys and entity instances, instead of restricting `X` by the key directly.
 
 Without (1), downstream tools that need row-level lineage (data-lineage viewers, CDC publishers, audit logs) have to reimplement the foreign-key walk themselves, repeatedly, with subtly different bugs. Without (2), a `make()` restricts upstream tables by its key directly, `(Upstream & key)`, which is wrong whenever the key and the table share no attribute: `Animal & key` selects every animal when the key holds only `session_id` and `Session` references `Animal` through a secondary attribute.
 
@@ -56,7 +56,7 @@ This is the **read/write boundary**: data flows in from declared ancestors and o
 
 `self.upstream` makes the read side of this boundary the path of least resistance:
 
-- **`self.upstream`** is the recommended read channel. Reading through it keeps every read inside the tables the foreign-key graph declares upstream: `self.upstream[X, key]` returns `X` restricted to the rows that `key` reaches along the foreign keys from the table to `X` ([`self.upstream`](diagram.md#selfupstream)).
+- **`self.upstream`** is the recommended read channel. Reading through it keeps every read inside the tables the foreign-key graph declares upstream: `self.upstream[X, key]` returns `X` restricted to the rows that `key` reaches upward from the table to `X`, along foreign keys and through the entity instances of upstream masters ([`self.upstream`](diagram.md#selfupstream)).
 - **`self`** (and its Parts) is the write target.
 
 ## 1. `Table.trace()` {#1-tabletrace}
@@ -221,7 +221,7 @@ trace[EphysSource]         # the source that produced recording 1
 | Form | Returns |
 |---|---|
 | `self.upstream[X]` | `X`, with no restriction |
-| `self.upstream[X, key]` | `X` restricted to the rows that `key` reaches along the foreign-key paths from `T` or its parts to `X` |
+| `self.upstream[X, key]` | `X` restricted to the rows that `key` reaches along the paths upward from `T` or its parts to `X`, through foreign keys and entity instances |
 | `self.upstream[X, key, via]` | the same, along the paths that pass through `via` |
 
 `X` is a table class, a table object with no restriction, or an attribute name. An attribute name, such as `"session_date"`, names the one table of the cone that declares that attribute itself, rather than inheriting it through a foreign key; the library finds it from the attribute lineage it records ([Semantic Matching](semantic-matching.md)), and, for an attribute without a lineage record, from the foreign keys of each table that has it. When no table of the cone, or more than one, declares the attribute, the call raises `DataJointError` that lists the candidates.
@@ -230,17 +230,19 @@ The result is an instance of the user's class for `X` when that class can be fou
 
 Both forms raise `DataJointError` for `T` and its parts, and for a table outside the cone.
 
-### Following foreign-key paths
+### Following paths upward
 
 `key` is a `dict`, usually the key passed to `make()`. It may be extended with values of `T`'s secondary foreign-key attributes or of attributes of `T`'s parts, such as the value `make()` chose for a secondary reference.
 
-`self.upstream[X, key]` follows each foreign-key path from `T`, or from one of its parts, up to `X`. A path never goes down from a master to its parts: a part of an upstream master that no foreign-key path reaches is read through its master, as `self.upstream[Part] & self.upstream[Master, key].proj()`. Along a path, the key stays a dict as long as each foreign key's attributes are all in it, mapped onto the parent's attribute names through the foreign key, renamed references included. From the first foreign key whose attributes are not all in the dict, the path continues by restriction by subquery: `Parent & (Child restricted).proj(parent_attr="child_attr", ...)`. A path whose first foreign key needs attributes that `key` does not give is dropped. Two paths that select the rows of `X` the same way, from the same dict or from the same columns of the same restricted rows, count as one, so a diamond through primary keys is one path, above a secondary reference as well as below it.
+`self.upstream[X, key]` follows each path from `T`, or from one of its parts, up to `X`. A path takes the steps that `dj.Diagram.expand(seed, "up")` takes: up across foreign keys, and, inside the group of an upstream master, **instance steps**, because a master row and its part rows form one entity instance. An instance step goes from a part to its master, along the part's route, or from a master to any of its parts. Entity instances are taken whole: a path that reaches a part through a foreign key continues to its master, so it holds every row of the instances it reaches, and from any member of the group it continues upward through that member's own foreign keys. So the parts of upstream masters, and the tables that only those parts reference, are read with a key like any other table of the cone. A foreign key between two members of an upstream group, on a part's route or off it, is not a step: the instance steps reach every member.
 
-- With one distinct path, the result is `X` restricted along it.
+Along a path, the key stays a dict as long as each step's attributes are all in it, mapped onto the next table's attribute names through the foreign key, renamed references included, or through the attributes that carry the master's key in the part. From the first step whose attributes are not all in the dict, the path continues by restriction by subquery: `Parent & (Child restricted).proj(parent_attr="child_attr", ...)` going up, and `Part & (Master restricted).proj(part_attr="master_attr", ...)` from a master to a part. A path whose first foreign key needs attributes that `key` does not give is dropped. Two paths that select the rows of `X` the same way, from the same dict or from the same columns of the same restricted rows, count as one, so a diamond through primary keys is one path, above a secondary reference as well as below it.
+
+- With one distinct path, the result is `X` restricted along it: the rows of `X` that `dj.Diagram.expand(seed, "up")` holds, for the seed made of the rows the key names in the tables `T` references.
 - With no usable path, the call raises `DataJointError` naming the attributes `key` would have to give.
-- With more than one, the call raises `DataJointError` that lists the paths and says how to choose one: `self.upstream[X, key, via]`, where `via` is a table of the cone, or a tuple of them, that the path must pass through, or an attribute of `T` or of one of its parts that the path's first foreign key must hold, such as a renamed reference `"pre_session"`.
+- With more than one, the call raises `DataJointError` that lists the paths and says how to choose one: `self.upstream[X, key, via]`, where `via` is a table of the cone, or a tuple of them, that the path must pass through, such as the part through which an instance step leads, or an attribute of `T` or of one of its parts that the path's first foreign key must hold, such as a renamed reference `"pre_session"`.
 
-The [Diagram specification](diagram.md#following-foreign-key-paths) states the rules exactly.
+The [Diagram specification](diagram.md#following-paths-upward) states the rules exactly.
 
 ### Example
 
@@ -293,15 +295,15 @@ class Fit(dj.Compute):
         params = self.upstream[Params, key].fetch1()
         # the value make() chooses for its secondary reference to Model
         key_model = {**key, "model_id": params["model_id"]}
-        # Model.Layer is read through its master: no foreign key leads from Fit to it
-        layers = self.upstream[Model.Layer] & self.upstream[Model, key_model].proj()
+        # Model.Layer is reached from Model by an instance step: every layer of the model
+        layers = self.upstream[Model.Layer, key_model]
         weights = layers.to_arrays("weights", order_by="layer_id")
         activation = self.upstream[Architecture, key_model].fetch1("activation")
         score = evaluate(weights, activation, params["learning_rate"])  # evaluate() stands for the computation
         self.insert1({**key, "model_id": params["model_id"], "score": score})
 ```
 
-`self.upstream[Params, key]` follows `Fit -> Params` with the dict `{"params_id": ...}`. `self.upstream[Model, key_model]` follows `Fit -> Model` with the dict `{"model_id": ...}`, and restricting `self.upstream[Model.Layer]` by it selects every layer of that model. No foreign key leads from `Fit` to `Model.Layer`, so `self.upstream[Model.Layer, key_model]` raises `DataJointError`, and its message shows this form. `self.upstream[Architecture, key_model]` follows `Fit -> Model -> Architecture`: `arch_id` is not in the dict, so the last step restricts by subquery and selects the model's architecture. With `key` alone, `self.upstream[Architecture, key]` raises `DataJointError` naming `model_id`, the attribute `key` would have to give.
+`self.upstream[Params, key]` follows `Fit -> Params` with the dict `{"params_id": ...}`. `self.upstream[Model.Layer, key_model]` follows `Fit -> Model` with the dict `{"model_id": ...}`, then the instance step from `Model` to its part `Layer`, which carries `model_id`: the dict stays a dict, and the result, `Model.Layer & {"model_id": ...}`, is every layer of that model. No foreign key leads from `Fit` to `Model.Layer`; the instance step reaches it. `self.upstream[Architecture, key_model]` follows `Fit -> Model -> Architecture`: `arch_id` is not in the dict, so the last step restricts by subquery and selects the model's architecture. With `key` alone, `self.upstream[Architecture, key]` raises `DataJointError` naming `model_id`, the attribute `key` would have to give.
 
 The library does not check the contract at run time: `self.upstream` builds correct queries, and keeping every read within the cone of the row is the job of the code. The conditions under which the code of a `make()` shows that it does are in the [Diagram specification](diagram.md#reading-within-the-contract).
 
@@ -327,14 +329,18 @@ def make(self, key):
     ...
 ```
 
-Part tables of upstream masters are in the cone:
+Part tables of upstream masters, and the tables their parts reference, are read with the key through instance steps:
 
 ```python
 def make(self, key):
-    # a part of an upstream master, restricted by the master rows the key reaches
-    annotations = (self.upstream[Session.Annotation] & self.upstream[Session, key].proj()).to_dicts()
+    # the annotations of the session the key names: Session, then its part Annotation
+    annotations = self.upstream[Session.Annotation, key].to_dicts()
+    # the annotators those annotations reference, reached only through the part
+    annotators = self.upstream[Annotator, key].to_dicts()
     ...
 ```
+
+Here `Annotator` stands for a table that `Session.Annotation` references and that no other table upstream of `T` references.
 
 The `key` argument to `make()`, and any `make_kwargs` forwarded through `populate(..., make_kwargs=...)`, are unaffected. Existing `make()` implementations that never reference `self.upstream` behave as before.
 
