@@ -7,7 +7,7 @@ Selections of rows across the dependency graph: how they are built, combined, de
 A `dj.Diagram` is a set of tables from the dependency graph, each holding a set of rows. It is the object DataJoint uses for any operation that spans more than one table:
 
 - **Delete.** `Table.delete()` builds the diagram of everything that depends on the rows to delete, and deletes it in one transaction. A diagram that is [closed downward](#closed-downward) can be deleted as a whole.
-- **Lineage.** The rows a row depends on form a diagram that is [closed upward](#closed-upward); `make()` reads its inputs from it as `self.upstream`.
+- **Lineage.** The rows a row depends on form a diagram that is [closed upward](#closed-upward); `make()` reads its inputs from the tables upstream of its own, through `self.upstream`.
 - **Export and impact analysis.** The rows that depend on a selection, together with everything those rows depend on, form a self-contained diagram that can be counted, read, or exported.
 - **Drawing.** Any diagram can be drawn as a graph of its tables and foreign keys, in Graphviz (SVG, PNG) or Mermaid.
 
@@ -390,7 +390,7 @@ d.delete()
 (Table & cond).trace(part_integrity="cascade", max_steps=None)
 ```
 
-The shorthand for `dj.Diagram.expand(self, "up", part_integrity=part_integrity, max_steps=max_steps)`, with the same defaults: the rows the seed depends on, `U(S)`. Like `cascade()`, it is a method of `Table`, so only a table and a restricted table have it; to trace from a diagram, call `dj.Diagram.expand(d, "up")`. It loads every schema upstream of the seed. A trace is not closed downward, so its `delete()` raises. The [Upstream Trace Specification](trace.md) covers its use and `self.upstream`, the per-`make()` read surface built on the same traversal.
+The shorthand for `dj.Diagram.expand(self, "up", part_integrity=part_integrity, max_steps=max_steps)`, with the same defaults: the rows the seed depends on, `U(S)`. Like `cascade()`, it is a method of `Table`, so only a table and a restricted table have it; to trace from a diagram, call `dj.Diagram.expand(d, "up")`. It loads every schema upstream of the seed. A trace is not closed downward, so its `delete()` raises. The [Upstream Trace Specification](trace.md) covers its use and `self.upstream`, which helps a `make()` query the tables upstream of its own.
 
 With `"enforce"`, a trace raises whenever it reaches a master row without reaching all its part rows by foreign keys, which is the usual case for a trace that passes through a master with parts; with `"ignore"`, it holds `U1(S)`, which can leave out part rows of the masters it holds, and [warns](#the-ignore-warning) when it does ([`part_integrity` in each direction](#part_integrity-in-each-direction)).
 
@@ -518,7 +518,7 @@ Each iteration yields a `FreeTable` restricted to the node's rows, once for each
 ## Traversal specification
 
 !!! version-added "New in 2.4"
-    This section is the normative definition of `Diagram.expand()`, its shorthands `Table.cascade()` and `Table.trace()`, and `self.upstream`. The test suite checks the engine against an executable copy of these definitions, and the [Traversal Shape Catalog](traversal-shapes.md) works through one example per schema shape.
+    This section is the normative definition of `Diagram.expand()`, its shorthands `Table.cascade()` and `Table.trace()`, and `self.upstream`, which follows foreign-key paths over the same graph. The test suite checks the engine against an executable copy of these definitions, and the [Traversal Shape Catalog](traversal-shapes.md) works through one example per schema shape.
 
 The definitions are about rows. The computation is about tables and restrictions, and must select the same rows.
 
@@ -667,98 +667,96 @@ The delete decides nothing about entity integrity that the cascade has not alrea
 
 #### `self.upstream`
 
-!!! warning "Proposed, not final"
-    This section is a proposal under review. The indexing forms, the rules for made references, the exception class, and the behavior in a tripartite `make()` may change before 2.4 is released.
+`self.upstream` helps a `make()` write correct queries against the tables upstream of its own. It is a property of every auto-populated table. It holds tables, not rows: it never checks whether a key or a row lies upstream of anything, and reads nothing from the database when it is indexed. A query it returns is evaluated lazily, like any other query expression.
 
-**The upstream cone.** `make(key)` may read from the **upstream cone** of the entire row it inserts, not just of its primary key. Let `w` be the new master row of table `T`. The rows outside `w`'s entity instance that `w` and its part rows reference are of two kinds:
+**The cone.** The **cone** `C` of an auto-populated table `T` is a set of tables:
 
-- `S_k`: for each foreign key `e` in `T`'s primary key, the row of its parent `P_e` whose primary key equals `k`'s values renamed through `attr_map_e`. These rows are known before `make()` runs, and by the key source they exist.
-- the **made references**: the targets of `w`'s secondary foreign keys, and of its parts' foreign keys to tables outside the group, a part's primary foreign keys beyond its master included. `make()` chooses their values, so they are known only when it inserts.
+- every table upstream of `T` or of any of `T`'s parts, through any foreign key, in the primary key or among the secondary attributes, renamed or not, transitively;
+- with every master in `C`, its whole group, the master and all its parts, and every table upstream of those parts.
 
-The upstream cone is the upward closure of both:
+`T` and its own parts are not in `C`. This is the `up` [node set](#the-table-level-node-set) of `T`'s group, without the group itself: the ancestors of `T`'s group in the [graph of groups](#derived-results), each group taken whole. `self.upstream` is a diagram whose nodes are the tables of `C`, with no restrictions. It depends only on the schema, not on a key, so it is built on first access, by loading the schemas upstream of `T`, and works anywhere: inside `make()`, in each phase of a [tripartite `make()`](autopopulate.md#45-tripartite-make-pattern), and outside `make()`, such as at the prompt, to try the queries a `make()` will issue.
 
-```
-cone(w) = U(S_k) ∪ U(made references)
-```
+##### Indexing forms
 
-It holds no row of `T` and no part row of `T`: the graph of groups is acyclic, and every foreign key inside a group stays inside one entity instance ([Schema rules](#schema-rules-at-declaration)). `make(key)` runs before the row for `key` is inserted, so `self & key` selects nothing, and `U(∅) = ∅`: the cone is built from the rows the new row references, not from the new row.
-
-**The readable set.** `make()` chooses the made references while it runs, so it cannot read the whole cone from the start. At each point of a call, the rows it may read are the **readable set**
-
-```
-R = U(S_k) ∪ U(a1) ∪ U(a2) ∪ …
-```
-
-where `a1, a2, …` are the rows of the made references **fixed** so far in the call ([Fixing a made reference](#fixing-a-made-reference)). `R` starts as `U(S_k)` and only grows. It is closed upward and entity-closed, as a union of upward closures (T9). Each `ai` is stored by the new row or one of its part rows, so `R` stays inside `cone(w)`: a `make()` that reads only from `R` reads only from the cone. By T2, `U(S_k)` is the union of `expand(P_e & relabel_e(k), "up")` over the foreign keys of the primary key. It includes the parts of every ancestor master and the tables reached through those parts ([G5](traversal-shapes.md#g5-merge-table)), and the whole entity instance of a parent row that is a part row.
-
-##### Reading: `self.upstream[X]` and `self.upstream[X, key]`
-
-`X` is a table, given as its class or as a table object without restrictions. Both forms return `X` restricted to some of its rows, a query expression like any other: every fetch method works on it (`fetch1()`, `fetch()`, `to_dicts()`, `to_arrays()`, `to_pandas()`, `keys()`, iteration, `len()`), and so does every query operator. Neither form assumes one row: an upstream table can hold many rows for one key, such as the part rows of an upstream master, and `self.upstream[Session.Trial].to_arrays("signal")` reads all of them.
-
-| Form | Rows of `X` it selects |
+| Form | Returns |
 |---|---|
-| `self.upstream[X]` | the rows of `X` in `U(S_k)` |
-| `self.upstream[X, key]` | the rows of `X` in `R` that match `key`; when `key` fixes a made reference, `R` first grows by that reference's upstream |
+| `self.upstream[X]` | `X`, with no restriction |
+| `self.upstream[X, key]` | `X` restricted to the rows that `key` reaches along the foreign-key paths from `T` or its parts to `X` |
+| `self.upstream[X, key, via]` | the same, along the paths that pass through `via` |
 
-- **`self.upstream[X]`** selects the rows of `X` that the key's primary-key parents depend on. Its rows do not change during the call: fixing a made reference does not add to it. It is defined for every table in the [node set](#the-table-level-node-set) of `U(S_k)`, and selects no rows when `X` holds none for the key. Through 2.3.7, `self.upstream[X]` had this meaning for the tables then reached.
-- **`self.upstream[X, key]`** selects the rows of `X` in `R`, as `R` stands when the call is made, that match `key`. `key` is a `dict`, such as a row returned by `fetch1()` or `to_dicts()`. A complete key restricts `X` by its declared key alone; any other key restricts as a dict restriction does, ignoring the attributes of `key` that are not attributes of `X` ([Query Algebra §2.4](query-algebra.md#24-dictionary-conditions)). It is given in `X`'s own attribute names: for a reference declared as `-> Model.proj(base_model="model_id")`, the key is `{"model_id": value}`. It is defined for every table in the node set of `R`, and, with a complete key, for the target table of a made reference ([Fixing a made reference](#fixing-a-made-reference)).
+`X` may be:
 
-`key` is **complete** for `X` when it gives a value other than `NULL` (`None`) for every attribute of a declared key of `X`: its primary key, or a declared unique index. A value of `None` does not count, because a unique index admits any number of rows whose values are `NULL`. A complete key restricts `X` by that declared key alone, the primary key when `key` gives it, and otherwise one of the declared unique indexes it gives, taken in order of index name; the other attributes in the dict are ignored, even those that are attributes of `X`. So a row fetched from another table serves as the key even when it shares other attribute names with `X`. A complete key selects at most one row. When it selects no row in `R`, the call raises `UpstreamKeyError`, a subclass of `DataJointError` available as `datajoint.errors.UpstreamKeyError`, naming `X` and the declared key, instead of returning an empty expression. A key that is not complete for `X` restricts `X` as any dict restriction does, by every attribute of `key` that is an attribute of `X`; it can select any number of rows, none included, and never raises for that reason. So `self.upstream[Model.Layer, {"model_id": 3}].to_arrays("weights")` reads every layer of model 3 that is in `R`, and returns empty arrays when it has none, while `self.upstream[Model, {"model_id": 3}]` raises `UpstreamKeyError` when model 3 does not exist.
+- **a table class**, such as `Session`, or a table object with no restriction, such as `Session()`;
+- **an attribute name**, a `str` such as `"session_date"`. It names the one table of `C` where that attribute originates: the table that declares it itself, not one that inherits it through a foreign key. The table is found from the attribute lineage that the library records ([Semantic Matching](semantic-matching.md)); for a schema without lineage records, from the attributes of each table's heading that no foreign key supplies. When no table of `C`, or more than one, declares the attribute, the call raises `DataJointError` that lists the candidates.
 
-A call with a complete key reads the database when it is made, to find the row or raise. Every other call issues no query until its result is fetched, and nothing is cached: reading the same rows twice issues two queries.
+The result is an instance of the user's class for `X` when that class can be found, and otherwise a `FreeTable`. It is a query expression like any other: every fetch method works on it (`fetch1()`, `fetch()`, `to_dicts()`, `to_arrays()`, `to_pandas()`, `keys()`, iteration, `len()`), and so does every query operator. Neither form assumes one row, and neither raises for an empty result: `self.upstream[X, key]` selects whatever rows `key` reaches, possibly none, and a fetch reports an empty result as it does for any query.
 
-Both forms raise `DataJointError`, and do not return an empty expression:
+Both forms raise `DataJointError` for `T` and its parts, which `make()` writes, and for a table outside `C`.
 
-- for `T` and its parts, which `make()` writes and does not read;
-- for a table outside the node set of `R`, and, for `self.upstream[X]`, outside the node set of `U(S_k)`. When the table is reachable through made references not fixed yet, the message names those references, and says to fix one with `self.upstream[Y, key]` for its target `Y`;
-- outside `make()`.
+##### Following foreign-key paths
 
-##### Fixing a made reference
+`key` is a `dict`, usually the key passed to `make()`. It may be extended with values of `T`'s secondary foreign-key attributes, or with values of attributes of one of `T`'s parts, such as the value `make()` chose for a secondary reference.
 
-A made reference is **fixed** when `make()` has its value, and it is fixed in one of three ways.
+A **path** from `T` to `X` starts at `T` or at one of `T`'s parts, `T0`, and follows foreign keys upward, from child to parent, `T0 -e1-> T1 -e2-> … -> X`. Inside a master-part group of `C`, a path may also go from the master to one of its parts: the part's rows of the master rows reached, which is how the parts of an upstream master are read. A path passes each table at most once.
 
-1. **Fetched by declared key.** `self.upstream[X, key]`, where `X` is the target table of a made reference of `T` or of one of its parts, and `key` is complete for `X`, reads the row `a` of `X` that `key` selects, from the whole table `X`, whether or not it is in `R`, and adds `U(a)` to `R` before it returns: `a`, its entity instance, and everything upstream of them, including the parts of every master above them. Its result selects `a`. From then until the end of the call, or of the run of `make_fetch` (below), the tables of `U(a)` can be read with `self.upstream[Y, key]`. A row read this way that was not already in `R` must be stored as the value of a made reference to `X`, in the new row or in one of its part rows: the new row references every row `make()` reads by fetching. To try several candidates, `make()` fetches each one for its own reference.
-2. **Computed or copied.** `make()` computes the value from rows of `R`, from code, or from a random draw, or copies it from a row of `R`, `NULL` included, and stores it without reading the row it names. The foreign key checks it at insert. To read above it, `make()` fetches it by declared key, as in (1).
-3. **Chosen among readable rows.** `make()` chooses the referenced row among the rows of `R`, by any computation over rows of `R`, such as the part row of an upstream master that best fits a criterion, or stores `NULL` when no row qualifies. The chosen row is already in `R`, so `R` does not grow.
+Each path compiles into a query, step by step. The state at each table is either a dict or a restriction by subquery:
 
-**Nullable made references.** A made reference is `NULL` only in these cases: the value computed or copied in (2) is `NULL`; the fetch by declared key for that same reference raised `UpstreamKeyError`; or no row qualified in (3). A miss affects the result only through the `NULL` stored in the reference whose fetch missed. Falling back to another candidate after a miss breaks the contract unless the reference that missed stores its `NULL`: otherwise the result depends on the absence of a row, and nothing in the stored rows records it. For a reference that is not nullable, a miss leaves nothing to store, and `make()` raises.
+1. The starting state is `key`, as a dict on `T0`.
+2. Across a foreign key `e` from a child `Ci` to a parent `Pi`, while the state is a dict that gives a value for every attribute of `e` in `Ci`, the next state is again a dict: the parent's attributes paired with those values through `attr_map_e`, renamed references included. From the master to a part, the dict on the master gives the part's attributes that carry the master's key ([Parts and entity instances](#parts-and-entity-instances)).
+3. Once a foreign key's attributes are not all in the dict, the path continues by restriction by subquery for the rest of its steps: `Pi & (Ci restricted).proj(parent_attr="child_attr", …)`, mapping the attributes back through `attr_map_e`, and from a master to a part, `Part & (Master restricted).proj(…)` onto the attributes that carry the master's key.
+4. A path whose first foreign key has attributes that `key` does not give is dropped.
 
-**What fixing is not.** No read made before a made reference is fixed is justified by it. Searching a table outside `R` to choose a reference, such as a restriction that picks the best match, an ordering with a limit, or a test that nothing matches, is not a fetch by declared key: its answer depends on rows it did not return, which nothing in the stored row records. `self.upstream` refuses such a search, because the table is outside the node set of `R` or its rows are outside `R`. A made reference never names a row that the same `make()` inserts, such as an Entry row it writes in the same transaction ([contract rule 4](autopopulate.md#43-the-make-reproducibility-contract)): every made reference names a row that existed before the transaction. A link from the new row to such an Entry row is recorded on the Entry row, as the table and key that wrote it.
+Two paths are **the same** when they reach the same table with the same dict at their last dict state and follow the same foreign keys after it. Paths through primary keys usually reach a shared ancestor with the same dict, so a diamond through primary keys counts as one path. The library finds the distinct paths over the graph of groups, which is acyclic ([T8](#derived-results)), by keeping one entry per table and dict state, and does not enumerate every path.
 
-##### Telling from the code whether a `make()` reads within the contract
+- **One distinct path:** `self.upstream[X, key]` returns `X` restricted by it.
+- **No usable path:** it raises `DataJointError` that names the attributes `key` would have to give, the attributes of the first foreign key of each path to `X`.
+- **More than one distinct path:** it raises `DataJointError` that lists the paths, with their tables and renamed attributes, and says how to choose one. A third item chooses: `self.upstream[X, key, via]`, where `via` is a table of `C`, or a tuple of them, that the path must pass through, or the name of an attribute of `T` or of one of its parts that the path's first foreign key must hold, such as a renamed reference `"pre_session"`.
 
-A `make()` reads only rows of its upstream cone, and records every choice it makes among them, when its code meets these conditions:
+**Example.** A session references its animal through a secondary attribute:
 
-1. Every table it reads is read through an expression that `self.upstream[...]` returned. Such expressions may be combined with each other by the query operators, and restricted by dicts, by lists of dicts, and by strings that name only their own attributes and literal values. No other table, restricted table, or query expression is read: not `T` or its parts, not `T.key_source`, not a table restricted by the key, and no SQL sent through the connection.
-2. Every `self.upstream[X, key]` call whose `X` is the target of a made reference and whose `key` is complete for `X` stores the row it selects in a made reference to `X`, unless that row was already readable.
-3. Every value stored in a made reference comes from one of the three ways above, and every `NULL` in one from the cases listed under nullable made references.
-4. It deletes no row of a table upstream of `T` ([contract rule 6](autopopulate.md#43-the-make-reproducibility-contract)).
+```python
+@schema
+class Animal(dj.Entry):
+    definition = """
+    animal_id : int32
+    ---
+    species : varchar(32)
+    """
 
-These conditions are about the code. The library does not check them at run time; `self.upstream` refuses the reads it can see are outside `R`, and nothing else ([make() contract](autopopulate.md#43-the-make-reproducibility-contract)).
+@schema
+class Session(dj.Entry):
+    definition = """
+    session_id : int32
+    ---
+    -> Animal
+    session_date : date
+    """
 
-##### Lifecycle
+@schema
+class Activity(dj.Compute):
+    definition = """
+    -> Session
+    ---
+    level : float64
+    """
+```
 
-- The framework records `key` before it calls `make()`. `U(S_k)` is built on first access to `self.upstream`, once per call; a `make()` that never reads `self.upstream` never builds it. The key, `R`, and every fix are cleared when `make()` returns or raises.
-- If a row of `S_k` no longer exists when `make()` runs, because another session deleted it after the key was reserved, `populate()` skips the job: it records no error, and the job does not get the `ignore` status ([Stale and orphaned jobs](autopopulate.md#124-stale-and-orphaned-jobs)).
-- In a plain `make()`, the whole call runs inside the job's transaction, and `R` grows through the call.
+In `Activity.make(key)`, `key` is `{"session_id": 5}`. `Animal & key` restricts by no attribute of `Animal`, so it selects every animal. `self.upstream[Animal, key]` follows `Activity -> Session -> Animal`: the first step keeps a dict, `{"session_id": 5}` on `Session`; `animal_id` is not in it, so the second step restricts by subquery, `Animal & (Session & {"session_id": 5}).proj("animal_id")`, and selects the session's animal. `self.upstream["species", key]` names the same table, and selects the same row.
 
-##### In a tripartite `make()`
+Two references to the same table make two paths. With `-> Session.proj(pre_session="session_id")` and `-> Session.proj(post_session="session_id")` in a table's primary key, `self.upstream[Animal, key]` raises and lists both paths, and `self.upstream[Animal, key, "pre_session"]` selects the animal of the earlier session.
 
-A [tripartite `make()`](autopopulate.md#45-tripartite-make-pattern) runs `make_fetch` twice, once outside the transaction and once inside it, `make_compute` once between them, and `make_insert` last, inside the transaction. `self.upstream` behaves as follows in each phase:
+##### Reading within the contract
 
-| Phase | Runs | `R` |
-|---|---|---|
-| `make_fetch`, first run | outside the transaction | starts as `U(S_k)`; grows with the references this run fixes |
-| `make_compute` | outside the transaction | none: `self.upstream` raises `DataJointError`, because `make_compute` reads nothing from the database |
-| `make_fetch`, second run | inside the transaction | starts again as `U(S_k)`: the fixes of the first run are dropped, and this run fixes its references again before it reads above them |
-| `make_insert` | inside the transaction, after the second run | the `R` that the second run left; it grows with the references `make_insert` fixes |
+`self.upstream` makes the reads of a `make()` easy to write and to inspect; it does not check them. A `make()` reads only from its row's upstream cone ([contract rule 3](autopopulate.md#43-the-make-reproducibility-contract)) when its code meets these conditions:
 
-**The re-fetch check.** Before the second run, the framework checks that the rows of `S_k` still exist, and skips the job if one is gone, as above. After the second run, it compares what that run returned with what the first returned, and raises `DataJointError`, recording an error job, if they differ. `make_compute` sees only what `make_fetch` returned, so `make_fetch` returns everything the result depends on, including the value of every made reference it fixed. Then a referenced row that changed between the two runs changes the second run's return value, and fails the comparison, and a row that was deleted makes the second run's fetch by declared key raise `UpstreamKeyError`, or return `NULL` where the first run returned a row. Because the second run passed the comparison, the values `make_compute` computed from the first run hold for the rows the second run fixed, and `make_insert` may store them. A value that `make_insert` stores in a made reference is one that the second run of `make_fetch`, or `make_insert` itself, fixed, computed, or chose.
+1. Every table it reads is read through an expression that `self.upstream[X, key]` returned, with `key` the key of the call, possibly extended with the values the new row or its parts store in their secondary foreign keys. Such expressions may be combined with each other by the query operators, and restricted by dicts, by lists of dicts, and by strings that name only their own attributes and literal values. No other table, restricted table, or query expression is read: not `T` or its parts, not `T.key_source`, not `self.upstream[X]` without a key, and no SQL sent through the connection.
+2. A value stored in a secondary foreign key is computed, copied from a row already read, or chosen among rows already read; reading above it uses that stored value in `key`.
+3. It deletes no row of a table upstream of `T` ([contract rule 6](autopopulate.md#43-the-make-reproducibility-contract)).
 
-The generator form of a tripartite `make()` has the same phases, run in the same order, and `self.upstream` behaves in each as in the table: the code that fetches before the first `yield` is `make_fetch`, the code that computes is `make_compute`, and the code that inserts is `make_insert`.
+**Vanished parents.** If a row that the key references through a foreign key of `T`'s primary key no longer exists when `make()` runs, because another session deleted it after the key was reserved, `populate()` skips the job: it records no error, and the job does not get the `ignore` status ([Stale and orphaned jobs](autopopulate.md#124-stale-and-orphaned-jobs)). In a tripartite `make()`, this check is made again before the second run of `make_fetch`. It is a check of `populate()`, not of `self.upstream`.
 
 !!! version-changed "Changed in 2.4"
-    Through 2.3.7, `self.upstream` was `Diagram.trace(self & key)`: it was built from the foreign keys of the primary key only, and came with the key already applied, because the engine copied the key's condition upward, which is not sound for other seeds (see [R1, up](#up-from-a-child-to-a-parent)). In 2.4 it covers the upstream cone of the whole row: `self.upstream[X]` also serves the parts of ancestor masters and the tables reached through them, and `self.upstream[X, key]` reads the rows that the made references add once they are fixed.
+    Through 2.3.7, `self.upstream` was `Diagram.trace(self & key)`, available only inside `make()`: it was built from the foreign keys of the primary key only, and `self.upstream[X]` came with the key already applied, because the engine copied the key's condition upward, which is not sound in general (see [R1, up](#up-from-a-child-to-a-parent)). In 2.4, `self.upstream` is the cone of `T` as a set of tables, secondary dependencies and the parts of upstream masters included, and does not depend on the key. `self.upstream[X]` returns `X` without restriction; code that read `self.upstream[X].fetch1()` reads `self.upstream[X, key].fetch1()`.
 
 ### Derived results
 
@@ -770,7 +768,7 @@ Every closure under a relation has these properties: the result contains `S` by 
 
 **T2, additivity.** `X(A ∪ B) = X(A) ∪ X(B)` for `X` = `D`, `U`, `D1`, `U1`, and for their compositions, such as `U(D(·))`, and for each of their [bounded](#bounded-closures) forms with the same `n`.
 
-Each step adds the neighbors of a single row, so a row is in `X(S)` exactly when a chain of steps leads to it from one row of `S`, and that is the case for `A ∪ B` exactly when it is the case for `A` or for `B`; a bound on the length of the chain changes nothing in this argument. For the composition, `U(D(A ∪ B)) = U(D(A) ∪ D(B)) = U(D(A)) ∪ U(D(B))`. So several seeds give the union of their expansions: the traversal never intersects the rows that reach a table along different paths, `expand(a, "down") + expand(b, "down")` holds `D(S_a ∪ S_b)`, `self.upstream` is a union over the parents, and the expansion of a [diagram seed](#diagram-seeds) is the union of the expansions of its nodes' rows.
+Each step adds the neighbors of a single row, so a row is in `X(S)` exactly when a chain of steps leads to it from one row of `S`, and that is the case for `A ∪ B` exactly when it is the case for `A` or for `B`; a bound on the length of the chain changes nothing in this argument. For the composition, `U(D(A ∪ B)) = U(D(A) ∪ D(B)) = U(D(A)) ∪ U(D(B))`. So several seeds give the union of their expansions: the traversal never intersects the rows that reach a table along different paths, `expand(a, "down") + expand(b, "down")` holds `D(S_a ∪ S_b)`, and the expansion of a [diagram seed](#diagram-seeds) is the union of the expansions of its nodes' rows.
 
 **T3, duality.** `y ∈ D({x})` if and only if `x ∈ U({y})`.
 
@@ -863,7 +861,7 @@ Checking part declarations is enough to keep these rules. A new table that is no
 
 #### Auto-populated tables
 
-An auto-populated table (Ingest or Compute, formerly Imported or Computed) takes every attribute of its primary key from foreign keys: a primary-key attribute that does not come from a foreign key is refused at declaration with `DataJointError`, unless `dj.config.jobs.allow_new_pk_fields_in_computed_tables` is set. Existing tables with such attributes still load: the rule is checked only when a table is declared. The table must also have at least one foreign key in its primary key. A declaration without one is refused with `DataJointError`, before any table is created, also when primary-key attributes of its own are allowed ([AutoPopulate §1.3](autopopulate.md#13-primary-key-constraint)). Its key source and its jobs table take their primary key from the attributes that the foreign keys of its primary key bring, so the jobs table of every auto-populated table can be declared, and a table whose jobs table cannot be declared is refused. Its `make()` therefore always has at least one row in `S_k`, from which [`self.upstream`](#selfupstream) starts.
+An auto-populated table (Ingest or Compute, formerly Imported or Computed) takes every attribute of its primary key from foreign keys: a primary-key attribute that does not come from a foreign key is refused at declaration with `DataJointError`, unless `dj.config.jobs.allow_new_pk_fields_in_computed_tables` is set. Existing tables with such attributes still load: the rule is checked only when a table is declared. The table must also have at least one foreign key in its primary key. A declaration without one is refused with `DataJointError`, before any table is created, also when primary-key attributes of its own are allowed ([AutoPopulate §1.3](autopopulate.md#13-primary-key-constraint)). Its key source and its jobs table take their primary key from the attributes that the foreign keys of its primary key bring, so the jobs table of every auto-populated table can be declared, and a table whose jobs table cannot be declared is refused. Its `make()` therefore always has at least one parent row named by its key, and [`self.upstream[X, key]`](#selfupstream) always has a foreign key whose attributes the key gives.
 
 #### Schemas created before 2.4 {#invalid-schemas-created-before-24}
 
@@ -1006,7 +1004,7 @@ So in an upward expansion, the subqueries nest one level deeper only at the firs
 
 **Entity instances.** With `"cascade"`, a part `Pi` reached upward lifts to its master, `key(M) IN (SELECT a1, a2, … FROM Pi WHERE r)` ([R2](#r2-the-master-lift)), and every part of `M` then takes `M`'s restriction by re-expansion. That restriction reads only `M`'s primary key, unless `M` holds a seed condition on other attributes, so it passes unchanged onto `a1, a2, …`, with no further nesting. With `"enforce"` and `"ignore"`, there is no lift and no re-expansion: only foreign keys are followed, and `"enforce"` compares the rows afterward ([`part_integrity` in each direction](#part_integrity-in-each-direction)).
 
-**Diagram seeds and `self.upstream`.** An upward expansion of a [diagram seed](#diagram-seeds) starts from the seed diagram's nodes, with their restrictions as its seed terms `r`. So the outer call of `dj.Diagram.expand(dj.Diagram.expand(S, "down"), "up")` starts from the nodes of the inner one, with their downward restrictions. [`self.upstream`](#selfupstream), `U(S_k)`, is built the same way, from its seed terms on the primary-key parents.
+**Diagram seeds.** An upward expansion of a [diagram seed](#diagram-seeds) starts from the seed diagram's nodes, with their restrictions as its seed terms `r`. So the outer call of `dj.Diagram.expand(dj.Diagram.expand(S, "down"), "up")` starts from the nodes of the inner one, with their downward restrictions.
 
 **Reading, not deleting.** An upward expansion is never deleted itself: it is not closed downward. Its restrictions are read by `counts()`, iteration, `d[T]`, and an export, which materialize nothing. They are materialized only for a delete of a difference `d1 - d2` in which the upward expansion is `d2`, by the rule under [Materialization at delete time](#materialization-at-delete-time).
 

@@ -47,7 +47,7 @@ result reproducible and `populate()` safely parallel:
 
 1. **Populate-only** — rows are produced only by `make()` through `populate()`, never inserted directly.
 2. **One entity per call, in isolation** — a `make(key)` computes exactly the entity named by `key` (plus its Part rows) and shares no state across calls.
-3. **Read only the upstream cone** — fetch only declared ancestors, restricted to the current `key` (exposed as `self.upstream`).
+3. **Read only the upstream cone** — fetch only declared ancestors, and only the rows the current `key` reaches along the foreign keys (`self.upstream[T, key]` builds these queries).
 4. **Write the result to `self` and its Parts** — atomically, as one unit; a `make()` may also add new rows to entry tables when a foreign key would be wrong or impossible, with their origin recorded (see [Writing to Entry Tables from make()](writing-to-entry-tables.md)).
 5. **No other result-affecting input** — anything that changes *what* is computed must enter through a declared upstream table.
 
@@ -457,7 +457,7 @@ MyTable.populate(key, max_calls=1)
 **Specifications**
 
 - [AutoPopulate](../reference/specs/autopopulate.md) — normative spec for `key_source`, the [make() reproducibility contract](../reference/specs/autopopulate.md#43-the-make-reproducibility-contract), the tripartite pattern, and job reservation.
-- [Upstream Trace](../reference/specs/trace.md) — `Diagram.trace` and `self.upstream`, the read surface for declared upstream inside `make()`.
+- [Upstream Trace](../reference/specs/trace.md) — `Table.trace` and `self.upstream`, which builds the queries a `make()` reads its declared upstream with.
 - [Cascade](../reference/specs/cascade.md) — restriction propagation and master–part integrity for cascading deletes.
 - [Diagram](../reference/specs/diagram.md) — the dependency graph that `populate()` and `key_source` are computed from.
 
