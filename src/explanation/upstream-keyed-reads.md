@@ -21,7 +21,8 @@ than `None` for every attribute of that reference.
 
 The **upward expansion** of some rows is those rows together with every row they depend on
 through foreign keys, transitively, with each upstream master taken together with all its
-parts ([`Diagram.expand()`](../reference/specs/diagram.md#diagramexpand)). The rows that a
+parts ([`Diagram.expand()`](../reference/specs/diagram.md#diagramexpand)). The rows a row
+depends on in this way are its **lineage**. The rows that a
 given reference names are its **seed**. A keyed read returns the rows of `X` in the upward
 expansion of all the seeds:
 
@@ -45,7 +46,7 @@ Every case below follows from this definition.
 In the diagrams, parents sit above children. A solid line is a reference in the primary
 key, a dashed line a secondary reference, and a label on a line names a renamed reference.
 Lookup and Entry tables are rectangles; Ingest and Compute tables are rounded. The table
-whose `make()` runs has a thick outline. Dark fill marks the seeds, light fill the tables
+whose `make()` runs, and its parts, have a thick outline. Dark fill marks the seeds, light fill the tables
 the expansion reaches, and white the tables it does not reach.
 
 ## A reference that the key gives only in part
@@ -111,7 +112,8 @@ Once `make()` has chosen a session, `self.upstream[Session, {**key, "session_idx
 returns that one session.
 
 **Why.** The new row references exactly one row through each reference. A partial match
-names a set of rows, here every session of the subject, that the new row cannot reference.
+names a set of rows, here every session of the subject, while the new row references only
+one of them.
 Using it as a seed would read rows the new row does not depend on, and the wider read would
 happen silently whenever a secondary reference shares an attribute with the primary key.
 
@@ -359,14 +361,16 @@ self.upstream[Species, key]     # the species of both
 
 pair = self.upstream[Pair, key]
 a = self.upstream[Animal, key] & pair.proj(animal_id="animal_a")
-species_a = self.upstream[Species, key] & a.proj("species")
+species_a = self.upstream[Species, key] & a
 ```
 
 The only reference of `Interaction` is to `Pair`, so every key reaches both animals, and no
 narrower key separates them: a key names only `T`'s own references. The renamed attribute
-`animal_a` keeps the [lineage](semantic-matching.md) of `Animal.animal_id`, so
+`animal_a` keeps the [attribute lineage](semantic-matching.md#attribute-lineage) of
+`Animal.animal_id`, the record of where an attribute was first declared, so
 `pair.proj(animal_id="animal_a")` restricts `Animal` to the first animal. Reading further up
-from it takes one restriction per step. Restricting by a fetched value works as well:
+from it takes one restriction per step: `a` restricts `Species` through the species attribute
+the two tables share. Restricting by a fetched value works as well:
 `self.upstream[Animal, key] & {"animal_id": pair.fetch1("animal_a")}`.
 
 **Why.** The union is the correct lineage: the interaction depends on both animals. Restriction
@@ -404,7 +408,8 @@ class Summary(dj.Compute):
 
 Here `Session` has its own key and references `Subject` through a secondary attribute.
 Nothing in the database ties an analysis's session to its subject: an `Analysis` row for
-subject 1 may hold session 7, which belongs to subject 2. The diagram shows rows:
+subject 1 may hold session 7, which belongs to subject 2. The diagram shows rows, for
+`Summary.make()`:
 
 ```mermaid
 flowchart TB
@@ -424,9 +429,10 @@ flowchart TB
     A1 --> Sum1
 ```
 
-- In `Analysis.make()`, `key = {"subject_id": 1, "session_id": 7}` seeds subject 1 and
-  session 7, and session 7 reaches subject 2: `self.upstream[Subject, key]` returns
-  subjects 1 and 2. The narrowed key `{"subject_id": 1}` returns subject 1 alone.
+- In `Analysis.make()`, the key is `{"subject_id": 1}`. Once `make()` has chosen session 7,
+  `self.upstream[Subject, {**key, "session_id": 7}]` seeds subject 1 and session 7, and
+  session 7 reaches subject 2: the read returns subjects 1 and 2. The key of `make()` alone,
+  `{"subject_id": 1}`, returns subject 1.
 - In `Summary.make()`, `key = {"subject_id": 1}` gives the one reference, to `Analysis`. Its
   row reaches subject 1 directly and subject 2 through session 7, and the read returns both
   (the diagram above). `Summary` has only one reference, so no narrower key helps.
@@ -450,8 +456,14 @@ that the session belongs to the analysis's subject, and the union is a single su
 written by hand, and some reads are clearer that way:
 
 - **A different seed.** `dj.Diagram.expand(seed, "up")[X]` takes any restricted table as its
-  seed. For example, `dj.Diagram.expand(Session & {"subject_id": 1}, "up")[Probe]` starts
-  from every session of a subject, a seed that a keyed read deliberately does not form.
+  seed. For example, with the schema of
+  [references declared on parts](#references-declared-on-the-tables-parts),
+  `dj.Diagram.expand(Recording & {"session_id": 7}, "up")[Probe]` reads the probes of every
+  recording of session 7, a seed that a keyed read does not form. Inside `make()`, such a read
+  is within the contract only when the new row depends on every row the seed names; otherwise
+  it reads rows outside the row's lineage, as the
+  [first case](#a-reference-that-the-key-gives-only-in-part) explains, and belongs outside
+  `make()`, such as in browsing or reports.
 - **One of several rows.** Restrict a keyed read by a query or a dict, as in the two
   previous cases: `self.upstream[X, key] & condition`.
 - **The table without a key.** `self.upstream[X]` returns `X` unrestricted, for code that
