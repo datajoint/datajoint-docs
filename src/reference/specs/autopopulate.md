@@ -775,11 +775,9 @@ without them.
 
 The jobs-table name is `~~` followed by the table name without its leading underscores.
 
-!!! warning "Known issue"
-    An Ingest table `_result` and a Compute table `__result` in one schema map to the same jobs
-    table `~~result`
-    ([datajoint-python#1740](https://github.com/datajoint/datajoint-python/issues/1740)). Avoid
-    giving an Ingest table and a Compute table the same name in one schema.
+Every table in a schema should have its own class name. An Ingest table `_result` and a Compute
+table `__result` in one schema would map to the same jobs table `~~result`, so give them
+different names.
 
 #### `schema.declare_jobs()`
 
