@@ -661,6 +661,13 @@ When `config['jobs.add_job_metadata'] = True`, auto-populated tables receive:
 | `_job_duration` | `float32` | Duration in seconds |
 | `_job_version` | `varchar(64)` | Code version |
 
+### 9.4 Jobs Table
+
+!!! version-changed "Changed in 2.4"
+    Declaring an auto-populated table, Ingest (`dj.Imported`) or Compute (`dj.Computed`), also
+    declares its jobs table (`~~table_name`), in the same step. See
+    [Declaring jobs tables](autopopulate.md#declaring-jobs-tables).
+
 ---
 
 ## 10. Validation

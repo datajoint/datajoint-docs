@@ -143,7 +143,9 @@ stateDiagram-v2
 
 ### Job Table
 
-Each auto-populated table has an associated jobs table:
+Each auto-populated table has an associated jobs table, declared together with the table, so
+running `populate()` never changes the schema
+([Declaring jobs tables](../reference/specs/autopopulate.md#declaring-jobs-tables)):
 
 ```python
 # View job status

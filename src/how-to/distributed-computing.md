@@ -57,7 +57,11 @@ Workers automatically coordinate through the jobs table.
 
 ## Job Table
 
-Each auto-populated table has a jobs table (`~~table_name`):
+Each auto-populated table has a jobs table (`~~table_name`), declared together with the table.
+`populate(reserve_jobs=True)` and `Table.jobs` never create it: if it is missing, they raise
+`DataJointError`. For tables declared before 2.4, declare the missing jobs tables once, when the
+schema is set up, with `schema.declare_jobs()`. See
+[Declaring jobs tables](../reference/specs/autopopulate.md#declaring-jobs-tables).
 
 ```python
 # View job status
