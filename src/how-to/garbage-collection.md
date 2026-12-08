@@ -1,172 +1,340 @@
 # Clean Up Object Storage
 
-Remove orphaned data from object storage after deleting database rows.
+Reclaim object-store space taken by files that no table row references any more.
 
-## Why Garbage Collection?
+Deleting rows never deletes their files. `delete()`, `delete_quick()`, `drop()` and
+`insert(replace=True)` leave the old files in the store, because a file may still be in
+use: identical contents stored by several rows share one hash-addressed file, and a
+write running at the same time may be about to reference it. Garbage collection finds
+the files that nothing references and removes them safely.
 
-When you delete rows from tables with in-store types (`<blob@>`, `<attach@>`,
-`<object@>`, `<npy@>`), the database records are removed but the stored objects
-remain. This is by design:
+The rules this guide relies on are stated in the
+[Garbage Collection Specification](../reference/specs/garbage-collection.md).
 
-- **Hash-addressed storage** (`<blob@>`, `<attach@>`) uses deduplication—the
-  same content may be referenced by multiple rows
-- **Schema-addressed storage** (`<object@>`, `<npy@>`) stores each row's data
-  at a unique path, but immediate deletion could cause issues with concurrent
-  operations
+!!! version-added "New in 2.4"
+    Collection runs in two phases. **Mark** labels each unreferenced file as deleted,
+    in place, and deletes nothing. **Purge** deletes a labeled file only once its label
+    is older than the grace period (7 days by default) and a second scan confirms that
+    nothing references it. A file stays readable while it is labeled, and an insert
+    that brings the same contents removes the label. Through 2.3, `collect(dry_run=False)`
+    deleted unreferenced files in the same pass that found them, which could delete a
+    file that a concurrent insert was about to reference.
 
-Run garbage collection periodically to reclaim storage space.
+## Before You Start
 
-!!! note "Concurrency semantics"
-    Garbage collection is single-pass and best-effort: it scans references,
-    then deletes objects the scan did not see referenced. If a row is inserted
-    between the scan and the delete, the object it references can be deleted
-    even though it is now in use — leaving the new row with a dangling
-    reference. A future release will add quarantine-based serialization to
-    close this window. Until then, prefer running GC during quiet periods, and
-    treat any single GC pass as best-effort rather than transactionally safe.
+Collection is safe under these conditions. Check them before the first purge.
 
-## Basic Usage
+- **Every client runs DataJoint 2.4 or later.** This covers every process that writes
+  to the collected schemas (including `populate()` workers) and every process that
+  collects the store. Upgrade or stop any collection job still running on 2.3: a 2.3
+  `collect(dry_run=False)` still deletes in a single pass.
+- **One primary database server.** The collector and every writer must reach the same
+  primary server, directly or through a connection pool that keeps each session on one
+  server connection. A connection to a read replica is reported as a scan error. A
+  cluster that accepts writes on several servers is not supported.
+- **No write outlasts the grace period.** Measure a write from the start of its
+  transaction to its commit. A long `make()` call, a staged insert, or a large folder
+  upload all count. Set the grace period above the longest one (see
+  [Set the Grace Period](#set-the-grace-period)).
+- **The collector stays responsive.** A collector process must not stall for longer
+  than the settle time (5 minutes) while it deletes. Run it on a host that is not
+  suspended or heavily overloaded, and keep the store client's timeouts and retries
+  within that time.
+- **The collector reads every reference.** The scan must reach every schema whose rows
+  reference files in the store. A store referenced from another database server must
+  not be collected.
+
+See [Guarantee](../reference/specs/garbage-collection.md#guarantee) for the exact
+statement.
+
+!!! note "Versioned buckets"
+    Object versioning, soft-delete retention and object locks on a bucket can delay
+    freeing space or refuse deletion. Collection deletes the current version of each
+    file; the bucket's own rules decide when the space is released.
+
+## Preview With a Dry Run
+
+A collector works on one store and the schemas you pass:
 
 ```python
 import datajoint as dj
 
-# A collector is bound to its schemas and one store (default store shown here)
-collector = dj.gc.GarbageCollector(schema1, schema2)
+collector = dj.gc.GarbageCollector(schema_raw, schema_processed)  # default store
+archive = dj.gc.GarbageCollector(schema_raw, store="archive")    # a named store
+```
 
-# Read-only report — collect(dry_run=True) is the default and deletes nothing
-stats = collector.collect()
-orphaned = stats['hash_paths_orphaned'] + stats['schema_paths_orphaned']
-print(f"{orphaned} orphaned items")
+`collect()`, `mark()` and `purge()` all default to `dry_run=True`: they run the full scan
+and report, and change nothing.
 
-# Actually remove the orphaned items
+```python
+stats = collector.collect()  # dry_run=True
+
+orphaned = stats["hash_paths_orphaned"] + stats["schema_paths_orphaned"]
+orphaned_bytes = stats["hash_paths_orphaned_bytes"] + stats["schema_paths_orphaned_bytes"]
+print(f"{orphaned} unreferenced items, {orphaned_bytes / 1e6:.1f} MB")
+print(f"{stats['pending']} items already labeled, {stats['pending_bytes'] / 1e6:.1f} MB")
+
+if stats["scan_errors"]:
+    print("Scan errors; mark and purge would refuse to run:", stats["scan_errors"])
+```
+
+Pass `verbose=True` to log each item as it is processed.
+
+## Collect
+
+`collect(dry_run=False)` runs `mark()` and then `purge()`:
+
+```python
 stats = collector.collect(dry_run=False)
+print(f"Labeled {stats['marked']} items ({stats['marked_bytes'] / 1e6:.1f} MB)")
 print(f"Deleted {stats['deleted']} items, freed {stats['bytes_freed'] / 1e6:.1f} MB")
 ```
 
-## Scan Before Collecting
+A file labeled by this run is not deleted by it. It is deleted by the first run that
+comes after the label is older than the grace period, if nothing references it then.
+The first runs after upgrading therefore free no space; space starts to free one grace
+period later.
 
-Always scan first to see what would be deleted:
+You can also run the phases on their own, for example to inspect the labels before any
+deletion:
 
 ```python
-# Preview: the default dry_run=True reports without deleting
-collector = dj.gc.GarbageCollector(my_schema)
-stats = collector.collect()
-
-print(f"Hash-addressed orphaned: {stats['hash_paths_orphaned']}")
-print(f"Schema paths orphaned: {stats['schema_paths_orphaned']}")
-bytes_reclaimable = stats['hash_paths_orphaned_bytes'] + stats['schema_paths_orphaned_bytes']
-print(f"Reclaimable: {bytes_reclaimable / 1e6:.1f} MB")
+collector.mark(dry_run=False)   # label unreferenced items; deletes nothing
+collector.status()              # see what is labeled
+collector.purge(dry_run=False)  # delete labeled items older than the grace period
 ```
 
-## Dry Run Mode
+What each phase does:
 
-The default `dry_run=True` reports what would be deleted without deleting:
+| Phase | Changes |
+|---|---|
+| `mark()` | Labels unreferenced items. Deletes leftover temporary files from interrupted local writes once they are older than the grace period. |
+| `purge()` | Removes the label of every item that is referenced again. Deletes unreferenced items whose label is older than the grace period. |
+| `restore()` | Removes labels, to undo a mark run (see [Undo a Mark Run](#undo-a-mark-run)). |
+
+An item is a hash-addressed file, or a whole schema-addressed object: a single file or
+a folder object such as a Zarr array, with its `.manifest.json`. A folder object is
+labeled and deleted as one unit.
+
+Purge leaves empty folders in place.
+
+## Check Status
+
+`status()` reads the labels and changes nothing. It does not scan references, so it is
+quick:
 
 ```python
-# dry_run=True (the default) is a full read-only report — it lists the exact
-# orphaned paths and reclaimable bytes and deletes nothing. Only bytes_freed
-# and the deleted counts stay 0 until you actually collect.
-collector = dj.gc.GarbageCollector(my_schema)
-stats = collector.collect()  # dry_run=True
-print(f"{stats['hash_paths_orphaned'] + stats['schema_paths_orphaned']} items would be deleted")
-
-# After review, actually delete
-stats = collector.collect(dry_run=False)
+s = collector.status()
+print(f"{s['pending']} labeled items, {s['pending_bytes'] / 1e6:.1f} MB")
+print(f"Oldest label: {s['oldest_mark']}; next deletion possible at {s['next_purge_at']}")
+print(f"Interrupted deletions: {s['claimed']}")
 ```
 
-## Multiple Schemas
+`status()` also returns a list with the same figures per schema.
 
-Every managed path embeds the schema name (`{hash_prefix}/{schema}/...` and
-`{schema_prefix}/{schema}/...`), so garbage collection is **per-schema**: each
-schema is scanned against its own subtree. You may pass any subset of the
-schemas sharing a store — a schema not passed is simply not scanned; its live
-objects are never seen and never at risk. The root-level layout
-(`schema_prefix: ""`) is the exception: there, a file in a subfolder of
-`{schema}/` that only rows of other schemas reference is listed as an orphan.
-See [Root-Level Layout](#root-level-layout).
+## Set the Grace Period
+
+The grace period is how long a label must exist before purge may delete the item. The
+default is 7 days, set in the configuration:
 
 ```python
-# Clean several schemas at once...
-stats = dj.gc.GarbageCollector(schema_raw, schema_processed, schema_analysis).collect(dry_run=False)
-
-# ...or just one — safe even when others share the same store
-# (except in the root-level layout; see Root-Level Layout below)
-stats = dj.gc.GarbageCollector(schema_raw).collect(dry_run=False)
+dj.config["gc.grace_seconds"] = 14 * 24 * 3600  # 14 days
 ```
 
-!!! note "Per-schema attribution"
-    Because every path embeds its schema, deduplication is scoped within each
-    schema and every stored object is attributable to the schema that wrote it.
-    That is also what lets a later `collect()` reclaim the leftovers of a fully
-    dropped schema — pass a schema object bound to that (now empty) database.
-
-## Named Stores
-
-If you use multiple named stores, specify which to clean:
+or with the environment variable `DJ_GC_GRACE_SECONDS`. A single run can override it:
 
 ```python
-# Clean a specific store — bind the collector to it
-stats = dj.gc.GarbageCollector(my_schema, store='archive').collect(dry_run=False)
-
-# Or the default store
-stats = dj.gc.GarbageCollector(my_schema).collect(dry_run=False)
+collector.collect(dry_run=False, grace_seconds=3 * 24 * 3600)
+collector.purge(dry_run=False, grace_seconds=3 * 24 * 3600)
 ```
 
-## Verbose Mode
+Choose a period longer than the longest write in your pipeline, with room to notice a
+wrong configuration before anything is deleted. A long period costs only storage:
+labeled items stay readable. `grace_seconds=0` is accepted with a warning; use it only
+in tests, where no other client writes.
 
-See detailed progress:
+## Keep a Labeled Item
+
+An item in use that gets labeled needs no action. Purge checks references again before
+it deletes anything, and it removes the label of every item that a row references by
+then. To keep an item that no row references yet, insert a row that references it
+before the grace period ends:
+
+- **Hash-addressed values** (`<blob@>`, `<attach@>`, `<hash@>`): inserting the same
+  contents again reuses the file and removes its label.
+- **Schema-addressed objects** (`<object@>`): insert the object as metadata with its
+  `path`, the route staged inserts use. The insert removes the label, and raises if the
+  object was already deleted or partly deleted, unless `restore()` cleared the label of
+  an interrupted deletion (see [Undo a Mark Run](#undo-a-mark-run)).
+- **`<npy@>` arrays** cannot be referenced again: inserting the array again writes a
+  new file. If you need the labeled file, copy it out of the store before the grace
+  period ends.
+
+Anything you want to keep outside DataJoint, copy out of the store before the grace
+period ends.
+
+!!! version-changed "Changed in 2.4"
+    `delete_schema_path()` is deprecated, because it deletes a file without labeling it
+    first. Remove files through `collect()` or `purge()` instead of deleting them
+    directly from the store.
+
+## Undo a Mark Run
+
+If a mark run labeled the wrong files, for example because the collector's store
+configuration was wrong or `reference_schemas` left out a schema, `restore()` clears
+those labels at once, so that no purge acts on them before you fix the cause. A purge
+with the corrected configuration would also remove the labels of items its scan now
+finds referenced, but a scheduled purge that still runs with the wrong configuration
+would delete them once the grace period ends.
+
+1. Pause any scheduled `collect()`, `mark()` or `purge()` job, and fix its
+   configuration. A mark run that overlaps the restore can label the items again.
+2. Clear the labels before the grace period ends:
+
+    ```python
+    report = collector.restore()  # dry_run=True: counts the labels it would clear
+    print(report["restored"], report["restored_bytes"])
+
+    collector.restore(dry_run=False)                          # every label in the collector's schemas
+    collector.restore(dry_run=False, schemas=[schema_raw])    # only one schema's labels
+    collector.restore(dry_run=False, paths=[path1, path2])    # only these items, as mark(verbose=True) logs them
+    ```
+
+3. Call `status()` to confirm that the labels are gone, then resume the job.
+
+`restore()` returns `restored`, `restored_bytes`, `claimed`, `errors` and `dry_run`. It
+waits for any purge that is deleting the same item. An item counted in `errors` keeps
+its label; run `restore()` again to retry it. An item counted in `claimed` is a
+schema-addressed object whose deletion had already started; restore leaves its label,
+and the next purge finishes deleting it (pass `verbose=True` to log those items). A
+hash-addressed file whose deletion had started is restored, and the next insert of the
+same contents uploads it again.
+Clearing a label only delays collection: an item that is still unreferenced is labeled
+again by the next mark run and deleted one grace period later.
+
+## Schedule Collection
+
+Run collection as a scheduled job, more often than the grace period, so that labels
+reach their age and get purged regularly. Once a day suits the 7-day default:
 
 ```python
-stats = dj.gc.GarbageCollector(my_schema).collect(
-    dry_run=False,
-    verbose=True,  # logs each deletion
-)
-```
-
-## Understanding the Statistics
-
-```python
-stats = dj.gc.GarbageCollector(my_schema).collect()  # dry_run=True default
-
-# Hash-addressed storage (<blob@>, <attach@>, <hash@>)
-stats['hash_paths_referenced']      # Items still in database
-stats['hash_paths_stored']          # Items in storage
-stats['hash_paths_orphaned']        # Unreferenced (can be deleted)
-stats['hash_paths_orphaned_bytes']  # Size of orphaned items
-
-# Schema-addressed storage (<object@>, <npy@>)
-stats['schema_paths_referenced']  # Paths still in database
-stats['schema_paths_stored']      # Paths in storage
-stats['schema_paths_orphaned']    # Unreferenced paths
-stats['schema_paths_orphaned_bytes']
-
-# Combine the two sections yourself if you want a grand total, e.g.
-# stats['hash_paths_orphaned'] + stats['schema_paths_orphaned']
-```
-
-## Scheduled Collection
-
-Run GC periodically in production:
-
-```python
-# In a cron job or scheduled task
+# Daily job
+import logging
 import datajoint as dj
 from myproject import schema1, schema2, schema3
 
-stats = dj.gc.GarbageCollector(schema1, schema2, schema3).collect(
-    dry_run=False,
-    verbose=True,
-)
+stats = dj.gc.GarbageCollector(schema1, schema2, schema3).collect(dry_run=False)
 
-if stats['errors'] > 0:
-    logging.warning(f"GC completed with {stats['errors']} errors")
-else:
-    logging.info(f"GC freed {stats['bytes_freed'] / 1e6:.1f} MB")
+if stats["errors"]:
+    logging.warning(
+        "GC: %d delete errors, retried next run: %s",
+        stats["errors"], stats["delete_errors"],
+    )
+logging.info(
+    "GC: labeled %d, deleted %d, freed %.1f MB, %d still pending",
+    stats["marked"], stats["deleted"], stats["bytes_freed"] / 1e6, stats["pending"],
+)
 ```
+
+A scheduled job written for 2.3 that calls `collect(dry_run=False)` keeps working once
+it runs on 2.4, and becomes safe without code changes. It frees space one grace period later than
+before.
+
+Collectors need no coordination with each other or with writers. Two collectors on the
+same store, or a collector and a running pipeline, never act on the same item at the
+same time: a collector skips an item another process is using, and a write waits for an
+item a collector is deleting. A
+run that stops partway, for any reason, needs no recovery step: the next run finishes
+what it left.
+
+<a id="scan-before-collecting"></a>
+
+## Handle Scan Errors
+
+When the scan cannot read everything it needs, it records the problem in
+`scan_errors`, and `mark()` and `purge()` raise `DataJointError` and change nothing. A
+purge from an incomplete scan could delete items that the unread rows reference. Run a
+dry run to see the list, fix the cause, and run again.
+
+| Cause | Fix |
+|---|---|
+| A row names a store that is not in the configuration | Add that store to the collector's configuration, with the same location the writers use |
+| A stored value cannot be parsed by its codec | Install the codec plugin the table uses; fix or delete the row |
+| The connection reaches a read replica | Connect the collector to the primary server |
+| The store cannot be listed | Check the store's credentials and network access |
+
+**Which schemas are read.** The scan reads references from every DataJoint schema on
+the server, not only the collected ones. Rows can point to files of another
+schema, for example after `insert()` copies rows between schemas. You can narrow the
+scan with `reference_schemas`:
+
+```python
+collector = dj.gc.GarbageCollector(
+    schema_raw,
+    reference_schemas=[schema_raw, schema_processed],
+)
+```
+
+This emits a warning. Use it only when you know that no other schema references the
+store's files: an item referenced only from an unread schema is deleted.
+
+!!! version-changed "Changed in 2.4"
+    Through 2.3, collection read references only from the schemas passed to the
+    collector, so a file referenced only from another schema could be listed as
+    unreferenced. In 2.4 the scan reads every DataJoint schema on the server.
+
+**Stores are matched by location.** A reference counts when its store name resolves, in
+the collector's configuration, to the same location as the collected store (protocol,
+endpoint host, bucket and location; for a local store, the resolved path). Two store names for one location count together. Make
+sure the collector's configuration resolves every store name the writers use.
+
+## Handle Delete Errors
+
+A deletion that the store refuses, or that times out, is counted in `errors` and listed
+in `delete_errors`. The item keeps its label, marked as an interrupted deletion
+(`claimed` in `status()`), and the next run retries it after the settle time. A write
+that brings the same contents waits the settle time too, then uploads the file again if
+it is gone. If the errors persist, check that the store credentials allow deletion:
+
+```python
+spec = dj.config.get_object_store_spec("mystore")
+```
+
+## Clean Up Orphaned Jobs Tables
+
+Dropping a Compute (Computed) or Ingest (Imported) table with DataJoint before 2.4 could
+leave its jobs table (`~~name`) behind. A separate helper drops those:
+
+```python
+report = dj.gc.collect_jobs_tables(schema1, schema2)  # dry_run=True
+print(report["orphaned"])
+
+report = dj.gc.collect_jobs_tables(schema1, schema2, dry_run=False)
+print(report["dropped"], report["errors"])
+```
+
+A jobs table holds only scheduling state, which `populate()` rebuilds, so this helper
+needs no grace period. See
+[Orphaned jobs tables](../reference/specs/garbage-collection.md#orphaned-jobs-tables).
+
+## What Is Not Collected
+
+- **`<filepath@>` files.** These are user-managed and never collected (except as
+  described under [Root-Level Layout](#root-level-layout)).
+- **Files under a former `hash_prefix` or `schema_prefix`.** After you change a prefix,
+  files under the old one are not listed.
+- **Objects under a `partition_pattern`.** Partitioned paths are not collected in 2.4.
+- **Schema-addressed objects written by 2.3.0 and earlier at root-level `{schema}/`
+  paths**, unless the store's `schema_prefix` is `""` (see
+  [Root-Level Layout](#root-level-layout)).
+- **DuckDB.** On DuckDB, `mark()`, `purge()` and `restore()` raise `DataJointError` in 2.4; dry runs
+  and `status()` work.
 
 ## How Storage Addressing Works
 
-DataJoint uses two storage patterns:
+Every managed path embeds its schema name, so a collector lists, labels and deletes
+only the files of the schemas you pass. Its labels live in each schema's hidden
+`~gc_mark` table.
 
 ### Hash-Addressed (`<blob@>`, `<attach@>`, `<hash@>`)
 
@@ -175,18 +343,12 @@ DataJoint uses two storage patterns:
   {schema}/
     ab/
       cd/
-        abcdefghij...  # Content identified by Base32-encoded MD5 hash
+        abcdefghij...  # Base32-encoded hash of the contents
 ```
 
-- The section location comes from the store's `hash_prefix` setting
-  (default `_hash`) — the same value the writer uses, so scanner and writer
-  cannot drift
-- Duplicate content shares storage within each schema — the schema name is
-  part of every path, which is what scopes deduplication and lets GC
-  attribute each stored object to a schema
-- Paths are stored in metadata—safe from config changes
-- Cannot delete until no rows reference the content
-- GC compares stored paths against the filesystem
+- A file's name is the hash of its contents, so rows of one schema that store identical
+  bytes share one file, and a later insert of the same contents reuses it.
+- The file is deleted only when no row references it.
 
 ### Schema-Addressed (`<object@>`, `<npy@>`)
 
@@ -200,80 +362,55 @@ DataJoint uses two storage patterns:
         {attribute}_{token}.zarr.manifest.json
 ```
 
-- The section location comes from the store's `schema_prefix` setting
-  (default `_schema`). DataJoint 2.3.0 and earlier wrote these objects at
-  root level (`{schema}/...`); GC lists both layouts, so legacy objects
-  remain reclaimable
-- Every write gets a unique random token, so multiple versions of a row's
-  object can coexist; GC reclaims superseded tokens
-- Orphan matching is coverage-based: a stored file is live if it **is** a
-  referenced path, lies **under** a referenced folder object, or is its
-  `.manifest.json` sidecar — live folder objects are never partially
-  collected
-- GC never touches the store's declared `filepath_prefix` namespace
-  (user-managed `<filepath@>` files)
-- In the root-level layout (`schema_prefix: ""`), GC keeps the files listed
-  below
+- Every write draws a new random token, so an update leaves the earlier version
+  unreferenced; collection reclaims it.
+- A stored file is in use if it is a referenced path, lies under a referenced folder
+  object, or is its `.manifest.json`. A folder object in use is never partly collected.
 
 ### Root-Level Layout
 
-Files migrated from pre-2.0 DataJoint stay where it stored them,
-`{schema}/...`, which is then inside the schema-addressed section, and
-`<filepath@>` files may lie there too. In this layout only, GC keeps these
-files:
+With `schema_prefix: ""`, objects sit directly under `{schema}/`, next to files migrated
+from pre-2.0 DataJoint and possibly `<filepath@>` files. In this layout only:
 
-- A file that a hash reference (such as a migrated `<blob@>` or `<attach@>`
-  value) or a `<filepath@>` reference points to counts as referenced.
-- A file named as pre-2.0 DataJoint named blobs and attachments (32 hex digits,
-  optionally followed by `.` and a name) is never an orphan.
-- A file directly under `{schema}/`, with no subfolder, is never an orphan.
-  2.0 schema-addressed paths are `{schema}/{table}/...`, so such a file is a
-  pre-2.0 file stored without subfolding, or a blob that pre-2.0 DataJoint had
-  migrated from an earlier release.
-- The section of a schema that still has pre-2.0 `~external_*` tables is not
-  listed at all, and the report names the schema under `skipped_schemas`.
+- A file that a hash reference (such as a migrated `<blob@>` or `<attach@>` value) or a
+  `<filepath@>` reference points to counts as referenced.
+- A file named as pre-2.0 DataJoint named blobs and attachments (32 hex digits) is never
+  collected.
+- A file directly under `{schema}/`, with no subfolder, is never collected.
+- The section of a schema that still has pre-2.0 `~external_*` tables is skipped, and
+  the report names it under `skipped_schemas`.
 
-GC reads references only from the schemas it collects, in the store it
-collects. A file in a subfolder of `{schema}/` that is not named as pre-2.0
-DataJoint named its files, and that only rows of other schemas reference (for
-example a `<filepath@>` file referenced from another schema), is still listed
-as an orphan. Pass every schema whose rows reference files in the store, such
-as a copy migrated with `legacy_database`, to the same collector, and preview
-with `dry_run=True` before deleting. See [Migrate to 2.0](migrate-to-v20.md).
+See [Migrate to 2.0](migrate-to-v20.md).
 
 ## Troubleshooting
 
 ### "At least one schema must be provided"
 
 ```python
-# Wrong — no schemas
+# Wrong: no schemas
 dj.gc.GarbageCollector()
 
-# Right — schemas go in the constructor
+# Right: schemas go in the constructor
 dj.gc.GarbageCollector(my_schema).collect()
 ```
 
 ### Storage not decreasing
 
-Check that you're scanning all schemas:
+- Labels have not reached the grace period yet. Check `status()["next_purge_at"]`.
+- `mark()` or `purge()` raised because of scan errors. See
+  [Handle Scan Errors](#handle-scan-errors).
+- The files are of a kind that is not collected. See
+  [What Is Not Collected](#what-is-not-collected).
+- The bucket keeps old versions or applies retention rules.
 
-```python
-# List all schemas that use this store
-# Make sure to include them all in the scan
-```
+### Mark, purge or restore raises inside a transaction
 
-### Permission errors
-
-Ensure your storage credentials allow deletion:
-
-```python
-# Check store configuration
-spec = dj.config.get_object_store_spec('mystore')
-# Verify write/delete permissions
-```
+`mark()`, `purge()` and `restore()` raise `DataJointError` when the connection has a transaction open.
+Run them outside `with connection.transaction:` blocks and outside `make()`.
 
 ## See Also
 
+- [Garbage Collection Specification](../reference/specs/garbage-collection.md) — the rules
 - [Manage Large Data](manage-large-data.md) — Storage patterns and streaming
 - [Configure Object Storage](configure-storage.md) — Storage setup
 - [Delete Data](delete-data.md) — Row deletion with cascades

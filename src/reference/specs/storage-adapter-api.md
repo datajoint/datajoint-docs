@@ -94,6 +94,25 @@ Called once per store when DataJoint first accesses an object in that store. Rec
 
 `get_url(spec, path) -> str` — returns `f"{self.protocol}://{path}"` by default. Override if your protocol's display URL has a different shape.
 
+## Filesystem operations for garbage collection
+
+!!! version-added "New in 2.4"
+    Garbage collection labels unreferenced files and deletes them in a later pass. It only lists, inspects and deletes files. See [Garbage Collection](garbage-collection.md).
+
+Collection never moves, copies or rewrites a file, and needs no conditional request. It calls these operations on the filesystem that `create_filesystem` returns:
+
+| Operation | Required | Used for |
+|-----------|----------|----------|
+| `walk` | Yes | Listing the files of each schema in the store |
+| `exists` | Yes | Checking whether a file is still present |
+| Single-file deletion (`rm_file`) | Yes | Deleting one file per call |
+| `size` or `info` | Yes | Counting the bytes in each unreferenced file or folder |
+| `modified` | No | Finding abandoned temporary files. Without it, collection leaves them in place. |
+
+`dj.gc.GarbageCollector` raises when the store's filesystem lacks `walk`, `exists`, `size` or `info`, or single-file deletion.
+
+**Time limit on deletes.** Every delete call must end within the settle time (5 minutes), counted from the lock check that comes before it. The filesystem's timeouts and retries must keep each call within that limit, so that a delete never lands after the lock it was made under has been released.
+
 ## Configuration shape
 
 A store using a plugin-registered protocol is configured exactly like a built-in store:
@@ -246,4 +265,5 @@ _discover_adapters()
 - [Manage Secrets](../../how-to/manage-secrets.md) — Credential hygiene, env-var-only deployments
 - [Object Store Configuration](object-store-configuration.md) — Common store-config schema and precedence
 - [Codec API](codec-api.md) — Attribute-level codecs (different layer)
+- [Garbage Collection](garbage-collection.md) — How unreferenced files are labeled and deleted
 - [datajoint-python PR #1452](https://github.com/datajoint/datajoint-python/pull/1452) — `DJ_STORES`, `DJ_IGNORE_CONFIG_FILE`, arbitrary-attr secrets

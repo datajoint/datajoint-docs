@@ -122,7 +122,7 @@ collector = dj.gc.GarbageCollector(my_schema)
 stats = collector.collect()
 print(f"{stats['hash_paths_orphaned'] + stats['schema_paths_orphaned']} orphaned items")
 
-# Remove orphaned items
+# Label orphaned items; delete those labeled longer than the grace period
 stats = collector.collect(dry_run=False)
 ```
 
