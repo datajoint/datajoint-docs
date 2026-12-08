@@ -53,6 +53,8 @@ result reproducible and `populate()` safely parallel:
 
 The full contract — with its rationale and who checks it — is specified in the
 [AutoPopulate reference §4.3, "The make() reproducibility contract"](../reference/specs/autopopulate.md#43-the-make-reproducibility-contract).
+For the edge cases of `self.upstream[T, key]`, such as references on parts and tables
+referenced twice, see [Reading Upstream Rows in Depth](upstream-keyed-reads.md).
 
 DataJoint guarantees:
 

@@ -667,7 +667,7 @@ The delete decides nothing about entity integrity that the cascade has not alrea
 
 #### `self.upstream`
 
-`self.upstream` helps a `make()` write correct queries against the tables upstream of its own. It is a property of every auto-populated table. It holds tables, not rows: it never checks whether a key or a row lies upstream of anything, and reads nothing from the database when it is indexed. A query it returns is evaluated lazily, like any other query expression.
+`self.upstream` helps a `make()` write correct queries against the tables upstream of its own. It is a property of every auto-populated table. For the edge cases of keyed reads, see [Reading Upstream Rows in Depth](../../explanation/upstream-keyed-reads.md). It holds tables, not rows: it never checks whether a key or a row lies upstream of anything, and reads nothing from the database when it is indexed. A query it returns is evaluated lazily, like any other query expression.
 
 **The cone.** The **cone** `C` of an auto-populated table `T` is a set of tables:
 
@@ -712,7 +712,7 @@ In words: take the rows that `key` names through the references it gives, and re
 
 - `X` is `T` or one of its parts, or a table outside `C`, as for `self.upstream[X]`;
 - `key` gives no reference in full: the error names each reference of `T` and of its parts, and its attributes;
-- `X` is in `C` but not in the expansion of the references that `key` gives: the error names the references whose expansion would reach `X`, and their attributes, such as the secondary reference that `make()` chose and did not add to `key`.
+- `X` is in `C` but not in the expansion of the references that `key` gives: the error names the references that `key` gives, the references whose expansion would reach `X` with the attributes `key` lacks, such as the secondary reference that `make()` chose and did not add to `key`, and the call to write, such as `self.upstream[X, {**key, "model_name": ...}]`.
 
 A read whose references name no existing row, or whose expansion holds no row of `X`, returns an empty result.
 
@@ -733,6 +733,8 @@ The two readings diverge whenever two references that `key` gives reach one tabl
 - **A direct reference beside a route through a secondary reference.** With `T` referencing `Session` and, through a secondary attribute, `Rig`, where each session references its own rig through a secondary attribute, a key extended with the chosen `rig_id` reads both rigs. The chosen rig is read with `{"rig_id": key["rig_id"]}`, and the session's rig with `{"session_id": key["session_id"]}`.
 
 In every case each row of the union is in the row's lineage, and a key narrowed to the attributes of one reference reads that reference alone. Routes that carry the same attribute values through primary keys, such as a diamond, reach the same rows, and two parts of an upstream master that reference the same table give the rows of the whole entity instance, which the row depends on as a whole. When a table above `T`, rather than `T` itself, references a table twice, no narrowed key separates the two references, since a key names only `T`'s references: a keyed read holds the rows of both, and `make()` selects one by restricting the result with a value it has read, such as `self.upstream[Animal, key] & {"animal_id": pair["animal_a"]}`.
+
+A keyed read does not check its result against the values in `key`. When `T` references a table both directly and through another referenced table, and the two references share no attribute, the database does not tie them together, and the routes can reach different rows: with `T` referencing `Subject` in its primary key and, through a secondary attribute, a `Session` keyed by `session_id` alone that references its own subject, a row of `T` may name subject 1 and a session of subject 2. The keyed read then holds both subjects, for `T` and for every table below it, because both are in the lineage the row records. A design that references a table both directly and through a descendant without a shared attribute can record contradictory lineage; design review catches it by asking for the shared attribute, such as `Session` keyed by `-> Subject`. To read the subject that `key` names, restrict by it: `self.upstream[Subject, key] & {"subject_id": key["subject_id"]}`.
 
 ##### Examples
 
