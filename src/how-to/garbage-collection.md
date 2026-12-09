@@ -84,8 +84,8 @@ if stats["scan_errors"]:
 In a dry run, `marked` counts the unreferenced items that have no label yet, and
 `unmarked` the labels of items that are referenced again. `deleted` and `bytes_freed`
 stay 0: a dry run does not count what purge would delete. `pending` and
-`next_purge_at` show what is labeled and when the oldest label reaches the grace
-period. The `*_paths_referenced` counts cover only references to files of the
+`next_purge_at` show what is labeled and when the oldest unclaimed label reaches the
+grace period. The `*_paths_referenced` counts cover only references to files of the
 collector's schemas.
 
 Pass `verbose=True` to log each item as it is processed.
@@ -217,7 +217,9 @@ would delete them once the grace period ends.
 waits for any purge that is deleting the same item. An item counted in `errors` keeps
 its label; run `restore()` again to retry it. An item counted in `claimed` is a
 schema-addressed object whose deletion had already started; restore leaves its label,
-and the next purge finishes deleting it (pass `verbose=True` to log those items). A
+and the next purge deletes any of its files left (pass `verbose=True` to log those
+items). Once none are left, the label stays: an insert that references that object
+raises, since its files are gone. A
 hash-addressed file whose deletion had started is restored, and the next insert of the
 same contents uploads it again.
 Clearing a label only delays collection: an item that is still unreferenced is labeled
@@ -255,8 +257,9 @@ Collectors need no coordination with each other or with writers. Two collectors 
 same store, or a collector and a running pipeline, never act on the same item at the
 same time: a collector skips an item another process is using, and a write waits for an
 item a collector is deleting. A
-run that stops partway, for any reason, needs no recovery step: the next run finishes
-what it left.
+run that stops partway, for any reason, needs no recovery step: the next run deletes
+any files it left. An object whose deletion stopped after its last file keeps its
+label (see [Handle Delete Errors](#handle-delete-errors)).
 
 <a id="scan-before-collecting"></a>
 
@@ -297,9 +300,10 @@ store's files: an item referenced only from an unread schema is deleted.
 **Stores are matched by location.** A reference counts when its store name resolves, in
 the collector's configuration, to the same location as the collected store (protocol,
 endpoint host, bucket and location; for a local store, the resolved path). Two store names for one location count together. Make
-sure the collector's configuration resolves every store name the writers use, and
-names every store that holds files of the collected schemas under the same prefixes:
-purge checks those stores before it removes the label of an item it finds no file for.
+sure the collector's configuration resolves every store name the writers use. Name
+the other stores that hold files of the collected schemas under the same prefixes too:
+purge leaves the label of an item that another configured store holds, so that store's
+collection keeps its schedule.
 
 ## Handle Delete Errors
 
@@ -314,12 +318,18 @@ but only once it ends: until then purge keeps the item locked, so the delete can
 land after a write has found the file. A delete call that never returns stalls the
 run, and writes of that item wait 15 minutes (three times the settle time) for it and
 then fail. If the collector loses its database connection while it deletes, purge
-raises and the run stops; the next run finishes the item.
+raises and the run stops; the next run deletes any of the item's files left.
 
 An expired label of an item that has no file left in the store, such as one left by a
-purge that stopped after its last delete, is counted in `missing` and removed (after
-the settle time, if the deletion had started), unless another store in the collector's
-configuration holds the item.
+purge that stopped after its last delete, is counted in `missing`. Unless another store
+in the collector's configuration holds the item, purge removes an unclaimed label, and
+the label of a hash-addressed file whose deletion had started (after the settle time).
+The label of a schema-addressed object whose deletion had started stays, because a
+store this collector does not know may still hold part of the object: an insert that
+references the object keeps raising. Each such label is counted in `claimed` and in
+`missing` on every run, and purge logs a warning for it; it is left out of
+`oldest_mark` and `next_purge_at`. Once no store holds the object, the row can be
+deleted from the schema's `~gc_mark` table.
 
 If the errors persist, check the store's settings and credentials:
 
