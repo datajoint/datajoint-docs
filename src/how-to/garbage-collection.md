@@ -38,8 +38,10 @@ Collection is safe under these conditions. Check them before the first purge.
   [Set the Grace Period](#set-the-grace-period)).
 - **The collector stays responsive.** A collector process must not stall for longer
   than the settle time (5 minutes) while it deletes. Run it on a host that is not
-  suspended or heavily overloaded, and keep the store client's timeouts and retries
-  within that time.
+  suspended or heavily overloaded. Each delete call must end within that time: for
+  `s3` stores the collector sets the client's timeouts and retries to fit; for other
+  stores, set the store client's own timeouts. The settle time is fixed and has no
+  setting.
 - **The collector reads every reference.** The scan must reach every schema whose rows
   reference files in the store. A store referenced from another database server must
   not be collected.
@@ -64,7 +66,8 @@ archive = dj.gc.GarbageCollector(schema_raw, store="archive")    # a named store
 ```
 
 `collect()`, `mark()` and `purge()` all default to `dry_run=True`: they run the full scan
-and report, and change nothing.
+and report, and change nothing. `collect(dry_run=True)` also works inside a transaction;
+`mark()`, `purge()` and `restore()` raise there, even in a dry run.
 
 ```python
 stats = collector.collect()  # dry_run=True
@@ -78,6 +81,13 @@ if stats["scan_errors"]:
     print("Scan errors; mark and purge would refuse to run:", stats["scan_errors"])
 ```
 
+In a dry run, `marked` counts the unreferenced items that have no label yet, and
+`unmarked` the labels of items that are referenced again. `deleted` and `bytes_freed`
+stay 0: a dry run does not count what purge would delete. `pending` and
+`next_purge_at` show what is labeled and when the oldest label reaches the grace
+period. The `*_paths_referenced` counts cover only references to files of the
+collector's schemas.
+
 Pass `verbose=True` to log each item as it is processed.
 
 ## Collect
@@ -90,7 +100,7 @@ print(f"Labeled {stats['marked']} items ({stats['marked_bytes'] / 1e6:.1f} MB)")
 print(f"Deleted {stats['deleted']} items, freed {stats['bytes_freed'] / 1e6:.1f} MB")
 ```
 
-A file labeled by this run is not deleted by it. It is deleted by the first run that
+A file labeled by this run is not deleted by it (unless `grace_seconds=0`). It is deleted by the first run that
 comes after the label is older than the grace period, if nothing references it then.
 The first runs after upgrading therefore free no space; space starts to free one grace
 period later.
@@ -108,7 +118,7 @@ What each phase does:
 
 | Phase | Changes |
 |---|---|
-| `mark()` | Labels unreferenced items. Deletes leftover temporary files from interrupted local writes once they are older than the grace period. |
+| `mark()` | Labels unreferenced items. Deletes leftover temporary files from interrupted local writes once they are older than `gc.grace_seconds`. |
 | `purge()` | Removes the label of every item that is referenced again. Deletes unreferenced items whose label is older than the grace period. |
 | `restore()` | Removes labels, to undo a mark run (see [Undo a Mark Run](#undo-a-mark-run)). |
 
@@ -126,11 +136,13 @@ quick:
 ```python
 s = collector.status()
 print(f"{s['pending']} labeled items, {s['pending_bytes'] / 1e6:.1f} MB")
-print(f"Oldest label: {s['oldest_mark']}; next deletion possible at {s['next_purge_at']}")
+print(f"Oldest label: {s['oldest_mark']}; next deletion possible at {s['next_purge_at']}")  # epoch seconds
 print(f"Interrupted deletions: {s['claimed']}")
 ```
 
-`status()` also returns a list with the same figures per schema.
+Times are seconds since the Unix epoch, read from the database clock, and `None` when
+nothing is labeled. `status()` also returns, under `schemas`, a list with the same
+figures per schema (except `next_purge_at`).
 
 ## Set the Grace Period
 
@@ -164,8 +176,7 @@ before the grace period ends:
   contents again reuses the file and removes its label.
 - **Schema-addressed objects** (`<object@>`): insert the object as metadata with its
   `path`, the route staged inserts use. The insert removes the label, and raises if the
-  object was already deleted or partly deleted, unless `restore()` cleared the label of
-  an interrupted deletion (see [Undo a Mark Run](#undo-a-mark-run)).
+  object was already deleted or its deletion had started.
 - **`<npy@>` arrays** cannot be referenced again: inserting the array again writes a
   new file. If you need the labeled file, copy it out of the store before the grace
   period ends.
@@ -252,7 +263,7 @@ what it left.
 ## Handle Scan Errors
 
 When the scan cannot read everything it needs, it records the problem in
-`scan_errors`, and `mark()` and `purge()` raise `DataJointError` and change nothing. A
+`scan_errors`, and `mark(dry_run=False)` and `purge(dry_run=False)` raise `DataJointError` and change nothing. A
 purge from an incomplete scan could delete items that the unread rows reference. Run a
 dry run to see the list, fix the cause, and run again.
 
@@ -286,18 +297,34 @@ store's files: an item referenced only from an unread schema is deleted.
 **Stores are matched by location.** A reference counts when its store name resolves, in
 the collector's configuration, to the same location as the collected store (protocol,
 endpoint host, bucket and location; for a local store, the resolved path). Two store names for one location count together. Make
-sure the collector's configuration resolves every store name the writers use.
+sure the collector's configuration resolves every store name the writers use, and
+names every store that holds files of the collected schemas under the same prefixes:
+purge checks those stores before it removes the label of an item it finds no file for.
 
 ## Handle Delete Errors
 
-A deletion that the store refuses, or that times out, is counted in `errors` and listed
-in `delete_errors`. The item keeps its label, marked as an interrupted deletion
+A deletion that the store refuses is counted in `errors` and listed in
+`delete_errors`. The item keeps its label, marked as an interrupted deletion
 (`claimed` in `status()`), and the next run retries it after the settle time. A write
 that brings the same contents waits the settle time too, then uploads the file again if
-it is gone. If the errors persist, check that the store credentials allow deletion:
+it is gone.
+
+A delete call that is still running after the settle time is reported the same way,
+but only once it ends: until then purge keeps the item locked, so the delete cannot
+land after a write has found the file. A delete call that never returns stalls the
+run, and writes of that item wait 15 minutes (three times the settle time) for it and
+then fail. If the collector loses its database connection while it deletes, purge
+raises and the run stops; the next run finishes the item.
+
+An expired label of an item that has no file left in the store, such as one left by a
+purge that stopped after its last delete, is counted in `missing` and removed (after
+the settle time, if the deletion had started), unless another store in the collector's
+configuration holds the item.
+
+If the errors persist, check the store's settings and credentials:
 
 ```python
-spec = dj.config.get_object_store_spec("mystore")
+spec = dj.config.get_store_spec("mystore")
 ```
 
 ## Clean Up Orphaned Jobs Tables
@@ -327,8 +354,8 @@ needs no grace period. See
 - **Schema-addressed objects written by 2.3.0 and earlier at root-level `{schema}/`
   paths**, unless the store's `schema_prefix` is `""` (see
   [Root-Level Layout](#root-level-layout)).
-- **DuckDB.** On DuckDB, `mark()`, `purge()` and `restore()` raise `DataJointError` in 2.4; dry runs
-  and `status()` work.
+- **DuckDB.** On DuckDB, `mark()`, `purge()` and `restore()` raise `DataJointError` in 2.4,
+  even in a dry run. `status()` reads labels only.
 
 ## How Storage Addressing Works
 
@@ -374,7 +401,7 @@ from pre-2.0 DataJoint and possibly `<filepath@>` files. In this layout only:
 
 - A file that a hash reference (such as a migrated `<blob@>` or `<attach@>` value) or a
   `<filepath@>` reference points to counts as referenced.
-- A file named as pre-2.0 DataJoint named blobs and attachments (32 hex digits) is never
+- A file named as pre-2.0 DataJoint named blobs and attachments (32 hex digits, optionally followed by `.` and a name) is never
   collected.
 - A file directly under `{schema}/`, with no subfolder, is never collected.
 - The section of a schema that still has pre-2.0 `~external_*` tables is skipped, and
@@ -405,8 +432,9 @@ dj.gc.GarbageCollector(my_schema).collect()
 
 ### Mark, purge or restore raises inside a transaction
 
-`mark()`, `purge()` and `restore()` raise `DataJointError` when the connection has a transaction open.
-Run them outside `with connection.transaction:` blocks and outside `make()`.
+`mark()`, `purge()` and `restore()` raise `DataJointError` when the connection has a transaction open,
+even in a dry run. Run them outside `with connection.transaction:` blocks and outside
+`make()`. `collect(dry_run=True)` works inside a transaction.
 
 ## See Also
 

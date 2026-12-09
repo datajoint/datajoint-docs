@@ -111,7 +111,7 @@ Collection never moves, copies or rewrites a file, and needs no conditional requ
 
 `dj.gc.GarbageCollector` raises when the store's filesystem lacks `walk`, `exists`, `size` or `info`, or single-file deletion.
 
-**Time limit on deletes.** Every delete call must end within the settle time (5 minutes), counted from the lock check that comes before it. The filesystem's timeouts and retries must keep each call within that limit, so that a delete never lands after the lock it was made under has been released.
+**Time limit on deletes.** Every delete call must end within the settle time (5 minutes), counted from the lock check that comes before it. Collection holds the file's lock until a delete call ends, however long it takes, but if its database session is lost meanwhile, the server releases the lock. The filesystem's timeouts and retries must keep each call within the limit, so that a delete never lands after the lock it was made under has been released and the settle time has passed. For the built-in `s3` protocol, the collector sets its client's timeouts and retries to fit; a plugin's filesystem must do so through its own settings. A delete call that never returns stalls the collection run.
 
 ## Configuration shape
 

@@ -315,8 +315,10 @@ config = self._codec_config(key, context)
 !!! version-added "New in 2.4"
 
     `Table` also passes the calling connection in `context`, under
-    `connection`. Hash-addressed writes need it: `put_hash` raises without
-    one, and `<hash>` raises when `context` names no schema. A codec that
+    `connection`. Writes that may reuse a stored file need it: `put_hash`
+    raises without one, `<hash>` raises when `context` names no schema or
+    carries no connection, and `<object>` raises for a value given as metadata
+    with a `path` when `context` carries no connection. A codec that
     chains to `<hash>`, `<blob@>` or `<attach@>` gets this without any code of
     its own. See [Writing to the Object Store](#writing-to-the-object-store).
 
@@ -354,8 +356,8 @@ to the column's codec:
 def referenced_paths(self, stored: Any) -> list[tuple[str, str | None]]:
     """
     Args:
-        stored: The stored value as read from the column: a dict, or a
-            JSON string on backends that return JSON as text
+        stored: The stored value as read from the column: a dict, or
+            JSON as a string or as bytes, depending on the backend's driver
 
     Returns:
         (path, store) for each store file or folder the value references;
@@ -378,7 +380,8 @@ The rules:
 - A `store` of `None` means the reference covers its path in every store.
 
 **The default.** The base class reads DataJoint's standard store metadata: a
-dict, or a JSON string, with a `path` and an optional `store`. This covers
+dict, or JSON as a string or as bytes (read as UTF-8), with a string `path` and
+an optional `store`. This covers
 hash-addressed values (`<hash@>`, `<blob@>`, `<attach@>`), schema-addressed
 values (`<object@>`, `<npy@>` and every `SchemaCodec` subclass), and every
 codec that chains to one of them. The default raises for a value that is
@@ -407,8 +410,10 @@ class MultiPartCodec(dj.SchemaCodec):
 **Codecs that are not registered.** When a table uses a codec that the current
 process has not registered, DataJoint puts a placeholder in its place. The
 placeholder's `referenced_paths()` raises, since the stored format is unknown.
-Collection then reports a scan error and changes nothing until the codec's
-package is installed.
+When the column's SQL type can hold store metadata (`json` or `jsonb`),
+collection then reports a scan error and changes nothing until the codec's
+package is installed. A column of another type cannot reference the store, and
+collection skips it.
 
 ## Writing to the Object Store
 

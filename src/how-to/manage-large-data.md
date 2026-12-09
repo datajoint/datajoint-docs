@@ -134,7 +134,7 @@ Check object store size:
 
 ```python
 # Get store configuration
-spec = dj.config.get_object_store_spec()
+spec = dj.config.get_store_spec()
 
 # For S3/MinIO, use boto3 or similar
 # For filesystem, use standard tools
