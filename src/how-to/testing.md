@@ -22,7 +22,7 @@ Use Docker Compose to run test databases:
 # docker-compose.yaml
 services:
   db:
-    image: postgres:15
+    image: postgres:16
     environment:
       POSTGRES_USER: datajoint
       POSTGRES_PASSWORD: datajoint
@@ -287,7 +287,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:15
+        image: postgres:16
         env:
           POSTGRES_USER: datajoint
           POSTGRES_PASSWORD: datajoint
@@ -329,7 +329,7 @@ jobs:
       matrix:
         include:
           - backend: postgresql
-            image: postgres:15
+            image: postgres:16
             port: 5432
           - backend: mysql
             image: mysql:8.0

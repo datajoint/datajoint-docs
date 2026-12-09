@@ -205,7 +205,7 @@ dj.config['database.name'] = 'my_database'  # optional
 ```yaml
 services:
   postgres:
-    image: postgres:15
+    image: postgres:16
     environment:
       - POSTGRES_PASSWORD=password
       - POSTGRES_USER=postgres
