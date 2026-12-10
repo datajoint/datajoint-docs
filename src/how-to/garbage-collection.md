@@ -364,7 +364,8 @@ needs no grace period. See
 - **Objects under a `partition_pattern`.** Partitioned paths are not collected in 2.4.
 - **Schema-addressed objects of a schema whose name contains `=`.** Such a name cannot be
   told apart from a partition folder; the schema is reported in `skipped_schemas`. Its
-  hash-addressed files are collected.
+  hash-addressed files are collected. From 2.4, DataJoint refuses to create a schema whose
+  name contains `=` or `/`; existing ones still load.
 - **Schema-addressed objects written by 2.3.0 and earlier at root-level `{schema}/`
   paths**, unless the store's `schema_prefix` is `""` (see
   [Root-Level Layout](#root-level-layout)).
