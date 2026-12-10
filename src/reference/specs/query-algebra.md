@@ -476,6 +476,8 @@ Session.aggr(Trial, n='count(trial_id)', exclude_nonmatching=True)
 
 Note: To count matches, count a primary key attribute of B that is not an attribute of A, such as `trial_id`. `count(*)` returns 1 for a session without trials, because it counts the NULL-filled row of the left join. Counting an attribute that A and B share returns 1 as well: in that row the attribute holds A's value.
 
+When every primary key attribute of B is also in A (one-to-one), count a secondary attribute of B that is never NULL, or count a constant added with `proj`: `Session.aggr(SessionNote.proj(present='1'), n='count(present)')` returns 1 or 0. To keep only the rows of A that have a match, or only those that lack one, use `A & B` or `A - B`.
+
 ### 5.8 Algebraic Properties
 
 | Property | Value |
