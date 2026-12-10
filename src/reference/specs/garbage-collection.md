@@ -96,7 +96,7 @@ Purge and the writes that reuse a unit exclude each other with a database lock n
 
 On PostgreSQL, two paths whose keys collide only wait for each other. The lock belongs to the session, so the server releases it when a client crashes. Statements that take, check or act under a unit lock run with automatic reconnection off. *Race:* a silent reconnect drops the lock while the client carries on as if it held it.
 
-Once the scan and the store listing are done, before it takes its first unit lock (for `restore()`, which does not scan, at the start of its run), the collector's session sets an idle limit of twice the settle time (MySQL `wait_timeout`, PostgreSQL `idle_session_timeout`, available from PostgreSQL 14; on an older server the limit is not set and the run goes on), so a collector host that disappears without closing its connection releases its locks within that time instead of hours later.
+Once the scan and the store listing are done, before it takes its first unit lock (for `restore()`, which does not scan, at the start of its run), the collector's session sets an idle limit of twice the settle time (MySQL `wait_timeout`, PostgreSQL `idle_session_timeout`; an error in setting it stops the run before any change), so a collector host that disappears without closing its connection releases its locks within that time instead of hours later.
 
 ### The settle time
 
