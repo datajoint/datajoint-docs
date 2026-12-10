@@ -118,11 +118,11 @@ fsspec's base classes implement these operations on top of a few methods (`ls`, 
 |-----------|---------------------------------------------|----------------------------------------------------|
 | `walk` | `walk`, `ls` | `walk`, `_walk`, `ls`, `_ls` |
 | `exists` | `exists`, `info`, `ls` | `exists`, `_exists`, `info`, `_info` |
-| Single-file deletion | `rm_file`, `_rm` | `rm_file`, `_rm_file`, `_rm` |
+| Single-file deletion | `rm_file`, `_rm` | `rm_file`, `_rm_file` |
 | `size` or `info` | `size`, `info`, `ls` | `size`, `_size`, `info`, `_info` |
 | `isdir` | `isdir`, `info`, `ls` | `isdir`, `_isdir`, `info`, `_info` |
 
-Overriding `rm` alone does not provide single-file deletion: fsspec's `rm_file` calls `_rm`, not `rm`. fsspec releases before 2026.1 do not build an async filesystem's `rm_file` on `_rm`, so for an async filesystem that defines `_rm` but neither `rm_file` nor `_rm_file` (adlfs before 2026.2), the collector deletes each file with a non-recursive `rm`, passing `expand_path=False` when `_rm` accepts it so that the path is not read as a pattern.
+Overriding `rm` alone does not provide single-file deletion: fsspec's `rm_file` calls `_rm`, not `rm`. An async filesystem must define `rm_file` or `_rm_file`. Recent fsspec releases build an async filesystem's `rm_file` on `_rm`, which may read the path as a pattern (a path that contains `*` or `[`), so a filesystem that defines only `_rm` is refused. The `azure` extra therefore requires adlfs 2026.2 or later, the first release that defines `_rm_file`, which deletes the one blob the path names.
 
 For an fsspec filesystem that defines `ls` (or `_ls`), the collector lists folders with `ls` itself rather than `walk`, because `walk` treats a folder it cannot list as empty: a missing folder counts as empty, and any other listing error is a scan error.
 
