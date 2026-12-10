@@ -203,7 +203,7 @@ The settle time (5 minutes) is fixed and has no setting.
 
 ## API
 
-`dj.gc.GarbageCollector(*schemas, store=None, config=None, reference_schemas=None)`. `config` defaults to the connection's configuration. The constructor raises `DataJointError` if no schema is given, the schemas use different connections, the store is not configured, or the store's filesystem lacks `walk`, `exists`, `size` or `info`, or single-file deletion (`rm_file`). `reference_schemas` takes schema objects or names.
+`dj.gc.GarbageCollector(*schemas, store=None, config=None, reference_schemas=None)`. `config` defaults to the connection's configuration. The constructor raises `DataJointError` if no schema is given, the schemas use different connections, the store is not configured, or the store's filesystem lacks `ls`, `exists`, `size` or `info`, single-file deletion (`rm_file`), or `isdir`. `reference_schemas` takes schema objects or names.
 
 | Method | Changes |
 |---|---|
@@ -242,7 +242,7 @@ The settle time (5 minutes) is fixed and has no setting.
 
 ## Storage requirements
 
-Collection lists, inspects and deletes files; it never moves, copies or rewrites them and needs no conditional request. It uses `walk` (or `ls`), `size` or `info`, `exists`, `isdir`, and single-file deletion (`rm_file`); `modified` is optional and enables the removal of temporary files. Store clients must end a delete call within the settle time of the lock check before it; the collector sets this up for the `s3`, `gcs` and `azure` protocols.
+Collection lists, inspects and deletes files; it never moves, copies or rewrites them and needs no conditional request. It uses `ls`, `size` or `info`, `exists`, `isdir`, and single-file deletion (`rm_file`); `modified` is optional and enables the removal of temporary files. Store clients must end a delete call within the settle time of the lock check before it; the collector sets this up for the `s3`, `gcs` and `azure` protocols.
 
 ## Orphaned jobs tables
 
