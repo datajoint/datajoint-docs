@@ -40,7 +40,8 @@ Collection is safe under these conditions. Check them before the first purge.
   than the settle time (5 minutes) while it deletes. Run it on a host that is not
   suspended or heavily overloaded. Each delete call must end within that time: for
   `s3`, `gcs` and `azure` stores the collector sets the client's timeouts and retries to
-  fit; for stores served by a plugin, set the store client's own timeouts. The settle time is fixed and has no
+  fit; for stores served by a plugin, set the store client's own timeouts; for a local store
+  on a network mount, mount it so that a delete fails rather than hangs. The settle time is fixed and has no
   setting.
 - **The collector reads every reference.** The scan must reach every schema whose rows
   reference files in the store. A store referenced from another database server must

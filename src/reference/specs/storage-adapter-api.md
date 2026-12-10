@@ -107,30 +107,34 @@ Collection never moves, copies or rewrites a file, and needs no conditional requ
 | `exists` | Yes | Checking whether a file is still present |
 | Single-file deletion (`rm_file`) | Yes | Deleting one file per call |
 | `size` or `info` | Yes | Counting the bytes in each unreferenced file or folder |
+| `isdir` | Yes | Telling an object root's folder from a file when checking that it is still present |
 | `modified` | No | Finding abandoned temporary files. Without it, collection leaves them in place. |
 
-`dj.gc.GarbageCollector` raises when the store's filesystem lacks `walk`, `exists`, `size` or `info`, or single-file deletion.
+`dj.gc.GarbageCollector` raises when the store's filesystem lacks `walk`, `exists`, `size` or `info`, single-file deletion, or `isdir`.
 
-fsspec's base classes define every one of these methods, as placeholders that raise `NotImplementedError` (`exists` returns `False`), so for a subclass of `fsspec.AbstractFileSystem` an operation counts only when the filesystem's own classes define it or a method it is built on:
+fsspec's base classes implement these operations on top of a few methods (`ls`, `info` and `_rm`, or for an async filesystem `_ls`, `_info` and `_rm_file`) that raise `NotImplementedError` unless the filesystem defines them, so for a subclass of `fsspec.AbstractFileSystem` an operation counts only when the filesystem's own classes define it or a method it is built on:
 
 | Operation | Provided by any of (synchronous filesystem) | Provided by any of (`fsspec.asyn.AsyncFileSystem`) |
 |-----------|---------------------------------------------|----------------------------------------------------|
 | `walk` | `walk`, `ls` | `walk`, `_walk`, `ls`, `_ls` |
-| `exists` | `exists`, `info`, `ls` | `exists`, `_exists`, `info`, `_info`, `ls`, `_ls` |
+| `exists` | `exists`, `info`, `ls` | `exists`, `_exists`, `info`, `_info` |
 | Single-file deletion | `rm_file`, `_rm` | `rm_file`, `_rm_file`, `_rm` |
-| `size` or `info` | `size`, `info`, `ls` | `size`, `_size`, `info`, `_info`, `ls`, `_ls` |
+| `size` or `info` | `size`, `info`, `ls` | `size`, `_size`, `info`, `_info` |
+| `isdir` | `isdir`, `info`, `ls` | `isdir`, `_isdir`, `info`, `_info` |
 
-Overriding `rm` alone does not provide single-file deletion: fsspec's `rm_file` calls `_rm`, not `rm`.
+Overriding `rm` alone does not provide single-file deletion: fsspec's `rm_file` calls `_rm`, not `rm`. fsspec releases before 2026.1 do not build an async filesystem's `rm_file` on `_rm`, so for an async filesystem that defines `_rm` but neither `rm_file` nor `_rm_file` (adlfs before 2026.2), the collector deletes each file with a non-recursive `rm`, passing `expand_path=False` when `_rm` accepts it so that the path is not read as a pattern.
+
+For an fsspec filesystem that defines `ls` (or `_ls`), the collector lists folders with `ls` itself rather than `walk`, because `walk` treats a folder it cannot list as empty: a missing folder counts as empty, and any other listing error is a scan error.
 
 **Time limit on deletes.** Every delete call must end within the settle time (5 minutes), counted from the lock check that comes before it. Collection holds the file's lock until a delete call ends, however long it takes, but if its database session is lost meanwhile, the server releases the lock. The filesystem's timeouts and retries must keep each call within the limit, so that a delete never lands after the lock it was made under has been released and the settle time has passed. For the built-in `s3`, `gcs` and `azure` protocols, the collector sets its client's timeouts and retries to fit:
 
 | Protocol | Client | Settings the collector applies |
 |----------|--------|--------------------------------|
-| `s3` | s3fs, botocore | two attempts in all (`retries` `max_attempts=2`, s3fs `retries=1`); each attempt within 40% of the limit, a third to connect (`connect_timeout`) and the rest to read (`read_timeout`) |
+| `s3` | s3fs, botocore | two attempts in all (`retries` `max_attempts=2`, s3fs `retries=1`); for each attempt, 40% of the limit split between a connect timeout (`connect_timeout`, a third) and a read timeout (`read_timeout`, the rest) |
 | `gcs` | gcsfs, aiohttp | a total timeout per request (`requests_timeout`) such that gcsfs's fixed attempts (`GCSFileSystem.retries`, 6) and the waits between them fit within 80% of the limit: about 34 seconds per attempt |
-| `azure` | adlfs, Azure Storage SDK | the service client is built again from the same endpoint and credential with two attempts in all (`retry_total=1`, a wait of at most 5 seconds) and each attempt within 40% of the limit, a third to connect (`connection_timeout`) and the rest to read (`read_timeout`) |
+| `azure` | adlfs, Azure Storage SDK | adlfs passes no retry options to its client, so the service client is built again from the same endpoint and credential with two attempts in all (`retry_total=1`, a wait of at most 5 seconds) and, for each attempt, 40% of the limit split between a connect timeout (`connection_timeout`, a third) and a read timeout (`read_timeout`, the rest) |
 
-The collector uses a client of its own for this, not one shared with other code. A credential refresh that a client makes before a request is bounded by the client's own settings. A plugin's filesystem must keep its delete calls within the limit through its own settings: `create_filesystem` receives only the store's spec, so the collector cannot pass the limit to it. A delete call that never returns stalls the collection run.
+A read timeout limits the time between bytes received, not a whole response, so for `s3` and `azure` a server that sends a response very slowly can stretch an attempt past these figures; `gcs` sets a total time per request. The collector uses a client of its own for this, not one shared with other code. A credential refresh that a client makes before a request is bounded by the client's own settings. A plugin's filesystem must keep its delete calls within the limit through its own settings: `create_filesystem` receives only the store's spec, so the collector cannot pass the limit to it. A `file` store's deletes are bounded only by its filesystem: a store on a network mount must be mounted so that a delete fails rather than hangs when the server is unreachable. A delete call that never returns stalls the collection run.
 
 ## Configuration shape
 
