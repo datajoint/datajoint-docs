@@ -111,7 +111,15 @@ Collection never moves, copies or rewrites a file, and needs no conditional requ
 
 `dj.gc.GarbageCollector` raises when the store's filesystem lacks `walk`, `exists`, `size` or `info`, or single-file deletion.
 
-**Time limit on deletes.** Every delete call must end within the settle time (5 minutes), counted from the lock check that comes before it. Collection holds the file's lock until a delete call ends, however long it takes, but if its database session is lost meanwhile, the server releases the lock. The filesystem's timeouts and retries must keep each call within the limit, so that a delete never lands after the lock it was made under has been released and the settle time has passed. For the built-in `s3` protocol, the collector sets its client's timeouts and retries to fit; a plugin's filesystem must do so through its own settings. A delete call that never returns stalls the collection run.
+**Time limit on deletes.** Every delete call must end within the settle time (5 minutes), counted from the lock check that comes before it. Collection holds the file's lock until a delete call ends, however long it takes, but if its database session is lost meanwhile, the server releases the lock. The filesystem's timeouts and retries must keep each call within the limit, so that a delete never lands after the lock it was made under has been released and the settle time has passed. For the built-in `s3`, `gcs` and `azure` protocols, the collector sets its client's timeouts and retries to fit:
+
+| Protocol | Client | Settings the collector applies |
+|----------|--------|--------------------------------|
+| `s3` | s3fs, botocore | two attempts in all (`retries` `max_attempts=2`, s3fs `retries=1`); each attempt within 40% of the limit, a third to connect (`connect_timeout`) and the rest to read (`read_timeout`) |
+| `gcs` | gcsfs, aiohttp | a total timeout per request (`requests_timeout`) such that gcsfs's fixed attempts (`GCSFileSystem.retries`, 6) and the waits between them fit within 80% of the limit: about 34 seconds per attempt |
+| `azure` | adlfs, Azure Storage SDK | the service client is built again from the same endpoint and credential with two attempts in all (`retry_total=1`, a wait of at most 5 seconds) and each attempt within 40% of the limit, a third to connect (`connection_timeout`) and the rest to read (`read_timeout`) |
+
+The collector uses a client of its own for this, not one shared with other code. A credential refresh that a client makes before a request is bounded by the client's own settings. A plugin's filesystem must keep its delete calls within the limit through its own settings: `create_filesystem` receives only the store's spec, so the collector cannot pass the limit to it. A delete call that never returns stalls the collection run.
 
 ## Configuration shape
 

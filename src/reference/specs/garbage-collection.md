@@ -97,7 +97,7 @@ Once the scan and the store listing are done, before it takes its first unit loc
 
 ### The settle time
 
-The **settle time** is fixed at 5 minutes; there is no setting for it. Every delete call purge sends must end within the settle time of the lock check before it, through the store client's timeouts and retries, with the deadline counted from the check. For the `s3` protocol the collector sets its client's timeouts and retries to fit; for other protocols the store client's own settings must.
+The **settle time** is fixed at 5 minutes; there is no setting for it. Every delete call purge sends must end within the settle time of the lock check before it, through the store client's timeouts and retries, with the deadline counted from the check. For the `s3`, `gcs` and `azure` protocols the collector sets its client's timeouts and retries to fit; for other protocols the store client's own settings must ([Storage Adapter API](storage-adapter-api.md#filesystem-operations-for-garbage-collection)). A credential refresh that a client makes before a request is bounded by its own settings, not by the collector's.
 
 Purge holds the unit lock until each delete call ends, however long it takes ([Purge](#purge)), so the settle time matters only once the collector's session is lost. *Race:* the server releases the lock of a collector whose session is lost, while that collector may still have a delete call in flight. A claimed label is the sign of such a purge. Whoever takes the lock of a claimed unit waits the settle time, still holding the lock, before touching the unit's files or removing the claim, so the stray delete has landed by then.
 
@@ -239,7 +239,7 @@ The settle time (5 minutes) is fixed and has no setting.
 
 ## Storage requirements
 
-Collection lists, inspects and deletes files; it never moves, copies or rewrites them and needs no conditional request. It uses `walk`, `size` or `info`, `exists`, and single-file deletion (`rm_file`); `modified` is optional and enables the removal of temporary files. Store clients must end a delete call within the settle time of the lock check before it; the collector sets this up for the `s3` protocol.
+Collection lists, inspects and deletes files; it never moves, copies or rewrites them and needs no conditional request. It uses `walk`, `size` or `info`, `exists`, and single-file deletion (`rm_file`); `modified` is optional and enables the removal of temporary files. Store clients must end a delete call within the settle time of the lock check before it; the collector sets this up for the `s3`, `gcs` and `azure` protocols.
 
 ## Orphaned jobs tables
 
