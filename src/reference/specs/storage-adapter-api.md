@@ -111,6 +111,17 @@ Collection never moves, copies or rewrites a file, and needs no conditional requ
 
 `dj.gc.GarbageCollector` raises when the store's filesystem lacks `walk`, `exists`, `size` or `info`, or single-file deletion.
 
+fsspec's base classes define every one of these methods, as placeholders that raise `NotImplementedError` (`exists` returns `False`), so for a subclass of `fsspec.AbstractFileSystem` an operation counts only when the filesystem's own classes define it or a method it is built on:
+
+| Operation | Provided by any of (synchronous filesystem) | Provided by any of (`fsspec.asyn.AsyncFileSystem`) |
+|-----------|---------------------------------------------|----------------------------------------------------|
+| `walk` | `walk`, `ls` | `walk`, `_walk`, `ls`, `_ls` |
+| `exists` | `exists`, `info`, `ls` | `exists`, `_exists`, `info`, `_info`, `ls`, `_ls` |
+| Single-file deletion | `rm_file`, `_rm` | `rm_file`, `_rm_file`, `_rm` |
+| `size` or `info` | `size`, `info`, `ls` | `size`, `_size`, `info`, `_info`, `ls`, `_ls` |
+
+Overriding `rm` alone does not provide single-file deletion: fsspec's `rm_file` calls `_rm`, not `rm`.
+
 **Time limit on deletes.** Every delete call must end within the settle time (5 minutes), counted from the lock check that comes before it. Collection holds the file's lock until a delete call ends, however long it takes, but if its database session is lost meanwhile, the server releases the lock. The filesystem's timeouts and retries must keep each call within the limit, so that a delete never lands after the lock it was made under has been released and the settle time has passed. For the built-in `s3`, `gcs` and `azure` protocols, the collector sets its client's timeouts and retries to fit:
 
 | Protocol | Client | Settings the collector applies |
