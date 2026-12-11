@@ -345,10 +345,10 @@ Each table tier has a distinct visual style:
 
 | Tier | Shape | Fill | Stroke | Text |
 |------|-------|------|--------|------|
-| **Entry** | rounded box | green `#E8F0E9` | `#3E7A52` | `#28513A` |
+| **Entry** (`dj.Manual`) | rounded box | green `#E8F0E9` | `#3E7A52` | `#28513A` |
 | **Lookup** | rounded box | gray `#F0F0F1` | `#808285` | `#5A5C5F` |
-| **Ingest** | ellipse | blue `#E0F4FC` | `#00A0DF` | `#00537A` |
-| **Compute** | ellipse | orange `#FFEDE5` | `#FF5113` | `#B23200` |
+| **Ingest** (`dj.Imported`) | ellipse | blue `#E0F4FC` | `#00A0DF` | `#00537A` |
+| **Compute** (`dj.Computed`) | ellipse | orange `#FFEDE5` | `#FF5113` | `#B23200` |
 | **Part** | rounded box (smaller, muted) | white `#FFFFFF` | `#B9BBBE` | `#55585C` |
 
 The dark theme derives by rule (same hue per tier, fills inverted toward navy-tinted

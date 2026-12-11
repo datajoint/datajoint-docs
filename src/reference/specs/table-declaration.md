@@ -23,10 +23,10 @@ class TableName(dj.Entry):
 
 | Tier | Base Class | Table Prefix | Purpose |
 |------|------------|--------------|---------|
-| Entry | `dj.Entry` | (none) | Data inserted at runtime from outside the pipeline (users, instruments, entry scripts); quality assured by the data-management process |
+| Entry | `dj.Entry` (`dj.Manual`) | (none) | Data inserted at runtime from outside the pipeline (users, instruments, entry scripts); quality assured by the data-management process |
 | Lookup | `dj.Lookup` | `#` | Reference data defined in the schema via `contents`; quality assured by code review |
-| Ingest | `dj.Ingest` | `_` | Populated by `make()` from an external source |
-| Compute | `dj.Compute` | `__` | Derived from other tables |
+| Ingest | `dj.Ingest` (`dj.Imported`) | `_` | Populated by `make()` from an external source |
+| Compute | `dj.Compute` (`dj.Computed`) | `__` | Derived from other tables |
 | Part | `dj.Part` | `master__` | Detail records of master table |
 
 ### 1.3 Class Naming Rules

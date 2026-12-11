@@ -20,8 +20,8 @@ This specification covers:
 
 | Type | Base Class | Purpose |
 |------|------------|---------|
-| Compute | `dj.Compute` | Results derived from other DataJoint tables |
-| Ingest | `dj.Ingest` | Data ingested from external sources (files, instruments) |
+| Compute | `dj.Compute` (`dj.Computed`) | Results derived from other DataJoint tables |
+| Ingest | `dj.Ingest` (`dj.Imported`) | Data ingested from external sources (files, instruments) |
 
 Both types share the same AutoPopulate mechanism. The distinction is semantic—`Ingest` indicates external data sources while `Compute` indicates derivation from existing tables.
 

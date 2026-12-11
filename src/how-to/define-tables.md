@@ -30,10 +30,10 @@ class MyTable(dj.Entry):
 
 | Type | Base Class | Purpose |
 |------|------------|---------|
-| Entry | `dj.Entry` | Data inserted directly from outside the pipeline (forms, instruments, entry scripts) |
+| Entry | `dj.Entry` (`dj.Manual`) | Data inserted directly from outside the pipeline (forms, instruments, entry scripts) |
 | Lookup | `dj.Lookup` | Reference data defined in the schema via `contents` |
-| Ingest | `dj.Ingest` | Populated by `make()` from an external source |
-| Compute | `dj.Compute` | Populated by `make()` from other tables |
+| Ingest | `dj.Ingest` (`dj.Imported`) | Populated by `make()` from an external source |
+| Compute | `dj.Compute` (`dj.Computed`) | Populated by `make()` from other tables |
 | Part | `dj.Part` | Child of master table |
 
 ## Primary Key (Above `---`)
