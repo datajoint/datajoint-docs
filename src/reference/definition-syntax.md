@@ -68,9 +68,9 @@ its key, which is excluded from the heading, from `fetch()` results, and from jo
 
     Foreign keys to singleton tables were added in DataJoint 2.4.
 
-A singleton table's primary key is empty, not absent, so other tables can reference it like any
-other table. The reference inherits the hidden `_singleton` attribute: the child depends on the
-one row without naming it, inserts leave it out, and fetches do not return it.
+A reference to a singleton table is declared among the secondary attributes, below `---`, and is
+written plainly as `-> Settings`. A singleton table's primary key is empty, so a reference to it
+adds nothing to the child's primary key, and every row of the child references the one row.
 
 ```python
 @schema
@@ -85,23 +85,20 @@ class Settings(dj.Lookup):
 @schema
 class Run(dj.Entry):
     definition = """
-    -> Settings
     run_id : int32
     ---
+    -> Settings
     note = "" : varchar(255)
     """
 
 
-Run.insert1({"run_id": 1})  # needs the Settings row; no key to name
+Run.insert1({"run_id": 1})  # needs the Settings row; nothing to name
 ```
 
-A table whose primary key is only `-> Settings` is itself a singleton. Tables below `Run` inherit
-the hidden attribute too: a table with `-> Run` depends on the run and, through it, on the one
-`Settings` row. A reference to a singleton table, or to a table below one, cannot be
-`[nullable]`, because an insert cannot set the hidden attribute.
-
-See [Table Declaration](specs/table-declaration.md#25-singleton-tables-empty-primary-keys) for
-the full behavior.
+The reference cannot be in the primary key, `[nullable]` or `[unique]`, or a projection, and a
+table references a given singleton table once. Inserts and fetches leave the reference out.
+See [References to singleton tables](specs/table-declaration.md#references-to-singleton-tables)
+for the rules and the reasons for them.
 
 ## Foreign Keys
 
@@ -117,8 +114,8 @@ the full behavior.
 
 | Modifier | Effect | Position |
 |----------|--------|----------|
-| `[nullable]` | FK attributes can be NULL | Secondary only; not for a reference to a singleton table |
-| `[unique]` | Creates UNIQUE INDEX on FK | Primary or secondary |
+| `[nullable]` | FK attributes can be NULL | Secondary only; not allowed for a reference to a singleton table |
+| `[unique]` | Creates UNIQUE INDEX on FK | Primary or secondary; not allowed for a reference to a singleton table |
 | `[nullable, unique]` | Optional one-to-one | Secondary only |
 
 **Note:** Multiple rows can have NULL in a `[nullable, unique]` FK because SQL's UNIQUE constraint does not consider NULLs equal.

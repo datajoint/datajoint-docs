@@ -113,8 +113,7 @@ class Config(dj.Lookup):
 | Second insert | Raises `DuplicateError` |
 | `fetch1()` | Returns the single row |
 | `heading.primary_key` | Returns `[]` (empty) |
-| `-> Singleton` in another table (2.4+) | Inherits the hidden key; inserts need not name it |
-| `-> Child`, where `Child` references `Singleton` in its key (2.4+) | Inherits the hidden key too |
+| `-> Singleton` below `---` in another table (2.4+) | Every row references the one row; inserts need not name it |
 
 **Use cases:**
 
@@ -132,19 +131,124 @@ Internally, singleton tables use a hidden `_singleton` attribute of type `bool` 
 - Excluded from `fetch()` results
 - Excluded from join matching
 
-**References to singleton tables (2.4+):**
+#### References to singleton tables
 
-A singleton table has a primary key like any other table; it is empty. Other tables may reference it:
+!!! version-added "New in 2.4"
 
-- `-> Singleton` in the primary key or among the secondary attributes adds the hidden `_singleton` attribute (type `bool`, default `true`) to the child and a foreign key to the parent's `_singleton`. Inserts need not name it; it is left out of the heading's attribute names, the primary key, fetch results and join matching, as in the parent.
-- A child whose primary key is only references to singleton tables is itself a singleton.
-- Several references to singleton tables share the one `_singleton` attribute, with a foreign key to each parent.
-- A part table whose master is a singleton inherits `_singleton` from `-> master`.
-- A reference to any table whose primary key includes the inherited `_singleton` (for example `-> Run`, where `Run` has `-> Singleton` in its primary key) inherits it too. Its foreign key names the parent's whole declared key, `_singleton` included.
-- `-> [nullable] Singleton` is refused, as is a nullable reference to a table below one: the hidden attribute cannot be set by an insert. `-> [unique] Singleton` is allowed. `-> Singleton.proj(...)` cannot rename the hidden attribute.
-- Because the parent has one row, restriction and join need no matching attribute: `Child & Singleton`, `Child - Singleton` and `Child * Singleton` behave as for any parent. Deleting the parent row deletes the children, and `describe()` writes the reference as `-> Singleton`.
-- An aggregation grouped by a singleton table, `Singleton.aggr(Child, n="count(child_id)")`, has a row only when the singleton table has one.
-- An auto-populated table may reference singleton tables in its primary key. Its `make(key)` receives a key without `_singleton`, and `self.insert1({**key, ...})` fills it in.
+    Foreign keys to singleton tables were added in DataJoint 2.4.
+
+**Rules.** A table references a singleton table with a plain `-> Singleton` among its secondary
+attributes, below `---`:
+
+```python
+@schema
+class Settings(dj.Lookup):
+    definition = """
+    # analysis settings shared by every run
+    ---
+    threshold : float64
+    """
+
+
+@schema
+class Run(dj.Entry):
+    definition = """
+    run_id : int32
+    ---
+    -> Settings
+    note = "" : varchar(255)
+    """
+```
+
+Every other form raises `DataJointError` when the table is declared, with a message that gives
+the reason and the alternative:
+
+| Declaration | Refused because |
+|-------------|-----------------|
+| `-> Settings` above `---` | The singleton's primary key is empty, so the reference would add nothing to the key |
+| `-> [nullable] Settings` | Every row must reference the singleton's one row |
+| `-> [unique] Settings` | The child could hold only one row; such a table is declared with an empty primary key instead |
+| `-> Settings.proj(...)` | The primary key is empty, so there is nothing to rename |
+| `-> Settings` twice in one definition | The second reference would be the same as the first |
+
+The same rule holds for a part table of a singleton master: `-> master` is declared below
+`---`. The master-part rule asks that a part's primary key include the master's, and the
+master's is empty, so the part's own attributes make up its key:
+
+```python
+@schema
+class Settings(dj.Lookup):
+    definition = """
+    ---
+    threshold : float64
+    """
+
+    class Channel(dj.Part):
+        definition = """
+        channel : int32
+        ---
+        -> master
+        gain : float64
+        """
+```
+
+Parts are inserted, deleted, and dropped with their master, as for any master.
+
+A table meant to hold one row that depends on a singleton is itself declared with an empty
+primary key, and lists the reference below `---`:
+
+```python
+@schema
+class Calibration(dj.Lookup):
+    definition = """
+    ---
+    -> Settings
+    gain : float64
+    """
+```
+
+Other tables reference `Calibration` by the same rule.
+
+**Reasons.** A singleton table's primary key is empty, so it contributes no attributes to a
+child's primary key: a reference in the key would not change the identity of any row, while
+forcing special cases for inserts, fetches, keys, and populate. The reference is therefore a
+secondary attribute, and it is never inherited by tables below the child, as no secondary
+attribute is.
+
+Every row of the child references the singleton's one row. That is why `[nullable]` and
+`[unique]` are refused, and why restriction and deletion need no special cases:
+
+- A restriction by the singleton matches no attributes, so it keeps all rows or none:
+  `Run & Settings` is all of `Run` when `Settings` has its row and empty otherwise, and
+  `Run - Settings` is the reverse. `Run * Settings` adds the settings to every run.
+- Deleting the singleton's row deletes every row that references it, and the rows below those,
+  and the cascade preview counts them. Dropping the singleton table drops the tables that
+  reference it.
+
+An optional dependency on the settings is modeled with a separate table keyed by the child,
+which references the singleton, or by deciding in `make()` whether to use the settings.
+
+**Storage.** Each reference is stored in its own hidden attribute, named after the referenced
+table without its tier prefix (`-> Settings` gives `_settings`), of type `bool`, `NOT NULL`,
+with the default `true`, and a foreign key to the singleton's hidden `_singleton`. Inserts never
+name it; the default fills it, so an insert fails with an integrity error, which names the
+singleton table, until the singleton has its row. The attribute is left out of the heading's
+attribute names, the primary key, fetch results, `keys()`, and join matching. Per-table
+attributes keep the references independent: a table that references two singleton tables has
+two hidden attributes, each with its own foreign key, and deleting one singleton's row deletes
+only the rows that reference it through that attribute. Two singleton tables whose names give the
+same hidden attribute, such as tables named `Settings` in two schemas, cannot both be referenced
+from one table. `describe()` writes the reference as `-> Settings` below `---`, never the hidden
+attribute, so `alter()` works on the child.
+
+**Auto-populated tables.** A reference below `---` is not part of the key source, so `populate()`
+does not wait for the singleton's row: without it, each `make()` fails when it inserts. Fill the
+singleton when the pipeline is deployed, for example as the contents of a `dj.Lookup` table,
+before anything is populated.
+
+**Aggregation.** An aggregation grouped by a singleton table,
+`Settings.aggr(Run, n="count(run_id)")`, has one row when the singleton table has its row and
+none otherwise. `dj.U().aggr(...)` still treats the whole input as one group, even an empty one.
 
 ### 2.6 Foreign-Key Indexes
 
@@ -211,7 +315,8 @@ need to control visibility at the call site, use proj().
 | `_job_duration` | `Computed`, `Imported` | Elapsed seconds for the populate call |
 | `_job_version` | `Computed`, `Imported` | Library version that produced the row |
 | `_prov` | `Manual` | [Extrinsic provenance](boundary-provenance.md) for a row that entered from outside |
-| `_singleton` | Tables that declare no primary key | Implementation detail of the singleton pattern |
+| `_singleton` | Tables with an empty primary key | Implementation detail of the singleton pattern |
+| `_<table>` (for example `_settings`) | Tables that reference a singleton table | Stores the reference; see [References to singleton tables](#references-to-singleton-tables) |
 
 Part tables receive none of them, and neither do DataJoint's own system tables — the job queue and the lineage registry — because each slot is granted by matching its tier, not by excluding the others' prefixes.
 
