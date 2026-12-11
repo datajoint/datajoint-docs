@@ -45,7 +45,7 @@ Every case below follows from this definition.
 
 In the diagrams, parents sit above children. A solid line is a reference in the primary
 key, a dashed line a secondary reference, and a label on a line names a renamed reference.
-Lookup and Entry tables are rectangles; Ingest and Compute tables are rounded. The table
+Lookup and Entry tables are boxes; Ingest and Compute tables are ovals, as in `dj.Diagram`. The table
 whose `make()` runs, and its parts, have a thick outline. Dark fill marks the seeds, light fill the tables
 the expansion reaches, and white the tables it does not reach.
 

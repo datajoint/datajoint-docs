@@ -130,7 +130,7 @@ flowchart TB
     VC -- yes --> M
     M -- no --> T{transaction=False?}
     T -- no --> H[commit]
-    T -- yes --> TE[leave commit or rollback to the enclosing transaction]
+    T -- yes --> TX[leave commit or rollback to the enclosing transaction]
     M -- yes --> Q{commit?}
     Q -- yes --> H
     Q -- no --> N[roll back]

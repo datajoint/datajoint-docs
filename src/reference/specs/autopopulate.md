@@ -20,8 +20,8 @@ This specification covers:
 
 | Type | Base Class | Purpose |
 |------|------------|---------|
-| Compute (formerly Computed) | `dj.Compute` | Results derived from other DataJoint tables |
-| Ingest (formerly Imported) | `dj.Ingest` | Data ingested from external sources (files, instruments) |
+| Compute | `dj.Compute` (`dj.Computed`) | Results derived from other DataJoint tables |
+| Ingest | `dj.Ingest` (`dj.Imported`) | Data ingested from external sources (files, instruments) |
 
 Both types share the same AutoPopulate mechanism. The distinction is semantic—`Ingest` indicates external data sources while `Compute` indicates derivation from existing tables.
 
@@ -313,7 +313,7 @@ These requirements are the surface of a broader rule set — the make() reproduc
 
 ### 4.3 The make() reproducibility contract
 
-The value of an auto-populated table is that every one of its rows is a *reproducible* result — **fully traceable to its declared inputs**: the row is derived solely from the upstream cone of the row, its declared inputs, plus the recorded `make()` code, with nothing entering from outside the dependency graph. That guarantee rests on a small set of rules — the **make() reproducibility contract** — that every `make()` should observe. The rules apply to both `dj.Compute` and `dj.Ingest` tables (formerly `dj.Computed` and `dj.Imported`), the auto-populated tiers.
+The value of an auto-populated table is that every one of its rows is a *reproducible* result — **fully traceable to its declared inputs**: the row is derived solely from the upstream cone of the row, its declared inputs, plus the recorded `make()` code, with nothing entering from outside the dependency graph. That guarantee rests on a small set of rules — the **make() reproducibility contract** — that every `make()` should observe. The rules apply to both Compute (`dj.Computed`) and Ingest (`dj.Imported`) tables, the auto-populated tiers.
 
 1. **Populate-only.** Rows are produced only by `make()`, invoked through `populate()` — never inserted directly. Direct inserts into an auto-populated table are rejected at runtime.
 

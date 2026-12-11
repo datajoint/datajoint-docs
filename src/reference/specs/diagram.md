@@ -947,7 +947,7 @@ Checking part declarations is enough to keep these rules. A new table that is no
 
 #### Auto-populated tables
 
-An auto-populated table (Ingest or Compute, formerly Imported or Computed) takes every attribute of its primary key from foreign keys: a primary-key attribute that does not come from a foreign key is refused at declaration with `DataJointError`, unless `dj.config.jobs.allow_new_pk_fields_in_computed_tables` is set. Existing tables with such attributes still load: the rule is checked only when a table is declared. The table must also have at least one foreign key in its primary key. A declaration without one is refused with `DataJointError`, before any table is created, also when primary-key attributes of its own are allowed ([AutoPopulate §1.3](autopopulate.md#13-primary-key-constraint)). Its key source and its jobs table take their primary key from the attributes that the foreign keys of its primary key bring, so the jobs table of every auto-populated table can be declared, and a table whose jobs table cannot be declared is refused. Its `make()` therefore always has at least one parent row named by its key, and [`self.upstream[X, key]`](#selfupstream) always has a foreign key whose attributes the key gives.
+An auto-populated table, Ingest or Compute (`dj.Imported` or `dj.Computed`), takes every attribute of its primary key from foreign keys: a primary-key attribute that does not come from a foreign key is refused at declaration with `DataJointError`, unless `dj.config.jobs.allow_new_pk_fields_in_computed_tables` is set. Existing tables with such attributes still load: the rule is checked only when a table is declared. The table must also have at least one foreign key in its primary key. A declaration without one is refused with `DataJointError`, before any table is created, also when primary-key attributes of its own are allowed ([AutoPopulate §1.3](autopopulate.md#13-primary-key-constraint)). Its key source and its jobs table take their primary key from the attributes that the foreign keys of its primary key bring, so the jobs table of every auto-populated table can be declared, and a table whose jobs table cannot be declared is refused. Its `make()` therefore always has at least one parent row named by its key, and [`self.upstream[X, key]`](#selfupstream) always has a foreign key whose attributes the key gives.
 
 #### Schemas created before 2.4 {#invalid-schemas-created-before-24}
 
@@ -1671,10 +1671,10 @@ Each table tier has a distinct visual style:
 
 | Tier | Shape | Fill | Stroke | Text |
 |------|-------|------|--------|------|
-| **Entry** (formerly Manual) | rounded box | green `#E8F0E9` | `#3E7A52` | `#28513A` |
+| **Entry** (`dj.Manual`) | rounded box | green `#E8F0E9` | `#3E7A52` | `#28513A` |
 | **Lookup** | rounded box | gray `#F0F0F1` | `#808285` | `#5A5C5F` |
-| **Ingest** (formerly Imported) | ellipse | blue `#E0F4FC` | `#00A0DF` | `#00537A` |
-| **Compute** (formerly Computed) | ellipse | orange `#FFEDE5` | `#FF5113` | `#B23200` |
+| **Ingest** (`dj.Imported`) | ellipse | blue `#E0F4FC` | `#00A0DF` | `#00537A` |
+| **Compute** (`dj.Computed`) | ellipse | orange `#FFEDE5` | `#FF5113` | `#B23200` |
 | **Part** | rounded box (smaller, muted) | white `#FFFFFF` | `#B9BBBE` | `#55585C` |
 
 The dark theme derives by rule (same hue per tier, fills inverted toward navy-tinted
@@ -1861,11 +1861,11 @@ print(dj.Diagram(schema).make_mermaid())
 Output:
 ```mermaid
 flowchart LR
-    classDef manual fill:#E7F3EC,stroke:#2F7D5B,color:#1B5138
-    classDef lookup fill:#F2F4F7,stroke:#A9B1BD,color:#495261
-    classDef computed fill:#FBEAEC,stroke:#B23A48,color:#7C2430
-    classDef imported fill:#E2ECFA,stroke:#2A5FA5,color:#123A6D
-    classDef part fill:#FFFFFF,stroke:#9AA6B8,color:#46536B
+    classDef manual fill:#E8F0E9,stroke:#3E7A52,color:#28513A
+    classDef lookup fill:#F0F0F1,stroke:#808285,color:#5A5C5F
+    classDef computed fill:#FFEDE5,stroke:#FF5113,color:#B23200
+    classDef imported fill:#E0F4FC,stroke:#00A0DF,color:#00537A
+    classDef part fill:#FFFFFF,stroke:#B9BBBE,color:#55585C
 
     subgraph my_pipeline["my_pipeline"]
         Mouse[Mouse]:::manual
@@ -1874,8 +1874,8 @@ flowchart LR
     end
     Mouse --> Session
     Session --> Neuron
-    linkStyle 0 stroke:#3A424F,stroke-width:1px
-    linkStyle 1 stroke:#3A424F,stroke-width:2px
+    linkStyle 0 stroke:#171C39,stroke-width:1px
+    linkStyle 1 stroke:#171C39,stroke-width:2px
 ```
 
 ### Combining Diagrams

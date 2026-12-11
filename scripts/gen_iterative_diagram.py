@@ -8,7 +8,7 @@ that direction would close a cycle, so there is none, and ``dj.Diagram`` shows o
 
 The notation matches generated diagrams and ``gen_fanout_diagram.py``:
 
-* **Tier by shape and color.** ``Manual`` is a green rounded box, ``Computed`` an orange
+* **Tier by shape and color.** ``Entry`` is a green rounded box, ``Compute`` an orange
   ellipse, in the colors ``dj.Diagram`` emits (datajoint-python #1544), light and dark.
 * **Dependency edges are navy and carry no arrowheads.** Edge weight is cardinality:
   ``Problem -> Estimate`` is thin, because ``Estimate`` adds ``iteration`` to its key;
@@ -124,11 +124,11 @@ def main():
     f, s, _ = TIER["computed"]
     svg.append(f'<ellipse class="f-computed" cx="42" cy="{ly - 5}" rx="16" ry="8" '
                f'fill="{f}" stroke="{s}" stroke-width="1.4"/>')
-    svg.append(f'<text class="note" x="68" y="{ly}">Computed</text>')
+    svg.append(f'<text class="note" x="68" y="{ly}">Compute</text>')
     f, s, _ = TIER["manual"]
     svg.append(f'<rect class="f-manual" x="152" y="{ly - 13}" width="32" height="16" '
                f'rx="7" fill="{f}" stroke="{s}" stroke-width="1.4"/>')
-    svg.append(f'<text class="note" x="192" y="{ly}">Manual</text>')
+    svg.append(f'<text class="note" x="192" y="{ly}">Entry</text>')
     svg.append(f'<line class="edge" x1="300" y1="{ly - 5}" x2="340" y2="{ly - 5}" '
                f'stroke-width="3.2"/>')
     svg.append(f'<text class="note" x="348" y="{ly}">dependency (no arrowhead)</text>')

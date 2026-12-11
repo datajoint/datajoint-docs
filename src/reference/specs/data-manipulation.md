@@ -153,7 +153,7 @@ Subject.insert1({"subject_id": 1, "unknown_field": "x"}, ignore_extra_fields=Tru
 
 ### 2.6 Auto-Populated Tables
 
-Compute and Ingest tables (formerly Computed and Imported) normally only accept inserts from their `make()` method:
+Compute and Ingest tables (`dj.Computed` and `dj.Imported`) normally only accept inserts from their `make()` method:
 
 ```python
 # Raises DataJointError by default
