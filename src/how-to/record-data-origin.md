@@ -133,5 +133,5 @@ A modeled column is visible, queryable, and joinable; `_prov` is none of those, 
 
 - [Extrinsic Provenance at Entry Tables](../reference/specs/boundary-provenance.md) — the specification
 - [Insert Data](insert-data.md) — inserting into Entry tables
-- [Fan-Out Ingestion](../explanation/fan-out-ingestion.md) — one loader writing into several entry-point tables
+- [Write Entry Rows from make()](write-entry-rows-from-make.md) — rows a `make()` adds to entry tables, such as fan-out ingestion and iterative computations
 - [Configuration](../reference/configuration.md) — where settings come from

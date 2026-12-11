@@ -49,7 +49,7 @@ DataJoint's `make(self, key)` convention has always been:
 Read from self's declared upstream dependencies; write to self (and its Parts).
 ```
 
-This is the **read/write boundary**: data flows in from declared ancestors and out to the target table and its Parts. Anything that crosses this boundary in another direction undermines reproducibility — a `fetch` from an undeclared table makes that dependency invisible to the FK graph; an `insert` into another table sneaks rows past it. (The full rule set is the [make() reproducibility contract](autopopulate.md#43-the-make-reproducibility-contract).)
+This is the **read/write boundary**: data flows in from declared ancestors and out to the target table and its Parts. Anything that crosses this boundary in another direction undermines reproducibility — a `fetch` from an undeclared table makes that dependency invisible to the FK graph; an `insert` into another table sneaks rows past it, unless it adds new rows to an entry table and records their origin (see [Writing to Entry Tables from make()](../../explanation/writing-to-entry-tables.md)). (The full rule set is the [make() reproducibility contract](autopopulate.md#43-the-make-reproducibility-contract).)
 
 `self.upstream` makes the read side of this boundary the path of least resistance:
 
@@ -288,8 +288,8 @@ Teams adopt the read surface incrementally:
 
 ## What is not in this specification
 
-- **Enforcement of the `make()` contract.** `trace` and `self.upstream` make the contract easy to follow and to inspect, but the DataJoint Library does not check it at runtime. Confirming that a `make()` reads only from its declared ancestors and writes only to its target, across every access path, is a code-inspection problem — performed by the DataJoint Platform's code-deployment CI/CD (static analysis where sound, agentic review for the dynamic cases), backed by commit-pinned governed execution. See the [make() reproducibility contract](autopopulate.md#43-the-make-reproducibility-contract).
-- **Row-level lineage metadata in storage**. The features here provide the *graph operation* and the *per-`make()` read surface*; persisting per-row upstream projections (the dj-delta-style silver-layer features) is a downstream consumer concern, tracked separately.
+- **Checking the `make()` contract.** `trace` and `self.upstream` make the contract easy to follow and to inspect, but the DataJoint Library does not check it at run time: nothing prevents a `make()` from reading tables other than through `self.upstream`. Checking that a `make()` reads only from its declared ancestors and writes only to its target is part of the pipeline's overall QA process, outside the scope of this specification. See the [make() reproducibility contract](autopopulate.md#43-the-make-reproducibility-contract).
+- **Row-level lineage metadata in storage**. The features here provide the *graph operation* and the *per-`make()` read surface*; persisting per-row upstream projections (as silver-layer publishing does) is a downstream consumer concern, outside the scope of this specification.
 
 ## References
 

@@ -1,4 +1,4 @@
-"""Generate the fan-out ingestion figure for ``src/explanation/fan-out-ingestion.md``.
+"""Generate the fan-out ingestion figure for ``src/how-to/write-entry-rows-from-make.md``.
 
 Why this figure is hand-built when every other diagram in the docs is ``dj.Diagram``
 output
