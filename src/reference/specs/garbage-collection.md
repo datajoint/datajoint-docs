@@ -246,7 +246,7 @@ Collection lists, inspects and deletes files; it never moves, copies or rewrites
 
 ## Orphaned jobs tables
 
-`dj.gc.collect_jobs_tables(*schemas, dry_run=True)` drops jobs tables (`~~name`) whose Compute (Computed) or Ingest (Imported) table no longer exists ([datajoint-python#1644](https://github.com/datajoint/datajoint-python/issues/1644)). It needs no labels, because a jobs table holds only scheduling state that `populate()` rebuilds. It returns `{"orphaned", "dropped", "errors", "dry_run"}`.
+`dj.gc.collect_jobs_tables(*schemas, dry_run=True)` drops jobs tables (`~~name`) whose Compute (`dj.Computed`) or Ingest (`dj.Imported`) table no longer exists ([datajoint-python#1644](https://github.com/datajoint/datajoint-python/issues/1644)). It needs no labels, because a jobs table holds only scheduling state that `populate()` rebuilds. It returns `{"orphaned", "dropped", "errors", "dry_run"}`.
 
 ## Required tests
 

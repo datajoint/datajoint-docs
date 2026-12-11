@@ -340,7 +340,7 @@ spec = dj.config.get_store_spec("mystore")
 
 ## Clean Up Orphaned Jobs Tables
 
-Dropping a Compute (Computed) or Ingest (Imported) table with DataJoint before 2.4 could
+Dropping a Compute (`dj.Computed`) or Ingest (`dj.Imported`) table with DataJoint before 2.4 could
 leave its jobs table (`~~name`) behind. A separate helper drops those:
 
 ```python
