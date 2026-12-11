@@ -173,8 +173,11 @@ the reason and the alternative:
 | A reference whose hidden attribute is already taken | See **Storage** below |
 
 The same rule holds for a part table of a singleton master: `-> master` is declared below
-`---`. The master-part rule asks that a part's primary key include the master's, and the
-master's is empty, so the part's own attributes make up its key:
+`---`. A part belongs to its master through a chain of required (not nullable) foreign keys,
+to the master directly or through other parts of the same master, each in the part's primary
+key or among its secondary attributes. A part need not include the master's key in its own
+primary key. So a part of a singleton master is an ordinary part: its required `-> master` is a
+secondary attribute, and it declares a primary key of its own:
 
 ```python
 @schema
@@ -739,11 +742,10 @@ Within Part definition, use:
 
 ### 8.4 Constraints
 
-- Parts must reference their master
+- A part must reference its master through a required (not nullable) foreign key, in its primary key or among its secondary attributes, directly or through another part of the same master that does
 - Cannot delete Part records directly (use master)
 - Cannot drop Part table directly (use master)
-- Part inherits master's primary key; the primary key of a singleton master is empty, so its
-  parts declare `-> master` below `---` (see
+- `-> master` copies the master's primary key into the part: into its primary key when declared above `---`, as is usual, or as secondary attributes when declared below it. A part of a singleton master declares `-> master` below `---` and a primary key of its own (see
   [References to singleton tables](#references-to-singleton-tables))
 
 ---
