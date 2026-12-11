@@ -132,6 +132,10 @@ class Codec(ABC):
     def validate(self, value) -> None:
         """Optional: validate value before encoding."""
         pass
+
+    def referenced_paths(self, stored) -> list[tuple[str, str | None]]:
+        """Optional: the store paths a stored value references."""
+        ...
 ```
 
 ## The SchemaCodec Base Class
@@ -231,7 +235,8 @@ def encode(self, value: Any, *, key: dict | None = None, context: dict | None = 
     Args:
         value: The Python object to store
         key: Primary key values
-        context: schema, table, field, and the calling connection's config
+        context: schema, table, field, the calling connection's config,
+                 and (from 2.4) the calling connection
         store_name: Target store name (for in-store storage)
 
     Returns:
@@ -260,7 +265,7 @@ def decode(self, stored: Any, *, key: dict | None = None, context: dict | None =
 
 !!! version-added "New in 2.3.4"
 
-`context` carries the four facts a codec needs about where it is running, and
+`context` carries the facts a codec needs about where it is running, and
 one of them matters for correctness:
 
 | Key | Meaning |
@@ -269,9 +274,11 @@ one of them matters for correctness:
 | `table` | Table the row belongs to |
 | `field` | Attribute being encoded |
 | `config` | **The calling connection's configuration** |
+| `connection` | The calling connection (new in 2.4) |
 
-On `decode` only `config` is present. The stored metadata already holds the
-location, so `schema`, `table` and `field` are not resolved a second time.
+On `decode` only `config` is present; `connection` is passed on `encode` only.
+The stored metadata already holds the location, so `schema`, `table` and
+`field` are not resolved a second time.
 
 Always thread `config` into `_build_path()` and `_get_backend()`. Both fall
 back to the global `dj.config` without it, and in a process holding connections
@@ -285,8 +292,8 @@ config = self._codec_config(key, context)
 
 !!! warning "The pre-2.3.4 form is deprecated"
 
-    Before 2.3.4 these four arrived inside `key` under `_schema`, `_table`,
-    `_field` and `_config`. DataJoint still populates them, so a codec written
+    Before 2.3.4, `schema`, `table`, `field` and `config` arrived inside `key`
+    under `_schema`, `_table`, `_field` and `_config`. DataJoint still populates them, so a codec written
     against that form keeps working — but reading them through
     `_extract_context(key)` raises a `DeprecationWarning`, and **the compatibility
     code is removed in 2.4**.
@@ -305,6 +312,16 @@ config = self._codec_config(key, context)
         config = self._codec_config(key, context)
     ```
 
+!!! version-added "New in 2.4"
+
+    `Table` also passes the calling connection in `context`, under
+    `connection`. Writes that may reuse a stored file need it: `put_hash`
+    raises without one, `<hash>` raises when `context` names no schema or
+    carries no connection, and `<object>` raises for a value given as metadata
+    with a `path` when `context` carries no connection. A codec that
+    chains to `<hash>`, `<blob@>` or `<attach@>` gets this without any code of
+    its own. See [Writing to the Object Store](#writing-to-the-object-store).
+
 ### 6. The `validate()` Method (Optional)
 
 Called automatically before `encode()` during INSERT operations:
@@ -322,6 +339,104 @@ def validate(self, value: Any) -> None:
     if not isinstance(value, ExpectedType):
         raise TypeError(f"Expected ExpectedType, got {type(value).__name__}")
 ```
+
+### 7. The `referenced_paths()` Method (Optional)
+
+!!! version-added "New in 2.4"
+
+    Garbage collection relies on `referenced_paths()` to tell which store
+    files are still in use. See the
+    [Garbage Collection Specification](garbage-collection.md).
+
+Garbage collection reads every store-backed column as the raw value stored in
+the database, without decoding it or downloading any file, and passes each value
+to the column's codec:
+
+```python
+def referenced_paths(self, stored: Any) -> list[tuple[str, str | None]]:
+    """
+    Args:
+        stored: The stored value as read from the column: a dict, or
+            JSON as a string or as bytes, depending on the backend's driver
+
+    Returns:
+        (path, store) for each store file or folder the value references;
+        an empty list for NULL
+
+    Raises:
+        DataJointError: If the value cannot be parsed
+    """
+```
+
+The rules:
+
+- Return a `(path, store)` pair for every file or folder the value references.
+  A file the method leaves out counts as unreferenced, and collection deletes it
+  once the grace period has passed.
+- Return nothing for `NULL`.
+- Raise for a value the method cannot parse. Collection records the failure as a
+  scan error, and then labels and deletes nothing. Returning an empty list
+  instead would let collection delete files the value still references.
+- A `store` of `None` means the reference covers its path in every store.
+
+**The default.** The base class reads DataJoint's standard store metadata: a
+dict, or JSON as a string or as bytes (read as UTF-8), with a string `path` and
+an optional `store`. This covers
+hash-addressed values (`<hash@>`, `<blob@>`, `<attach@>`), schema-addressed
+values (`<object@>`, `<npy@>` and every `SchemaCodec` subclass), and every
+codec that chains to one of them. The default raises for a value that is
+neither `NULL` nor such metadata. Override the method only when your codec
+stores references in another shape, such as several paths in one value:
+
+```python
+import json
+
+import datajoint as dj
+
+class MultiPartCodec(dj.SchemaCodec):
+    name = "multipart"
+
+    def referenced_paths(self, stored):
+        if stored is None:
+            return []
+        if isinstance(stored, str):
+            stored = json.loads(stored)
+        try:
+            return [(part["path"], stored.get("store")) for part in stored["parts"]]
+        except (KeyError, TypeError) as error:
+            raise dj.DataJointError(f"<multipart>: cannot read stored value: {error}")
+```
+
+**Codecs that are not registered.** When a table uses a codec that the current
+process has not registered, DataJoint puts a placeholder in its place. The
+placeholder's `referenced_paths()` raises, since the stored format is unknown.
+When the column's SQL type can hold store metadata (`json` or `jsonb`),
+collection then reports a scan error and changes nothing until the codec's
+package is installed. A column of another type cannot reference the store, and
+collection skips it.
+
+## Writing to the Object Store
+
+!!! version-added "New in 2.4"
+
+    These rules let garbage collection run safely while inserts are writing to
+    the same store. See the
+    [Garbage Collection Specification](garbage-collection.md#writes-that-reuse-a-unit).
+
+A codec that writes files to a store follows two rules:
+
+- **Hash-addressed contents go through `put_hash`.** Two rows with the same
+  contents share one file, so an insert may reuse a file that collection has
+  already labeled as unreferenced. `put_hash` clears that label before it checks
+  whether the file exists. A codec that checks for a hash file on its own can
+  reuse a labeled file without clearing the label, and collection may then
+  delete a file that a new row references. The simplest way to follow this rule
+  is to chain to `<hash>`, `<blob@>` or `<attach@>` through `get_dtype()`.
+- **Schema-addressed paths come from the library's path builder.** A
+  `SchemaCodec` subclass builds its paths with `_build_path()`, which calls
+  `build_object_path`. The path embeds the schema name, which tells collection
+  which schema's files it is and where its label lives, and a random token drawn
+  on every write, so an ordinary insert never reuses an existing path.
 
 ## Auto-Registration
 

@@ -118,7 +118,7 @@ Later releases on the line added **redesigned diagram rendering** on the DataJoi
 - **Garbage collection deletes nothing when it cannot read a table.** A failure to read a table or attribute for references is now a scan error. `collect(dry_run=False)` raises `DataJointError("Refusing to delete: ...")` without deleting anything, and `collect(dry_run=True)` returns its report with the failures under `scan_errors`. Before, the failing table was skipped, and the files only it referenced were deleted as unreferenced ([#1689](https://github.com/datajoint/datajoint-python/pull/1689)).
     - A table whose heading cannot be loaded, such as one with a pre-2.0 `external` column or an invalid codec type, now blocks `collect(dry_run=False)`. Run a dry run to see the `scan_errors`, then migrate or drop that table before collecting.
 
-    See [Scan Before Collecting](../how-to/garbage-collection.md#scan-before-collecting).
+    See [Handle Scan Errors](../how-to/garbage-collection.md#handle-scan-errors).
 
 - **Garbage collection keeps the stored objects of custom codecs** that store through `<hash@>`, `<blob@>`, `<attach@>`, `<object@>` or `<npy@>`. Before, `collect(dry_run=False)` did not scan such columns and deleted their objects, and fetching those rows then raised `MissingExternalFile` ([#1700](https://github.com/datajoint/datajoint-python/issues/1700), [#1752](https://github.com/datajoint/datajoint-python/pull/1752)).
     - A column whose codec plugin is not installed is now scanned instead of skipped, and its failed scan blocks deletion. Install the codec package, or drop the column, and collect again. A dry run lists the column under `scan_errors`.
