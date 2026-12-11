@@ -62,6 +62,44 @@ class Config(dj.Lookup):
 `heading.primary_key` is `[]`. Internally the table carries a hidden `_singleton` attribute as
 its key, which is excluded from the heading, from `fetch()` results, and from join matching.
 
+### References to singleton tables
+
+!!! version-added "New in 2.4"
+
+    Foreign keys to singleton tables were added in DataJoint 2.4.
+
+A singleton table's primary key is empty, not absent, so other tables can reference it like any
+other table. The reference inherits the hidden `_singleton` attribute: the child depends on the
+one row without naming it, inserts leave it out, and fetches do not return it.
+
+```python
+@schema
+class Settings(dj.Lookup):
+    definition = """
+    # analysis settings shared by every run
+    ---
+    threshold : float64
+    """
+
+
+@schema
+class Run(dj.Manual):
+    definition = """
+    -> Settings
+    run_id : int32
+    ---
+    note = "" : varchar(255)
+    """
+
+
+Run.insert1({"run_id": 1})  # needs the Settings row; no key to name
+```
+
+A table whose primary key is only `-> Settings` is itself a singleton. Tables below `Run` inherit
+the hidden attribute too: a table with `-> Run` depends on the run and, through it, on the one
+`Settings` row. A reference to a singleton table, or to a table below one, cannot be
+`[nullable]`, because an insert cannot set the hidden attribute.
+
 See [Table Declaration](specs/table-declaration.md#25-singleton-tables-empty-primary-keys) for
 the full behavior.
 
@@ -79,7 +117,7 @@ the full behavior.
 
 | Modifier | Effect | Position |
 |----------|--------|----------|
-| `[nullable]` | FK attributes can be NULL | Secondary only |
+| `[nullable]` | FK attributes can be NULL | Secondary only; not for a reference to a singleton table |
 | `[unique]` | Creates UNIQUE INDEX on FK | Primary or secondary |
 | `[nullable, unique]` | Optional one-to-one | Secondary only |
 

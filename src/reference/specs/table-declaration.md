@@ -113,6 +113,8 @@ class Config(dj.Lookup):
 | Second insert | Raises `DuplicateError` |
 | `fetch1()` | Returns the single row |
 | `heading.primary_key` | Returns `[]` (empty) |
+| `-> Singleton` in another table (2.4+) | Inherits the hidden key; inserts need not name it |
+| `-> Child`, where `Child` references `Singleton` in its key (2.4+) | Inherits the hidden key too |
 
 **Use cases:**
 
@@ -129,6 +131,20 @@ Internally, singleton tables use a hidden `_singleton` attribute of type `bool` 
 - Excluded from `heading.attributes`
 - Excluded from `fetch()` results
 - Excluded from join matching
+
+**References to singleton tables (2.4+):**
+
+A singleton table has a primary key like any other table; it is empty. Other tables may reference it:
+
+- `-> Singleton` in the primary key or among the secondary attributes adds the hidden `_singleton` attribute (type `bool`, default `true`) to the child and a foreign key to the parent's `_singleton`. Inserts need not name it; it is left out of the heading's attribute names, the primary key, fetch results and join matching, as in the parent.
+- A child whose primary key is only references to singleton tables is itself a singleton.
+- Several references to singleton tables share the one `_singleton` attribute, with a foreign key to each parent.
+- A part table whose master is a singleton inherits `_singleton` from `-> master`.
+- A reference to any table whose primary key includes the inherited `_singleton` (for example `-> Run`, where `Run` has `-> Singleton` in its primary key) inherits it too. Its foreign key names the parent's whole declared key, `_singleton` included.
+- `-> [nullable] Singleton` is refused, as is a nullable reference to a table below one: the hidden attribute cannot be set by an insert. `-> [unique] Singleton` is allowed. `-> Singleton.proj(...)` cannot rename the hidden attribute.
+- Because the parent has one row, restriction and join need no matching attribute: `Child & Singleton`, `Child - Singleton` and `Child * Singleton` behave as for any parent. Deleting the parent row deletes the children, and `describe()` writes the reference as `-> Singleton`.
+- An aggregation grouped by a singleton table, `Singleton.aggr(Child, n="count(child_id)")`, has a row only when the singleton table has one.
+- An auto-populated table may reference singleton tables in its primary key. Its `make(key)` receives a key without `_singleton`, and `self.insert1({**key, ...})` fills it in.
 
 ### 2.6 Foreign-Key Indexes
 
