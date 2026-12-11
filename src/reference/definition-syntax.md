@@ -83,7 +83,7 @@ class Settings(dj.Lookup):
 
 
 @schema
-class Run(dj.Manual):
+class Run(dj.Entry):
     definition = """
     -> Settings
     run_id : int32
