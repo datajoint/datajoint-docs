@@ -15,8 +15,8 @@ DataJoint declares and writes these:
 
 | Attribute | Declared on | Written by | Specified in |
 |---|---|---|---|
-| `_job_start_time`, `_job_duration`, `_job_version` | Compute and Ingest masters (Computed and Imported), when `jobs.add_job_metadata` is on at declaration | `populate()`, after `make()` returns | [Job Metadata](job-metadata.md) |
-| `_prov` | Entry tables (Manual) that are not parts, when `provenance.capture` is on at declaration | `insert()` and `insert1()` | [Entry Provenance](boundary-provenance.md) |
+| `_job_start_time`, `_job_duration`, `_job_version` | Compute and Ingest masters (`dj.Computed` and `dj.Imported`), when `jobs.add_job_metadata` is on at declaration | `populate()`, after `make()` returns | [Job Metadata](job-metadata.md) |
+| `_prov` | Entry tables (`dj.Manual`) that are not parts, when `provenance.capture` is on at declaration | `insert()` and `insert1()` | [Entry Provenance](boundary-provenance.md) |
 | `_singleton` | Tables that declare no primary key attribute; it is their primary key | Its default | [Table Declaration](table-declaration.md) |
 
 Table authors cannot declare an attribute whose name starts with an underscore; the definition
