@@ -61,6 +61,8 @@ class Config(dj.Lookup):
 `insert1` takes no key, a second insert raises `DuplicateError`, `fetch1()` returns the row, and
 `heading.primary_key` is `[]`. Internally the table carries a hidden `_singleton` attribute as
 its key, which is excluded from the heading, from `fetch()` results, and from join matching.
+See [Table Declaration](specs/table-declaration.md#25-singleton-tables-empty-primary-keys) for
+the full behavior.
 
 ### References to singleton tables
 

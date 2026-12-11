@@ -168,8 +168,9 @@ the reason and the alternative:
 | `-> Settings` above `---` | The singleton's primary key is empty, so the reference would add nothing to the key |
 | `-> [nullable] Settings` | Every row must reference the singleton's one row |
 | `-> [unique] Settings` | The child could hold only one row; such a table is declared with an empty primary key instead |
-| `-> Settings.proj(...)` | The primary key is empty, so there is nothing to rename |
+| `-> Settings.proj(...)`, with or without arguments | The primary key is empty, so there is nothing to rename |
 | `-> Settings` twice in one definition | The second reference would be the same as the first |
+| A reference whose hidden attribute is already taken | See **Storage** below |
 
 The same rule holds for a part table of a singleton master: `-> master` is declared below
 `---`. The master-part rule asks that a part's primary key include the master's, and the
@@ -238,7 +239,9 @@ attributes keep the references independent: a table that references two singleto
 two hidden attributes, each with its own foreign key, and deleting one singleton's row deletes
 only the rows that reference it through that attribute. Two singleton tables whose names give the
 same hidden attribute, such as tables named `Settings` in two schemas, cannot both be referenced
-from one table. `describe()` writes the reference as `-> Settings` below `---`, never the hidden
+from one table. A singleton table whose name gives one of the hidden attributes DataJoint declares
+itself (`_singleton`, `_job_start_time`, `_job_duration`, `_job_version`, `_prov`), such as a
+table named `Singleton` or `JobVersion`, cannot be referenced; rename it. `describe()` writes the reference as `-> Settings` below `---`, never the hidden
 attribute, so `alter()` works on the child.
 
 **Auto-populated tables.** A reference below `---` is not part of the key source, so `populate()`
@@ -594,6 +597,9 @@ class Session(dj.Manual):
 | Before `---` | FK attributes become part of primary key |
 | After `---` | FK attributes are secondary |
 
+A reference to a singleton table is allowed only after `---`; see
+[References to singleton tables](#references-to-singleton-tables).
+
 ### 6.5 Nullable Foreign Keys
 
 ```
@@ -603,6 +609,8 @@ class Session(dj.Manual):
 - Only allowed after `---` (secondary)
 - Primary key FKs cannot be nullable
 - Creates optional relationship
+- Not allowed for a reference to a singleton table; see
+  [References to singleton tables](#references-to-singleton-tables)
 
 ### 6.6 Unique Foreign Keys
 
@@ -612,6 +620,8 @@ class Session(dj.Manual):
 
 - Creates UNIQUE INDEX on inherited attributes
 - Enforces one-to-one relationship from child perspective
+- Not allowed for a reference to a singleton table; see
+  [References to singleton tables](#references-to-singleton-tables)
 
 ### 6.7 Nullable Unique Foreign Keys
 
@@ -632,6 +642,8 @@ class Session(dj.Manual):
 
 - Reference same table multiple times with different attribute names
 - Useful for self-referential or multi-reference patterns
+- Not allowed for a reference to a singleton table, whose empty primary key has nothing to
+  rename; see [References to singleton tables](#references-to-singleton-tables)
 
 ### 6.8 Referential Actions
 
@@ -730,7 +742,9 @@ Within Part definition, use:
 - Parts must reference their master
 - Cannot delete Part records directly (use master)
 - Cannot drop Part table directly (use master)
-- Part inherits master's primary key
+- Part inherits master's primary key; the primary key of a singleton master is empty, so its
+  parts declare `-> master` below `---` (see
+  [References to singleton tables](#references-to-singleton-tables))
 
 ---
 
