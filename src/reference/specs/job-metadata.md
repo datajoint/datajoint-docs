@@ -233,8 +233,8 @@ This ensures join attribute computation automatically excludes hidden attributes
 | `A * B` (join) | Same hidden attr in both | NOT matched - excluded from USING |
 | `A & B` (restriction) | Same hidden attr in both | NOT matched |
 | `A - B` (anti-restriction) | Same hidden attr in both | NOT matched |
-| `A.proj()` | Hidden attrs in A | NOT projected (unless explicitly named) |
-| `A.to_dicts()` | Hidden attrs in A | NOT returned by default |
+| `A.proj()` | Hidden attrs in A | NOT projected; `A.proj("_x")` raises; use `A.unhide("_x")` |
+| `A.to_dicts()` | Hidden attrs in A | NOT returned; use `A.unhide().to_dicts()` |
 
 ## Implementation Details
 
@@ -361,40 +361,24 @@ class SessionAnalysis(dj.Computed):
 SessionAnalysis().heading.names  # ['session_id', 'result']
 SessionAnalysis().to_dicts()  # Returns only visible attributes
 
-# Reading them back requires SQL until 2.4 -- see below.
+# Read them back with unhide() -- see below.
 ```
 
 ## Querying and Fetching
 
-A condition **string** reaches the column; everything that goes through the
-heading does not.
-
-| Pattern | Result |
-|---|---|
-| `Analysis & "_job_duration > 3600"` | Works — the string passes to SQL unchanged |
-| `Analysis & {"_job_duration": 3600}` | **Returns every row** — see below |
-| `Analysis.to_arrays("_job_duration")` | Raises ``DataJointError: Attribute `_job_duration` not found.`` |
-| `Analysis.proj("_job_duration")` | Raises the same |
-| `Analysis.to_dicts()` | Visible attributes only |
-| `Analysis & dj.Top(order_by="_job_duration")` | Works — `ORDER BY` is not validated against the heading |
-
-The mapping form silently ignores an attribute it cannot match. That is
-deliberate and useful — it is what lets `Session & key` work when `key` carries
-attributes from a more detailed table — but a hidden attribute is invisible to
-that matching, so the predicate is dropped along with it
-([#1561](https://github.com/datajoint/datajoint-python/issues/1561)).
-
-**Reading the values back requires SQL until 2.4:**
+The `_job_*` attributes are hidden: no operator, fetch method or display sees them on
+`SessionAnalysis` itself. From 2.4, `Table.unhide()` returns the table with them as ordinary visible
+attributes ([Hidden Attributes](hidden-attributes.md)):
 
 ```python
-rows = SessionAnalysis.connection.query(
-    f"SELECT _job_start_time, _job_duration, _job_version "
-    f"FROM {SessionAnalysis.full_table_name}"
-).fetchall()
+SessionAnalysis.unhide().to_dicts()                       # all three, with the visible ones
+SessionAnalysis.unhide("_job_duration") & "_job_duration > 3600"
+SessionAnalysis.unhide("_job_version") & {"_job_version": "a1b2c3d"}
 ```
 
-A supported accessor is planned for 2.4, covering the job-metadata attributes
-and `_prov` together
+A mapping restriction on the table itself that names a `_job_*` attribute raises and points to
+`unhide` ([#1561](https://github.com/datajoint/datajoint-python/issues/1561)). Through 2.3 it
+was ignored and returned every row, and reading the values required raw SQL
 ([#1562](https://github.com/datajoint/datajoint-python/issues/1562)).
 
 ## Summary of Design Decisions

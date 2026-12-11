@@ -78,7 +78,7 @@ Keys are omitted when they have nothing to report: `source` when none is configu
 
 This is the design rather than a limitation. A field an operator can set is weaker evidence than one the system sets, which is what *attributable* and *contemporaneous* require of externally-sourced data. It also removes the failure mode a supported-but-optional field would have: there is nothing left for a pipeline to neglect.
 
-**Anything an author wants to record deliberately belongs in the data model**, as an ordinary visible attribute. Pipeline code can restrict and join on a modeled column; it cannot on a hidden one. The two do different jobs — `_prov` is the audit record, a modeled column is the domain link. See [Write Entry Rows from make()](../../how-to/write-entry-rows-from-make.md), where both appear side by side.
+**Anything an author wants to record deliberately belongs in the data model**, as an ordinary visible attribute. Pipeline code restricts and joins on a modeled column directly; a hidden one is reached only through [`Table.unhide()`](hidden-attributes.md), and a join of two tables that both unhide `_prov` is refused. The two do different jobs — `_prov` is the audit record, a modeled column is the domain link. See [Write Entry Rows from make()](../../how-to/write-entry-rows-from-make.md), where both appear side by side.
 
 ## Configuration
 
@@ -157,56 +157,25 @@ Rows already present keep `NULL`. Provenance is recorded at insert and is never 
 
 ## Querying
 
-`_prov` is excluded from `heading.attributes`, so it does not appear in `to_dicts()`, in `describe()`, or in a join.
-
-**Restricting** on it works, written as a SQL condition string:
-
-```python
-# Rows with no recorded origin — portable
-Subject & "_prov IS NULL"
-```
-
-Filtering on a field *inside* the JSON needs backend-specific SQL **because the
-attribute is hidden**, not because JSON paths are awkward. On an ordinary JSON
-attribute the mapping form is portable — DataJoint translates `{"data.system":
-"PyRat"}` to `json_value()` on MySQL and `jsonb_extract_path_text()` on
-PostgreSQL. That translation is unavailable here only because the mapping form
-cannot reach a hidden attribute (below):
+`_prov` is hidden: it is excluded from `heading.attributes`, so it does not appear in
+`to_dicts()`, in `describe()`, or in a join. From 2.4, `Table.unhide()` returns the table with
+`_prov` as an ordinary visible attribute ([Hidden Attributes](hidden-attributes.md)):
 
 ```python
-# MySQL
-Subject & "JSON_VALUE(_prov, '$.source.system') = 'PyRat'"
+# Rows with no recorded origin
+Subject.unhide("_prov") & "_prov IS NULL"
 
-# PostgreSQL
-Subject & "jsonb_extract_path_text(_prov, 'source', 'system') = 'PyRat'"
+# A field inside the record: the mapping form, portable across backends
+Subject.unhide("_prov") & {"_prov.source.system": "PyRat"}
+
+# Reading the record back; _prov comes back as a dict
+Subject.unhide("_prov").to_dicts()
 ```
 
-!!! warning "The mapping form does not reach a hidden attribute"
-
-    `Subject & {"_prov.system": "PyRat"}` returns **every row**. A mapping
-    restriction ignores attributes it cannot match, which is deliberate and
-    useful — it is what lets `Session & key` work when `key` carries attributes
-    from a more detailed table. A hidden attribute is invisible to that matching,
-    so the predicate is dropped along with it.
-
-    Write the condition as a string, which reaches the column directly — at the
-    cost of portability, since DataJoint's own JSON-path translation is what the
-    mapping form would have given you. Tracked in
-    [datajoint-python#1561](https://github.com/datajoint/datajoint-python/issues/1561).
-
-**Reading the value back requires SQL** until 2.4. There is no public API that
-returns a hidden attribute — `to_arrays('_prov')` and `proj('_prov')` both raise:
-
-```python
-# Until 2.4
-rows = Subject.connection.query(
-    f"SELECT subject_id, _prov FROM {Subject.full_table_name}"
-).fetchall()
-```
-
-A supported accessor is planned for 2.4
-([datajoint-python#1562](https://github.com/datajoint/datajoint-python/issues/1562)),
-which will cover `_prov` and the job-metadata attributes together.
+A mapping restriction on `Subject` itself that names `_prov` raises and points to `unhide`
+([datajoint-python#1561](https://github.com/datajoint/datajoint-python/issues/1561)). Through
+2.3 it returned every row, and reading the value back required raw SQL
+([datajoint-python#1562](https://github.com/datajoint/datajoint-python/issues/1562)).
 
 !!! note "Range queries on capture time"
 
