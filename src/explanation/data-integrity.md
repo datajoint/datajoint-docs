@@ -33,7 +33,7 @@ different type of integrity:
 
 ```python
 @schema
-class Mouse(dj.Manual):
+class Mouse(dj.Entry):
     definition = """
     mouse_id : char(6)          # unique ear-tag identifier
     ---
@@ -42,7 +42,7 @@ class Mouse(dj.Manual):
     """
 
 @schema
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     -> Mouse                    # references a real mouse
     session_idx : int32
@@ -161,8 +161,8 @@ some parts without others — would leave a partial, misleading entity.
 DataJoint expresses this with the **master-part** relationship. The master
 represents the composite entity; its part tables hold the components produced
 with it. When a master and its parts are populated together by `make()`
-(Computed and Imported tables), their insertion is one transaction, so a partial
-composite is never committed; for Manual master-part sets this atomicity is
+(Compute and Ingest tables), their insertion is one transaction, so a partial
+composite is never committed; for Entry master-part sets this atomicity is
 maintained by convention (a single transaction). Deletion is designed to keep
 the composite whole in either case. Deleting a master row removes all of its
 parts. A delete that would remove part rows and leave their master, whether
@@ -230,8 +230,8 @@ the database engine enforces them for every client, on every write.
 The seven types of integrity are built on these constraints, and some need
 more than the engine provides. Entity integrity needs an identification
 process outside the database. Compositional integrity needs a master and its
-parts to be inserted in one transaction, which `populate()` does for Computed
-and Imported tables and which is a convention for Manual tables. Codec
+parts to be inserted in one transaction, which `populate()` does for Compute
+and Ingest tables and which is a convention for Entry tables. Codec
 validation and cascading deletes run in the DataJoint library, so they cover
 the writes made through it. Reproducible results need every `make()` to follow
 the `make()` contract of the [computation model](computation-model.md).

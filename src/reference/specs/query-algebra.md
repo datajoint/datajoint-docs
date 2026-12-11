@@ -711,7 +711,7 @@ An attribute inherited through a foreign key, into the primary key or as a secon
 Foreign key inheritance preserves lineage:
 
 ```python
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     -> Subject          # Inherits subject_id with Subject's lineage
     session_id : int

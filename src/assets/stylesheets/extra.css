@@ -55,7 +55,7 @@
   /* links */
   /* Links: body-size text needs AA (4.5:1); DataJoint Blue on white is 2.96:1.
      #00537A is the brand-blue family's AA text value (7.35:1) — the same value the
-     diagram theme uses for Imported-tier text. Provisional until the brand's
+     diagram theme uses for Ingest-tier text. Provisional until the brand's
      working palette is ratified; swap to the ratified token then. */
   --md-typeset-a-color: #00537A;
   /* single interactive emphasis: hover, focus, highlights */

@@ -86,8 +86,8 @@ dj.Diagram(schema)
 # Show all tables downstream of a source
 dj.Diagram(SourceTable) + 10
 
-# Show ancestry of a computed table
-dj.Diagram(ComputedTable) - 10
+# Show ancestry of a Compute table
+dj.Diagram(ResultTable) - 10
 ```
 
 **Note:** Order matters. `diagram + 1 - 1` may differ from `diagram - 1 + 1`.
@@ -345,10 +345,10 @@ Each table tier has a distinct visual style:
 
 | Tier | Shape | Fill | Stroke | Text |
 |------|-------|------|--------|------|
-| **Manual** | rounded box | green `#E8F0E9` | `#3E7A52` | `#28513A` |
+| **Entry** (`dj.Manual`) | rounded box | green `#E8F0E9` | `#3E7A52` | `#28513A` |
 | **Lookup** | rounded box | gray `#F0F0F1` | `#808285` | `#5A5C5F` |
-| **Imported** | ellipse | blue `#E0F4FC` | `#00A0DF` | `#00537A` |
-| **Computed** | ellipse | orange `#FFEDE5` | `#FF5113` | `#B23200` |
+| **Ingest** (`dj.Imported`) | ellipse | blue `#E0F4FC` | `#00A0DF` | `#00537A` |
+| **Compute** (`dj.Computed`) | ellipse | orange `#FFEDE5` | `#FF5113` | `#B23200` |
 | **Part** | rounded box (smaller, muted) | white `#FFFFFF` | `#B9BBBE` | `#55585C` |
 
 The dark theme derives by rule (same hue per tier, fills inverted toward navy-tinted
@@ -363,7 +363,7 @@ darks, text brightened to WCAG AA); the adaptive SVG embeds both via a
 | Dashed line | Secondary foreign key (below the `---`) |
 | Thick line | **1:1** dependency — the foreign key constitutes the child's *entire* primary key |
 | Thin line | **Multi-valued** dependency — the child has primary-key attributes beyond those the foreign key contributes |
-| Amber line | Renamed foreign key (via `.proj()`) — amber `#C77D3A`, distinct from the orange **Computed** tier above; hover the edge for the column-rename tooltip |
+| Amber line | Renamed foreign key (via `.proj()`) — amber `#C77D3A`, distinct from the orange **Compute** tier above; hover the edge for the column-rename tooltip |
 
 **Line weight encodes cardinality, and only cardinality — it is binary.** A
 thick edge is a one-to-one dependency: the parent's key fills the child's entire
@@ -462,21 +462,24 @@ print(dj.Diagram(schema).make_mermaid())
 Output:
 ```mermaid
 flowchart LR
-    classDef manual fill:#E7F3EC,stroke:#2F7D5B,color:#1B5138
-    classDef lookup fill:#F2F4F7,stroke:#A9B1BD,color:#495261
-    classDef computed fill:#FBEAEC,stroke:#B23A48,color:#7C2430
-    classDef imported fill:#E2ECFA,stroke:#2A5FA5,color:#123A6D
-    classDef part fill:#FFFFFF,stroke:#9AA6B8,color:#46536B
+
+    classDef entry fill:#E8F0E9,stroke:#3E7A52,color:#28513A
+    classDef lookup fill:#F0F0F1,stroke:#808285,color:#5A5C5F
+    classDef compute fill:#FFEDE5,stroke:#FF5113,color:#B23200
+    classDef ingest fill:#E0F4FC,stroke:#00A0DF,color:#00537A
+    classDef part fill:#FFFFFF,stroke:#B9BBBE,color:#55585C
+    classDef other fill:#FFFDE7,stroke:#C9BC5B,color:#6B6420
+    classDef collapsed fill:#EDEEF0,stroke:#808890,color:#404040
 
     subgraph my_pipeline["my_pipeline"]
-        Mouse[Mouse]:::manual
-        Session[Session]:::manual
-        Neuron([Neuron]):::computed
+        Mouse[Mouse]:::entry
+        Session[Session]:::entry
+        Neuron([Neuron]):::compute
     end
     Mouse --> Session
     Session --> Neuron
-    linkStyle 0 stroke:#3A424F,stroke-width:1px
-    linkStyle 1 stroke:#3A424F,stroke-width:2px
+    linkStyle 0 stroke:#171C39,stroke-width:1px
+    linkStyle 1 stroke:#171C39,stroke-width:2px
 ```
 
 ### Combining Diagrams

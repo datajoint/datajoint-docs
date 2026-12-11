@@ -86,7 +86,7 @@ Each specification follows a consistent structure:
 | [Master-Part Relationships](master-part.md) | Table Declaration | [Model Relationships](../../how-to/model-relationships.ipynb/) | [Data Pipelines](../../explanation/data-pipelines.md/) |
 | [Virtual Schemas](virtual-schemas.md) | Table Declaration | — | — |
 
-**Key concepts:** Table tiers (Manual, Lookup, Imported, Computed, Part), foreign keys, dependency graphs, compositional modeling
+**Key concepts:** Table tiers (Entry, Lookup, Ingest, Compute, Part), foreign keys, dependency graphs, compositional modeling
 
 ---
 

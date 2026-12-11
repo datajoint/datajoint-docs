@@ -66,7 +66,7 @@ When designing the primary key for a table, answer all three:
 
 ```python
 @schema
-class Mouse(dj.Manual):
+class Mouse(dj.Entry):
     definition = """
     ear_tag : char(6)   # unique ear tag (e.g., 'M00142')
     ---
@@ -170,7 +170,7 @@ entity is referenced.
 
 ```python
 @schema
-class InternalRecord(dj.Manual):
+class InternalRecord(dj.Entry):
     definition = """
     record_id : uuid    # internal identifier
     ---
@@ -191,7 +191,7 @@ foreign keys: a child entity is identified within the context of its parent.
 
 ```python
 @schema
-class Recording(dj.Manual):
+class Recording(dj.Entry):
     definition = """
     -> Session
     recording_idx : int32   # recording number within session
@@ -218,7 +218,7 @@ A foreign key serves two distinct purposes in DataJoint:
 
 ```python
 @schema
-class Segmentation(dj.Computed):
+class Segmentation(dj.Compute):
     definition = """
     -> Scan
     ---
@@ -270,7 +270,7 @@ represents; DataJoint generalizes it from recorded fact rows to *computed* rows.
 
 ```python
 @schema
-class Subject(dj.Manual):
+class Subject(dj.Entry):
     definition = """
     subject_id : varchar(16)   # NEW dimension: subject_id
     ---
@@ -278,7 +278,7 @@ class Subject(dj.Manual):
     """
 
 @schema
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     -> Subject                 # inherits subject_id
     session_idx : int32        # NEW dimension: session_idx
@@ -287,7 +287,7 @@ class Session(dj.Manual):
     """
 
 @schema
-class Trial(dj.Manual):
+class Trial(dj.Entry):
     definition = """
     -> Session                 # inherits subject_id, session_idx
     trial_idx : int32          # NEW dimension: trial_idx
@@ -312,7 +312,7 @@ existing dimension rather than introducing a new one:
 
 ```python
 @schema
-class SubjectProfile(dj.Manual):
+class SubjectProfile(dj.Entry):
     definition = """
     -> Subject                 # PK = (subject_id) only
     ---
@@ -326,14 +326,14 @@ step. In schema diagrams, such tables have **non-underlined names**.
 
 ### Autopopulated tables introduce dimensions only through part tables
 
-An autopopulated table — `Computed` or `Imported` — runs its `make()` once per
+An autopopulated table — `Compute` or `Ingest` — runs its `make()` once per
 key in its [`key_source`](../reference/specs/autopopulate.md), so the master's
 primary key is fully inherited from its dependencies. The master introduces no
 dimension of its own:
 
 ```python
 @schema
-class SessionSummary(dj.Computed):
+class SessionSummary(dj.Compute):
     definition = """
     -> Session                 # PK = (subject_id, session_idx)
     ---
@@ -347,7 +347,7 @@ that new dimension goes in a **part table**:
 
 ```python
 @schema
-class Detection(dj.Computed):
+class Detection(dj.Compute):
     definition = """
     -> Image
     -> DetectionParams
@@ -413,11 +413,11 @@ with no identification process of its own. `SubjectProfile` above has entity
 integrity whenever `Subject` does.
 
 An autopopulated master inherits its identity from its primary parents. The
-primary key of a `Computed` or `Imported` master combines their keys, so
+primary key of a `Compute` or `Ingest` master combines their keys, so
 each row corresponds to one combination of parent entities. Its part tables
 add the key attributes that `make()` assigns to the members of the set it
 produces, and `make()` inserts each member once, in the transaction that
-inserts its master. Entity integrity therefore carries over from the `Manual`
+inserts its master. Entity integrity therefore carries over from the `Entry`
 and `Lookup` tables, where entities enter the pipeline, to every autopopulated
 table downstream, provided each `make()` assigns distinct keys to the distinct
 members it produces.
@@ -479,7 +479,7 @@ upstream.
 
 ```python
 # Wrong: experiment_id alone isn't unique
-class Trial(dj.Manual):
+class Trial(dj.Entry):
     definition = """
     experiment_id : int64
     ---
@@ -498,7 +498,7 @@ the key, so a single entity fragments into several records:
 ```python
 # Wrong: `technician` describes who took the reading; it doesn't identify it —
 # the same measurement recorded under two technicians becomes two entities
-class Measurement(dj.Manual):
+class Measurement(dj.Entry):
     definition = """
     subject_id : int32
     timestamp : datetime(6)
@@ -515,7 +515,7 @@ descriptive below the `---`.
 
 ```python
 # Risky: names can change
-class Patient(dj.Manual):
+class Patient(dj.Entry):
     definition = """
     patient_name : varchar(100)   # What if they change their name?
     ---
