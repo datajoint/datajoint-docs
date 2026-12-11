@@ -61,9 +61,46 @@ class Config(dj.Lookup):
 `insert1` takes no key, a second insert raises `DuplicateError`, `fetch1()` returns the row, and
 `heading.primary_key` is `[]`. Internally the table carries a hidden `_singleton` attribute as
 its key, which is excluded from the heading, from `fetch()` results, and from join matching.
-
 See [Table Declaration](specs/table-declaration.md#25-singleton-tables-empty-primary-keys) for
 the full behavior.
+
+### References to singleton tables
+
+!!! version-added "New in 2.4"
+
+    Foreign keys to singleton tables were added in DataJoint 2.4.
+
+A reference to a singleton table is declared among the secondary attributes, below `---`, and is
+written plainly as `-> Settings`. A singleton table's primary key is empty, so a reference to it
+adds nothing to the child's primary key, and every row of the child references the one row.
+
+```python
+@schema
+class Settings(dj.Lookup):
+    definition = """
+    # analysis settings shared by every run
+    ---
+    threshold : float64
+    """
+
+
+@schema
+class Run(dj.Entry):
+    definition = """
+    run_id : int32
+    ---
+    -> Settings
+    note = "" : varchar(255)
+    """
+
+
+Run.insert1({"run_id": 1})  # needs the Settings row; nothing to name
+```
+
+The reference cannot be in the primary key, `[nullable]` or `[unique]`, or a projection, and a
+table references a given singleton table once. Inserts and fetches leave the reference out.
+See [References to singleton tables](specs/table-declaration.md#references-to-singleton-tables)
+for the rules and the reasons for them.
 
 ## Foreign Keys
 
@@ -79,8 +116,8 @@ the full behavior.
 
 | Modifier | Effect | Position |
 |----------|--------|----------|
-| `[nullable]` | FK attributes can be NULL | Secondary only |
-| `[unique]` | Creates UNIQUE INDEX on FK | Primary or secondary |
+| `[nullable]` | FK attributes can be NULL | Secondary only; not allowed for a reference to a singleton table |
+| `[unique]` | Creates UNIQUE INDEX on FK | Primary or secondary; not allowed for a reference to a singleton table |
 | `[nullable, unique]` | Optional one-to-one | Secondary only |
 
 **Note:** Multiple rows can have NULL in a `[nullable, unique]` FK because SQL's UNIQUE constraint does not consider NULLs equal.
