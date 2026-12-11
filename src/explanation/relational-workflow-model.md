@@ -154,8 +154,14 @@ place a new entity enters.
     Each pair is one class, so either name declares the same table, and both
     names are permanent. `dj.Lookup` and `dj.Part` are unchanged.
 
-    These pages use the new names. They become primary in the library in 2.4
+!!! version-changed "Changed in 2.4"
+
+    The new names are primary
     ([datajoint-python#1546](https://github.com/datajoint/datajoint-python/issues/1546)).
+    The classes are defined as `Entry`, `Ingest`, and `Compute`, so a table class's
+    `__name__` and repr show the new names. `dj.Manual`, `dj.Imported`, and
+    `dj.Computed` remain permanent aliases, with no warning. These pages use the new
+    names, and give the old one in parentheses where it helps, as in Entry (`dj.Manual`).
 
 `Part` is absent because it is not a tier of its own. A part table fills a
 structural role: it inherits its master's tier and is written in the same

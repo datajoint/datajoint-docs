@@ -149,7 +149,7 @@ def test_computed_table(schema):
         """
 
     @schema
-    class Compute(dj.Compute):
+    class Doubled(dj.Compute):
         definition = """
         -> Source
         ---
@@ -164,10 +164,10 @@ def test_computed_table(schema):
     Source.insert1({"id": 1, "value": 3.5})
 
     # Run computation
-    Compute.populate()
+    Doubled.populate()
 
     # Verify
-    assert Compute.fetch1("doubled") == 7.0
+    assert Doubled.fetch1("doubled") == 7.0
 ```
 
 ### Testing Foreign Key Constraints

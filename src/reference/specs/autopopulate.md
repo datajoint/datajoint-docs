@@ -568,8 +568,8 @@ def make(self, key):
     self.Part.insert(parts)
 ```
 
-Explicit `with schema.connection.transaction:` blocks belong in ordinary (Manual) code
-that groups several related inserts — never in `make()`.
+Explicit `with schema.connection.transaction:` blocks belong in ordinary code outside `make()`, such as code
+that groups several related inserts into Entry tables — never in `make()`.
 
 ---
 

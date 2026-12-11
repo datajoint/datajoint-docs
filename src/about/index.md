@@ -16,7 +16,7 @@ Key characteristics:
 
 - **Declarative schema design** — Define tables and relationships in Python
 - **Automatic dependency tracking** — Foreign keys encode workflow dependencies
-- **Built-in computation** — Imported and Computed tables run automatically
+- **Built-in computation** — Ingest and Compute tables run automatically
 - **Data integrity** — Referential integrity and transaction support
 - **Reproducibility** — Immutable data with full lineage
 

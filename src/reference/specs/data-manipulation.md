@@ -149,10 +149,10 @@ Compute and Ingest tables normally only accept inserts from their `make()` metho
 
 ```python
 # Raises DataJointError by default
-ComputedTable.insert1({"key": 1, "result": 42})
+Analysis.insert1({"key": 1, "result": 42})
 
 # Explicit override
-ComputedTable.insert1({"key": 1, "result": 42}, allow_direct_insert=True)
+Analysis.insert1({"key": 1, "result": 42}, allow_direct_insert=True)
 ```
 
 ### 2.7 Chunked Insertion

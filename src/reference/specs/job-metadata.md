@@ -82,7 +82,7 @@ dj.config.jobs.add_job_metadata = True
 
 # Temporary override
 with dj.config.override(jobs={"add_job_metadata": True}):
-    schema(MyComputedTable)  # Declared with metadata columns
+    schema(MyAnalysis)  # Declared with metadata columns
 ```
 
 ### Setting Interactions
@@ -113,7 +113,7 @@ To add metadata columns to existing tables, use the migration utility (not autom
 from datajoint.migrate import add_job_metadata_columns
 
 # Add hidden metadata columns to specific table
-add_job_metadata_columns(MyComputedTable)
+add_job_metadata_columns(MyAnalysis)
 
 # Add to all Compute/Ingest tables in a schema
 add_job_metadata_columns(schema)

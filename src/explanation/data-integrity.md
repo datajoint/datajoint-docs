@@ -230,8 +230,8 @@ the database engine enforces them for every client, on every write.
 The seven types of integrity are built on these constraints, and some need
 more than the engine provides. Entity integrity needs an identification
 process outside the database. Compositional integrity needs a master and its
-parts to be inserted in one transaction, which `populate()` does for Computed
-and Imported tables and which is a convention for Manual tables. Codec
+parts to be inserted in one transaction, which `populate()` does for Compute
+and Ingest tables and which is a convention for Entry tables. Codec
 validation and cascading deletes run in the DataJoint library, so they cover
 the writes made through it. Reproducible results need every `make()` to follow
 the `make()` contract of the [computation model](computation-model.md).

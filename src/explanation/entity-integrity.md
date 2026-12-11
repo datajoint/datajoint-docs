@@ -413,11 +413,11 @@ with no identification process of its own. `SubjectProfile` above has entity
 integrity whenever `Subject` does.
 
 An autopopulated master inherits its identity from its primary parents. The
-primary key of a `Computed` or `Imported` master combines their keys, so
+primary key of a `Compute` or `Ingest` master combines their keys, so
 each row corresponds to one combination of parent entities. Its part tables
 add the key attributes that `make()` assigns to the members of the set it
 produces, and `make()` inserts each member once, in the transaction that
-inserts its master. Entity integrity therefore carries over from the `Manual`
+inserts its master. Entity integrity therefore carries over from the `Entry`
 and `Lookup` tables, where entities enter the pipeline, to every autopopulated
 table downstream, provided each `make()` assigns distinct keys to the distinct
 members it produces.

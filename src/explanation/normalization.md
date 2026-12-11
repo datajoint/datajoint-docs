@@ -467,7 +467,7 @@ class GroupAssignment(dj.Entry):
     """
 
 @schema
-class GroupRemoval(dj.Manual):
+class GroupRemoval(dj.Entry):
     definition = """
     -> GroupAssignment         # an assignment ends at most once
     ---

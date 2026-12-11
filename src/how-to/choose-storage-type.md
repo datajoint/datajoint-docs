@@ -492,7 +492,7 @@ raw_data : <filepath@>      # User-managed file
 ```python
 @schema
 class RawImage(dj.Entry):
-    """Ingest from microscope"""
+    """Imported from microscope"""
     definition = """
     image_id : uuid
     ---
