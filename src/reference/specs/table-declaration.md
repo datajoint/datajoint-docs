@@ -610,11 +610,11 @@ Within Part definition, use:
 ### 8.4 Constraints
 
 - A part must reference its master through a required (not nullable) foreign key, in its primary key or among its secondary attributes, directly or through another part of the same master that does ([Schema rules](diagram.md#schema-rules-at-declaration))
-- Every foreign key from a part to its master, or to another part of the same master, must reach the master by the same route, so that it connects rows of one entity instance; a part cannot reference other rows of its master table, and may reference any sibling part, whatever chain that part follows to the master, also beside a direct reference to the master, which then gives the route ([Schema rules](diagram.md#schema-rules-at-declaration))
+- Each entry of the master is independent of the others, as a table may not reference itself: a part row may refer only to rows of its own entity instance. A part with one foreign key inside its group, to the master or to any other part, follows one chain; a part with several must hold them in the same attributes, so a part cannot reference other rows of its master table, nor reference its master directly beside a part that holds the master's key among its secondary attributes ([Schema rules](diagram.md#schema-rules-at-declaration))
 - A master and its parts form a group, and groups must not depend on each other in a cycle; a part whose reference would close one is refused at declaration ([Schema rules](diagram.md#schema-rules-at-declaration))
 - Deleting Part records also deletes their master records, with all their parts, by default; `part_integrity="enforce"` refuses such a delete instead ([Master-Part](master-part.md#4-delete-operations))
 - Dropping a master drops its parts; dropping a part drops it and the tables that reference it, and keeps the master and its other parts that do not reference it ([Master-Part](master-part.md#5-drop-operations))
-- `-> master` copies the master's primary key into the part: into its primary key when declared above `---`, as is usual, or as secondary attributes when declared below it
+- `-> master` copies the master's primary key into the part: into its primary key when declared above `---`, as is usual, or as secondary attributes when declared below it; a part that references a part of the second kind, rather than the master, holds no attribute of the master's key and reaches its master along the chain
 
 ---
 
