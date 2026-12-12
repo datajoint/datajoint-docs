@@ -734,7 +734,7 @@ Score (20, 1) reaches session 2 through segment 20, so its lift takes two steps,
 
 `Session.Score` holds no attribute of the session's key: it reaches its session by joining along its chain, through the segment's row. Cascade from the master, the lift, the three `part_integrity` modes, `Part.delete()`, and [`self.upstream`](diagram.md#selfupstream) all join along the chain in the same way. A part below `Session.Score`, such as one with `-> master.Score` in its primary key, reaches the session through the score and the segment, one step per anchor; a part with `-> master.Score` and `-> master.Segment` gives the same anchor, `Session.Segment`, in the same attribute `segment_id` through both, and is accepted.
 
-`Session.Score` may not also declare `-> master`. Its session would then come from two places: its own `session_id`, and the `session_id` of its segment, a secondary attribute that a foreign key cannot copy. Nothing would keep the two the same, so a score could refer to another entry of the master than its own: each entry of the master is independent of the others, and the declaration is refused ([Schema rules](diagram.md#schema-rules-at-declaration), rule 2; [X3](#x3-part-references-that-leave-the-entity-instance-refused-at-declaration)). For the same reason, `Session.Score` may not hold `session_id` as an attribute of its own or through a foreign key to a table outside the group. A table outside the group may reference `Session.Segment`, and may hold `session_id` too.
+`Session.Score` may not also declare `-> master`. Its session would then come from two places: its own `session_id`, and the `session_id` of its segment, a secondary attribute that a foreign key cannot copy. Nothing would keep the two the same, so a score could refer to another entry of the master than its own: each entry of the master is independent of the others, and the declaration is refused ([Schema rules](diagram.md#schema-rules-at-declaration), rule 2; [X3](#x3-part-references-that-leave-the-entity-instance-refused-at-declaration)). For the same reason, `Session.Score` may not hold `session_id`, in its primary key or among its secondary attributes, as an attribute of its own or through a foreign key to a table outside the group. A table outside the group may reference `Session.Segment`, and may hold `session_id` too.
 
 `update1()` can change a segment's `session_id`, which moves the segment to another entity instance; it is a deliberate exception to compositional integrity ([Data Manipulation](data-manipulation.md#35-when-to-use-updates)).
 
@@ -1097,7 +1097,7 @@ These are not schemas to traverse: each part's foreign keys inside its group rea
 
 ```
 DataJointError: Part `lab`.`session__link` cannot reference its master `lab`.`session`
-through `-> Session.proj(other_session="session_id")`, which reaches the master through
+through `-> master.proj(other_session="session_id")`, which reaches the master through
 other_session -> session_id. Each entry of the master is independent of the others: a
 part row may refer only to rows of its own entity, never to another entry of its master,
 just as a table may not reference itself. ... here session_id. ...
