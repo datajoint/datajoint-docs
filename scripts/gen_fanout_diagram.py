@@ -13,13 +13,13 @@ So the notation is borrowed rather than emitted. Everything a reader already kno
 to read is kept identical to generated diagrams -- see ``src/images/rwm-legend.svg`` and
 ``how-to/read-diagrams.ipynb``:
 
-* **Tier by shape and color.** ``Manual`` is a green rounded box, ``Imported`` a blue
+* **Tier by shape and color.** ``Entry`` is a green rounded box, ``Ingest`` a blue
   ellipse. Fills, strokes and text are the tier colors ``dj.Diagram`` itself emits
   (datajoint-python #1544), light and dark.
 * **Dependency edges are navy and carry no arrowheads** -- direction follows the layout.
-* **Edge weight is cardinality.** ``RecordingFile -> Ingest`` is thick: ``Ingest``
+* **Edge weight is cardinality.** ``RecordingFile -> IngestRecordings`` is thick: ``IngestRecordings``
   declares only ``-> RecordingFile``, so the foreign key covers its whole primary key.
-* **An underlined name introduces a primary-key attribute of its own.** ``Ingest`` is not
+* **An underlined name introduces a primary-key attribute of its own.** ``IngestRecordings`` is not
   underlined -- it inherits its entire key -- while the three fanned-to tables are.
 
 The one departure, and it is the point of the figure: **the fan-out writes are drawn
@@ -122,22 +122,22 @@ def main():
 
     CY = 150
 
-    # the source record, and a genuine dependency: Ingest declares only -> RecordingFile,
+    # the source record, and a genuine dependency: IngestRecordings declares only -> RecordingFile,
     # so the foreign key covers its whole primary key -- a thick edge, no arrowhead.
     manual(112, CY, "RecordingFile")
-    svg.append(f'<line class="edge" x1="198" y1="{CY}" x2="266" y2="{CY}" '
+    svg.append(f'<line class="edge" x1="198" y1="{CY}" x2="254" y2="{CY}" '
                f'stroke-width="3.2"/>')
-    imported(336, CY, "Ingest")
+    imported(336, CY, "IngestRecordings", rx=82)
 
-    # the fan-out: three entry-point tables with no foreign key back to Ingest
+    # the fan-out: three entry-point tables with no foreign key back to IngestRecordings
     for label, yy in zip(["Subject", "Session", "Recording"], [56, CY, 244]):
         manual(752, yy, label)
-        svg.append(f'<path class="edge" d="M410,{CY} C520,{CY} 556,{yy} 662,{yy}" '
+        svg.append(f'<path class="edge" d="M422,{CY} C526,{CY} 556,{yy} 662,{yy}" '
                    f'stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#wr)"/>')
     svg.append(f'<text class="note" x="536" y="26" text-anchor="middle" '
                f'font-weight="600">insert + source_file</text>')
     svg.append(f'<text class="note" x="536" y="{CY + 118}" text-anchor="middle" '
-               f'font-style="italic">no foreign key back to Ingest</text>')
+               f'font-style="italic">no foreign key back to IngestRecordings</text>')
 
     # legend
     ly = 330
@@ -146,11 +146,11 @@ def main():
     f, s, _ = TIER["imported"]
     svg.append(f'<ellipse class="f-imported" cx="42" cy="{ly - 5}" rx="16" ry="8" '
                f'fill="{f}" stroke="{s}" stroke-width="1.4"/>')
-    svg.append(f'<text class="note" x="68" y="{ly}">Imported</text>')
+    svg.append(f'<text class="note" x="68" y="{ly}">Ingest</text>')
     f, s, _ = TIER["manual"]
     svg.append(f'<rect class="f-manual" x="152" y="{ly - 13}" width="32" height="16" '
                f'rx="7" fill="{f}" stroke="{s}" stroke-width="1.4"/>')
-    svg.append(f'<text class="note" x="192" y="{ly}">Manual</text>')
+    svg.append(f'<text class="note" x="192" y="{ly}">Entry</text>')
 
     svg.append(f'<line class="edge" x1="300" y1="{ly - 5}" x2="340" y2="{ly - 5}" '
                f'stroke-width="3.2"/>')

@@ -2,7 +2,7 @@
 
 ## Overview
 
-AutoPopulate is DataJoint's mechanism for automated computation. Tables that inherit from `dj.Computed` or `dj.Imported` automatically populate themselves by executing a `make()` method for each entry defined by their dependencies.
+AutoPopulate is DataJoint's mechanism for automated computation. Tables that inherit from `dj.Compute` or `dj.Ingest` automatically populate themselves by executing a `make()` method for each entry defined by their dependencies.
 
 This specification covers:
 
@@ -20,16 +20,16 @@ This specification covers:
 
 | Type | Base Class | Purpose |
 |------|------------|---------|
-| Computed | `dj.Computed` | Results derived from other DataJoint tables |
-| Imported | `dj.Imported` | Data ingested from external sources (files, instruments) |
+| Compute | `dj.Compute` (`dj.Computed`) | Results derived from other DataJoint tables |
+| Ingest | `dj.Ingest` (`dj.Imported`) | Data ingested from external sources (files, instruments) |
 
-Both types share the same AutoPopulate mechanism. The distinction is semantic—`Imported` indicates external data sources while `Computed` indicates derivation from existing tables.
+Both types share the same AutoPopulate mechanism. The distinction is semantic—`Ingest` indicates external data sources while `Compute` indicates derivation from existing tables.
 
 ### 1.2 Basic Structure
 
 ```python
 @schema
-class FilteredImage(dj.Computed):
+class FilteredImage(dj.Compute):
     definition = """
     -> RawImage
     ---
@@ -54,7 +54,7 @@ Auto-populated tables must have primary keys composed entirely of foreign key re
 ```python
 # Correct: all PK attributes from foreign keys
 @schema
-class Analysis(dj.Computed):
+class Analysis(dj.Compute):
     definition = """
     -> Session
     -> AnalysisMethod
@@ -64,7 +64,7 @@ class Analysis(dj.Computed):
 
 # Error: non-FK primary key attribute
 @schema
-class Analysis(dj.Computed):
+class Analysis(dj.Compute):
     definition = """
     -> Session
     method : varchar(32)   # Not allowed - use FK to lookup table
@@ -73,7 +73,14 @@ class Analysis(dj.Computed):
     """
 ```
 
+A primary-key attribute that does not come from a foreign key is refused at declaration with `DataJointError`, unless `dj.config.jobs.allow_new_pk_fields_in_computed_tables` is set. Existing tables with such attributes still load: the rule is checked only when a table is declared.
+
 **Rationale:** This ensures each computed entry is uniquely determined by its upstream dependencies, enabling automatic key source calculation and precise job tracking.
+
+**At least one foreign key in the primary key.** An auto-populated table must have at least one foreign key in its primary key; a declaration without one is refused with `DataJointError`, before any table is created. This holds also when `dj.config.jobs.allow_new_pk_fields_in_computed_tables` allows primary-key attributes of its own: those attributes do not count. The key source of a table with no foreign key in its primary key has no attributes, and its [jobs table](#91-jobs-table), whose primary key is made of the attributes the primary-key foreign keys bring, would have no primary key. So the jobs table of every auto-populated table can be declared, and a table whose jobs table cannot be declared is refused with it. The same rule is stated with the other rules checked at declaration in the [Diagram specification](diagram.md#schema-rules-at-declaration).
+
+!!! version-changed "Changed in 2.4"
+    An auto-populated table with no foreign key in its primary key is refused at declaration. Through 2.3.7, such a table could be declared when `allow_new_pk_fields_in_computed_tables` was set, and its jobs table could not.
 
 ---
 
@@ -91,7 +98,7 @@ By default, DataJoint automatically calculates `key_source` as the join of all t
 
 ```python
 @schema
-class SpikeDetection(dj.Computed):
+class SpikeDetection(dj.Compute):
     definition = """
     -> Recording
     -> DetectionMethod
@@ -129,7 +136,7 @@ Override `key_source` to customize which entries to compute:
 
 ```python
 @schema
-class QualityAnalysis(dj.Computed):
+class QualityAnalysis(dj.Compute):
     definition = """
     -> Session
     ---
@@ -306,27 +313,29 @@ These requirements are the surface of a broader rule set — the make() reproduc
 
 ### 4.3 The make() reproducibility contract
 
-The value of an auto-populated table is that every one of its rows is a *reproducible* result — **fully traceable to its declared inputs**: the row is derived solely from its declared, key-restricted upstream inputs plus the recorded `make()` code, with nothing entering from outside the dependency graph. That guarantee rests on a small set of rules — the **make() reproducibility contract** — that every `make()` should observe. The rules apply to both `dj.Computed` and `dj.Imported` tables.
+The value of an auto-populated table is that every one of its rows is a *reproducible* result — **fully traceable to its declared inputs**: the row is derived solely from the upstream cone of the row, its declared inputs, plus the recorded `make()` code, with nothing entering from outside the dependency graph. That guarantee rests on a small set of rules — the **make() reproducibility contract** — that every `make()` should observe. The rules apply to both Compute (`dj.Computed`) and Ingest (`dj.Imported`) tables, the auto-populated tiers.
 
 1. **Populate-only.** Rows are produced only by `make()`, invoked through `populate()` — never inserted directly. Direct inserts into an auto-populated table are rejected at runtime.
 
 2. **One entity per call, computed in isolation.** A single `make(key)` computes exactly one master entity — the one named by `key` — plus its Part rows. Calls share no state and assume no ordering: a `make()` must not read other rows of its own table, nor compute a quantity that spans invocations (for example, a running statistic over the table's other entries). This isolation is what makes `populate()` embarrassingly parallel and each result self-contained.
 
-3. **Read only upstream, restricted to the job.** A `make(key)` fetches only from tables upstream of the target — the declared ancestors reachable by following the foreign keys embedded in the primary key — and only the rows reachable from the current `key`. This key-restricted set of ancestors is the entity's *upstream cone*, exposed as `self.upstream` (see [§4.4](#44-accessing-source-data)). Reading anything else — a table that is not an ancestor, or entities under a different `key` — breaks the contract and makes the result depend on data the pipeline does not track.
+3. **Read only from the row's upstream cone.** A `make(key)` reads only from the *upstream cone* of the entire row it inserts, not just of its primary key: the rows upstream of the rows that the new row and its Part rows reference outside their own entity, through the foreign keys of the primary key, which the current `key` names, and through secondary foreign keys, whose values `make()` chooses. A value stored in a secondary foreign key is computed, copied from a row already read, or chosen among rows already read; the rows above it are read through that stored value. `self.upstream[T, key]` builds these reads: it returns the rows of `T` in the upward trace of the rows that `key` references through the foreign keys of the table and of its parts, with `key` extended by the chosen values where a secondary reference is needed ([§4.4](#44-accessing-source-data)). Reading anything else — a table that is not upstream, or rows that the key and the stored references do not reach — breaks the contract and makes the result depend on data the pipeline does not track.
 
-4. **Write the result to `self` and its Parts.** The derived result is inserted into `self` and the table's Part tables, atomically, as one unit. A `make()` *may* also add new rows to entry tables (`dj.Manual`) when a foreign key from those rows to the job would be wrong or impossible: one source split across several tables, the next step of an iterative computation, the next condition of an adaptive experiment. Such rows leave the dependency graph, so their origin must be recorded: with origin capture on, the framework records the job's table and key in the hidden `_prov` attribute, and the table models any link that downstream code must follow. The rows are written in the same transaction, with keys derived from the job's key; the `make()` never changes rows that results were computed from, and it decides what happens when a target row already exists (error, verify, skip, or replace). See [Writing to Entry Tables from make()](../../explanation/writing-to-entry-tables.md). Writes to files or external systems leave the graph as well, and the `make()` must record the source identity at each destination.
+4. **Write the result to `self` and its Parts.** The derived result is inserted into `self` and the table's Part tables, atomically, as one unit. A `make()` *may* also add new rows to entry tables (`dj.Entry`) when a foreign key from those rows to the job would be wrong or impossible: one source split across several tables, the next step of an iterative computation, the next condition of an adaptive experiment. Such rows leave the dependency graph, so their origin must be recorded: with origin capture on, the framework records the job's table and key in the hidden `_prov` attribute, and the table models any link that downstream code must follow. The rows are written in the same transaction, with keys derived from the job's key; the `make()` never changes rows that results were computed from, and it decides what happens when a target row already exists (error, verify, skip, or replace). See [Writing to Entry Tables from make()](../../explanation/writing-to-entry-tables.md). Writes to files or external systems leave the graph as well, and the `make()` must record the source identity at each destination.
 
-5. **No other result-affecting input.** Anything that changes *what* is computed must enter through a declared upstream table (typically a Lookup or Manual parameter table), so it is part of the dependency graph. `make_kwargs` forwarded through `populate(make_kwargs=...)` may *orchestrate* a run (batching, parallelism, logging) but must never *parameterize* the result — see [§4.6](#46-additional-make-arguments).
+5. **No other result-affecting input.** Anything that changes *what* is computed must enter through a declared upstream table (typically a Lookup or Entry parameter table), so it is part of the dependency graph. `make_kwargs` forwarded through `populate(make_kwargs=...)` may *orchestrate* a run (batching, parallelism, logging) but must never *parameterize* the result — see [§4.6](#46-additional-make-arguments).
 
-In one line: **read from `self.upstream`, write to `self`.** The read/write boundary is what makes each computed result self-contained and reproducible — every row was produced by a specific `make()` call over a specific, declared, key-restricted set of upstream entities.
+6. **No deletes upstream.** A `make()` never deletes rows of a table upstream of its own: its ancestors, the parts of its ancestor masters, and the tables reached through them. Such a delete changes the inputs that other results were computed from, and, by the cascade, can delete the rows the current `key` references and other rows of the table itself, which other calls computed. (Proposed, not final: how the contract treats other deletes inside `make()` is under review.)
 
-**Tripartite extension.** When `make()` is written as the [tripartite pattern](#45-tripartite-make-pattern) (`make_fetch` / `make_compute` / `make_insert`), the contract extends to the phases: `make_fetch` must not insert, `make_compute` must neither fetch nor insert (it runs outside the transaction), and `make_insert` — which always runs inside the transaction — performs the write and may also fetch or compute. The simple convention is one job per phase; see [§4.5](#45-tripartite-make-pattern) for details.
+In one line: **read from `self.upstream`, write to `self`.** The read/write boundary is what makes each computed result self-contained and reproducible — every row was produced by a specific `make()` call over a specific set of upstream entities: the upstream cone of the row.
+
+**Tripartite extension.** When `make()` is written as the [tripartite pattern](#45-tripartite-make-pattern) (`make_fetch` / `make_compute` / `make_insert`), the contract extends to the phases: `make_fetch` must not insert, and returns everything the result depends on, including the value of every secondary reference it chooses; `make_compute` must neither fetch nor insert (it runs outside the transaction); and `make_insert` — which always runs inside the transaction — performs the write and may also fetch or compute. The simple convention is one job per phase; see [§4.5](#45-tripartite-make-pattern) for details.
 
 !!! note "How the contract is upheld"
-    The contract has historically been a **convention** — observed by discipline, not enforced. DataJoint 2.3 adds an ergonomic read surface that makes it easy to follow and to inspect: `self.upstream` gives each `make()` its key-restricted upstream cone directly, and [`Diagram.trace`](diagram.md) walks the same ancestry for any row after the fact. The framework does not itself enforce the contract at runtime; observing it remains the pipeline author's responsibility, and checking it is part of the pipeline's overall QA process.
+    The contract has historically been a **convention** — observed by discipline, not enforced. DataJoint 2.3 adds an ergonomic read surface that makes it easy to follow and to inspect: `self.upstream` builds each `make()`'s queries against the tables upstream of its own, following the foreign keys from its key, and the upward trace, now [`Table.trace()`](diagram.md#tabletrace), walks the same ancestry for any row after the fact. The framework does not itself enforce the contract at runtime; observing it remains the pipeline author's responsibility, and checking it is part of the pipeline's overall QA process.
 
 !!! note "Reproducibility means tracked derivation, not bitwise determinism"
-    The contract guarantees that every row is **derived only from its declared, key-restricted upstream inputs** — its derivation is fully tracked — not that `make()` is bitwise deterministic. **Stochastic computations are fully allowed.** Optimization and machine-learning algorithms are frequently non-deterministic, and DataJoint's model does not oppose this: re-running such a `make()` produces an equally valid, equally-traceable result, just not a byte-identical one. Bitwise reproducibility holds *only if the computation itself is reproducible* — for that, the pipeline author must control the sources of nondeterminism (fix random seeds, pin library versions, and so on). In the [tripartite pattern](#45-tripartite-make-pattern) this is why nondeterministic work belongs in `make_compute` (run once, never re-verified) and never in `make_fetch` (re-run and hash-verified, so it must be bitwise reproducible).
+    The contract guarantees that every row is **derived only from the upstream cone of the row** — its derivation is fully tracked — not that `make()` is bitwise deterministic. **Stochastic computations are fully allowed.** Optimization and machine-learning algorithms are frequently non-deterministic, and DataJoint's model does not oppose this: re-running such a `make()` produces an equally valid, equally-traceable result, just not a byte-identical one. Bitwise reproducibility holds *only if the computation itself is reproducible* — for that, the pipeline author must control the sources of nondeterminism (fix random seeds, pin library versions, and so on). In the [tripartite pattern](#45-tripartite-make-pattern) this is why nondeterministic work belongs in `make_compute` (run once, never re-verified) and never in `make_fetch` (re-run and hash-verified, so it must be bitwise reproducible).
 
 ### 4.4 Accessing Source Data
 
@@ -345,26 +354,35 @@ def make(self, key):
     combined = (TableA * TableB & key).to_dicts()
 ```
 
-**Upstream-only reads (contract rule 3).** Inside `make()`, fetch only from tables that are strictly upstream of the target—tables referenced by foreign keys in the definition, their ancestors, and their part tables—and only the rows reachable from the current `key`. This is rule 3 of the [make() reproducibility contract](#43-the-make-reproducibility-contract): computed results depend only on their declared, key-restricted dependencies.
+**Upstream-only reads (contract rule 3).** Inside `make()`, fetch only from tables that are strictly upstream of the target—tables referenced by foreign keys in the definition, their ancestors, and the parts of upstream masters—and only the rows that the current `key`, and the values the new row stores in its secondary foreign keys, reach along those foreign keys and through the entity instances of the masters they reach. This is rule 3 of the [make() reproducibility contract](#43-the-make-reproducibility-contract): computed results depend only on the upstream cone of the row.
 
-The recommended way to read upstream is `self.upstream`, which exposes exactly the entity's key-restricted upstream cone:
+Restricting an upstream table by the key directly, `Upstream & key`, gives these rows only when the key holds the table's attributes. When it does not, the restriction names no attribute of the table and selects every row: with `Session` referencing `Animal` through a secondary attribute, `Animal & {"session_id": 5}` selects every animal. The recommended way to read upstream is `self.upstream[T, key]`, which follows the foreign keys from the table to `T`, and the entity instances of upstream masters:
 
 ```python
 def make(self, key):
-    # self.upstream[T] returns ancestor T, pre-restricted to the current key
-    rate = self.upstream[Recording].fetch1("sampling_rate")
-    samples = self.upstream[Recording].to_arrays("signal")
-    self.insert1({**key, "spectrum": compute_spectrum(samples, rate)})
+    # T restricted to the rows the key reaches along the foreign keys
+    rate, samples = self.upstream[Recording, key].fetch1("sampling_rate", "signal")
+    # an upstream table can hold many rows for one key: read them with any fetch method
+    # a part of an upstream master: every channel of the recording the key reaches
+    channels = self.upstream[Recording.Channel, key].to_dicts()
+    self.insert1({**key, "spectrum": compute_spectrum(samples, rate, channels)})
 ```
 
-DataJoint 2.3 introduced `self.upstream` (and the underlying [`Diagram.trace`](diagram.md)) to make this convention easy to follow and to inspect. The framework does not enforce it at runtime, so keeping reads within the upstream cone remains the pipeline author's responsibility; a `make()` that reads outside it produces results the pipeline cannot reproduce.
+DataJoint 2.3 introduced `self.upstream` (and the underlying upward trace, now [`Table.trace()`](diagram.md#tabletrace)) to make this convention easy to follow and to inspect. The framework does not check the contract at runtime, so keeping reads within the upstream cone remains the pipeline author's responsibility; a `make()` that reads outside it produces results the pipeline cannot reproduce.
 
-`self.upstream` behavior:
+`self.upstream` behavior ([Diagram specification](diagram.md#selfupstream); for the edge cases, see [Reading Upstream Rows in Depth](../../explanation/upstream-keyed-reads.md)):
 
-- **Lifecycle:** the framework records the current key before invoking `make()`; `self.upstream` is built as `Diagram.trace(self & key)` on first access and cleared afterward — including when `make()` raises. Accessing it outside `make()` raises `DataJointError`.
-- **Lazy:** the trace diagram is built at most once per `make()` call — on first `self.upstream` access. `make()` implementations that never read `self.upstream` never build the trace, and no SQL fires until an ancestor is accessed and fetched. Fetch results are not cached — reading the same ancestor twice issues two queries.
-- **Tripartite:** `self.upstream` is available across all tripartite phases (`make_fetch`, `make_compute`, `make_insert`) of the same `make()` call.
-- **Scope:** it exposes declared ancestors only. A table's own Parts are descendants, not ancestors — read them directly as `self.PartName`.
+- **The cone.** `self.upstream` holds the tables upstream of the table: every table upstream of it or of its parts through any foreign key, primary or secondary, with the whole group of every master among them and what is upstream of those. It holds tables, not rows, with no restrictions, and does not depend on a key, so it works anywhere, inside or outside `make()`, in every phase of a tripartite `make()`.
+- **Two forms.** `self.upstream[T]` returns `T` without restriction. `self.upstream[T, key]` returns the rows of `T` that the rows `key` names depend on. `key` is a dict, usually the key of `make()`, possibly extended with values of the table's secondary foreign-key attributes or of its parts' attributes, or narrowed to the attributes of one reference. `T` may be a table class, a table object with no restriction, or the name of an attribute, which names the one table of the cone that declares it; a restricted table is refused.
+- **Keyed reads.** `self.upstream[T, key]` is `(dj.Diagram.expand(P1 & k1, "up") + dj.Diagram.expand(P2 & k2, "up") + ...)[T]`, where `P1, P2, ...` are the tables the table references through its foreign keys, primary or secondary, and those its parts reference other than the table and sibling parts, and `k1, k2, ...` are the values of `key` mapped onto each through its foreign key, renamed references included. A foreign key adds a term only when `key` gives a value other than `None` for every one of its attributes. The library computes this as one upward expansion of the union of the seeds, so every rule of the upward trace applies unchanged: entity instances are taken whole, and the parts of upstream masters and the tables only they reference are read with the key like any other table.
+- **Several routes to one table.** With `pre_session` and `post_session` both referencing `Session`, the key of `make()` gives both, and a keyed read holds the union of both. To read one, pass only the attributes of that reference: `self.upstream[Session, {"pre_session": key["pre_session"]}]`. The same happens whenever two references `key` gives reach one table by routes that do not carry the same attribute values, such as a renamed reference to a table another reference also reaches, or a direct reference beside a route through a secondary reference; narrowing the key to one reference reads that one. The union is not checked against the values in `key` ([Diagram specification](diagram.md#several-routes-to-one-table)).
+- **Errors.** The call raises `DataJointError` for the table itself and its parts, which `make()` writes; for a table outside the cone; for an attribute name that no table, or more than one, declares; when `key` gives no foreign key of the table or of its parts in full, naming the references and their attributes; and when `T` is in the cone but not reached from the references `key` gives, naming the references `key` gives, the references that would reach `T` with the attributes `key` lacks, and the call to write. It never raises for an empty result.
+- **Lazy:** `self.upstream` reads nothing when it is indexed. A query runs when its result is fetched, and fetch results are not cached: reading the same rows twice issues two queries.
+- **Vanished parent:** if a row the key references through the primary key no longer exists when `make()` runs, because another session deleted it after the job was reserved, `populate()` skips the job and otherwise ignores it: no error job is recorded, and the job does not get the `ignore` status. `jobs.refresh()` removes the reservation as a stale job ([12.4](#124-stale-and-orphaned-jobs)).
+- **Reviewing a `make()`:** the [Diagram specification](diagram.md#reading-within-the-contract) lists the conditions under which the code of a `make()` shows that it reads only from its upstream cone.
+
+!!! version-changed "Changed in 2.4"
+    Through 2.3.7, `self.upstream` was `Diagram.trace(self & key)`, available only inside `make()`: built from the foreign keys of the primary key only, with the key already applied, so `self.upstream[T]` returned `T` restricted to the key. From 2.4, `self.upstream` holds the tables of the cone, secondary dependencies and the parts of upstream masters included, with no restrictions: `self.upstream[T]` returns all of `T`, and `self.upstream[T, key]` selects the rows of `T` that the rows the key references depend on. Code written for 2.3 as `self.upstream[T]` becomes `self.upstream[T, key]`.
 
 ### 4.5 Tripartite Make Pattern
 
@@ -378,11 +396,13 @@ For long-running computations, use the tripartite pattern to separate fetch, com
 
 Because `make_fetch` performs no writes and `make_compute` touches no database, both can be called and tested directly and safely; only `make_insert` (and full `populate()`) writes.
 
+**`self.upstream` in each phase.** `self.upstream` does not depend on the phase: each phase may build queries with it, and `make_fetch` and `make_insert` may fetch them. `make_compute` fetches nothing, through `self.upstream` or otherwise. Before the second run of `make_fetch`, a job whose primary-key parent rows were deleted is skipped; after it, the two runs' return values are compared, and a difference raises `DataJointError`. For the comparison to cover the secondary references the result depends on, `make_fetch` returns the value of every one it chooses.
+
 **Method-based tripartite:**
 
 ```python
 @schema
-class HeavyComputation(dj.Computed):
+class HeavyComputation(dj.Compute):
     definition = """
     -> Recording
     ---
@@ -413,19 +433,26 @@ class HeavyComputation(dj.Computed):
 
 ```python
 def make(self, key):
-    # Phase 1: Fetch (in transaction)
+    # populate() runs this generator twice. The first run fetches and computes,
+    # outside the transaction. The second run, inside the transaction, fetches
+    # again, is hash-verified against the first fetch, and inserts.
+
+    # Phase 1: Fetch (first run outside the transaction, second run inside it)
     data = (Recording & key).fetch1('raw_data')
+    computed = yield (data,)  # None in the first run; the computed result in the second
 
-    yield  # Exit transaction, release locks
+    if computed is None:
+        # Phase 2: Compute (first run only, outside the transaction, no locks held)
+        computed = (heavy_algorithm(data),)  # May take hours
+        yield computed
 
-    # Phase 2: Compute (outside transaction)
-    result = heavy_algorithm(data)  # May take hours
-
-    yield  # Re-enter transaction
-
-    # Phase 3: Insert (in transaction)
+    # Phase 3: Insert (second run only, inside the transaction)
+    (result,) = computed
     self.insert1({**key, 'result': result})
+    yield
 ```
+
+The first run stops after the compute step; the second run receives the computed result through `send()` and skips the compute step.
 
 **When to use tripartite:**
 
@@ -439,7 +466,7 @@ Pass extra arguments via `make_kwargs`:
 
 ```python
 @schema
-class ConfigurableAnalysis(dj.Computed):
+class ConfigurableAnalysis(dj.Compute):
     definition = """
     -> Session
     ---
@@ -568,20 +595,20 @@ def make(self, key):
     self.Part.insert(parts)
 ```
 
-Explicit `with schema.connection.transaction:` blocks belong in ordinary (Manual) code
+Explicit `with schema.connection.transaction:` blocks belong in ordinary code outside `make()`
 that groups several related inserts — never in `make()`.
 
 ---
 
 ## 6. Part Tables
 
-### 6.1 Part Tables in Computed Tables
+### 6.1 Part Tables in Compute Tables
 
-Computed tables can have Part tables for detailed results:
+Compute tables can have Part tables for detailed results:
 
 ```python
 @schema
-class SpikeSorting(dj.Computed):
+class SpikeSorting(dj.Compute):
     definition = """
     -> Recording
     ---
@@ -643,7 +670,7 @@ The key source is based on the master table's primary key only:
 SpikeSorting.key_source  # Recording keys
 ```
 
-### 6.5 Deleting Computed Parts
+### 6.5 Deleting Compute Parts
 
 Deleting master entries cascades to parts:
 
@@ -1134,13 +1161,16 @@ def make(self, key):
     self.insert1({**key, 'summary': s})
     self.Part.insert(parts)
 
-# Tripartite (generator)
+# Tripartite (generator): populate() runs it twice; see the generator example above
 def make(self, key):
     data = (Source & key).fetch1()
-    yield  # Release transaction
-    result = heavy_compute(data)
-    yield  # Re-acquire transaction
-    self.insert1({**key, 'result': result})
+    computed = yield (data,)  # None in the first run; the computed result in the second
+    if computed is None:
+        computed = (heavy_compute(data),)  # first run only, outside the transaction
+        yield computed
+    (result,) = computed
+    self.insert1({**key, 'result': result})  # second run only, inside the transaction
+    yield
 
 # Tripartite (methods) - kwargs passed to make_fetch
 def make_fetch(self, key, **kwargs): return data

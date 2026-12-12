@@ -78,7 +78,7 @@ def insert(
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `rows` | iterable | — | Data to insert |
-| `replace` | bool | `False` | Replace existing rows with matching PK |
+| `replace` | bool | `False` | Overwrite the stored row with the same primary key; an exceptional correction ([2.4](#24-handling-duplicates)) |
 | `skip_duplicates` | bool | `False` | Silently skip duplicate keys |
 | `ignore_extra_fields` | bool | `False` | Ignore fields not in table |
 | `allow_direct_insert` | bool | `None` | Allow insert into auto-populated tables |
@@ -133,6 +133,14 @@ Subject.insert(rows, replace=True)
 - `skip_duplicates`: Keeps existing row unchanged
 - `replace`: Overwrites existing row with new values
 
+**Replace is a correction, not a normal write.** Like `update1()` ([1.2](#12-updates-as-surgical-corrections)), `insert(..., replace=True)` is an exceptional operation for correcting a row that is known to be wrong. Normal workflows insert new rows, and delete and insert again to change what is stored ([1.3](#13-the-recomputation-pattern)). Replace overwrites only the stored row whose primary key equals the new row's; an attribute the new row leaves out takes its default. It never removes or changes any other row. It is refused:
+
+- when rows of other tables reference the stored row, with `IntegrityError`: rows that depend on it would no longer match it. Delete it, with what depends on it, and insert it again;
+- when one call holds two rows with the same primary key, with `DuplicateError`;
+- when a new row matches a different stored row on a unique index, with `DuplicateError`.
+
+The behavior is the same on every backend.
+
 ### 2.5 Extra Fields
 
 ```python
@@ -145,14 +153,14 @@ Subject.insert1({"subject_id": 1, "unknown_field": "x"}, ignore_extra_fields=Tru
 
 ### 2.6 Auto-Populated Tables
 
-Computed and Imported tables normally only accept inserts from their `make()` method:
+Compute and Ingest tables (`dj.Computed` and `dj.Imported`) normally only accept inserts from their `make()` method:
 
 ```python
 # Raises DataJointError by default
-ComputedTable.insert1({"key": 1, "result": 42})
+ComputeTable.insert1({"key": 1, "result": 42})
 
 # Explicit override
-ComputedTable.insert1({"key": 1, "result": 42}, allow_direct_insert=True)
+ComputeTable.insert1({"key": 1, "result": 42}, allow_direct_insert=True)
 ```
 
 ### 2.7 Chunked Insertion
@@ -269,13 +277,15 @@ Session.update1({"session_id": 5, "notes": "Excluded from analysis"})
 **Inappropriate (use delete + insert + populate instead):**
 ```python
 # DON'T: Update source data that affects computed results
-Trial.update1({"trial_id": 1, "stimulus": "new_stim"})  # Computed tables now stale!
+Trial.update1({"trial_id": 1, "stimulus": "new_stim"})  # Compute tables now stale!
 
 # DO: Delete and recompute
 (Trial & {"trial_id": 1}).delete()  # Cascades to computed tables
 Trial.insert1({"trial_id": 1, "stimulus": "new_stim"})
-ComputedResults.populate()
+ComputeResults.populate()
 ```
+
+**On a part table:** a part may reference its master through a secondary foreign key, as in `segment_id : uuid` followed by `---` and `-> master` ([Master-Part](master-part.md#15-belonging-to-the-master)). `update1()` can change such a foreign key, or a secondary foreign key to another part of the same master, and so move the row to another entity instance: the part row leaves one master's set of parts and joins another's. The rows of other parts that reach the master through that row, because they reference it and not the master directly, move with it. A part row that references both that row and the master directly stays with its master, and then references a row of another entity instance; the library does not check this at run time ([Schema rules](diagram.md#schema-rules-at-declaration)). Like `part_integrity="ignore"` on a delete ([4](#4-delete-operations)), this bypasses compositional integrity, and is a deliberate exception for the pipeline's overall QA process to review. To move a member from one entity to another, delete both entities and insert them again.
 
 ### 3.6 Why No Bulk Update?
 
@@ -304,8 +314,9 @@ def delete(
     self,
     transaction: bool = True,
     prompt: bool | None = None,
-    part_integrity: str = "enforce",
-) -> int
+    part_integrity: str = "cascade",
+    verify: bool | dict = False,
+) -> dict[str, int]
 ```
 
 **Parameters:**
@@ -314,17 +325,26 @@ def delete(
 |-----------|------|---------|-------------|
 | `transaction` | bool | `True` | Wrap in atomic transaction |
 | `prompt` | bool | `None` | Prompt for confirmation (default: config setting) |
-| `part_integrity` | str | `"enforce"` | Master-part integrity policy (see below) |
+| `part_integrity` | str | `"cascade"` | Master-part integrity policy (see below). Through 2.3.7, the default was `"enforce"` |
+| `verify` | bool or dict | `False` | New in 2.4. A `dict` of expected row counts per table; the delete rolls back and raises if it removes a different number of rows from any table (Section 9.5). `True` raises before the delete starts, since `delete()` has no earlier `counts()` of its own |
 
 **`part_integrity` values:**
 
 | Value | Behavior |
 |-------|----------|
+| `"cascade"` | (default) Also delete masters when parts are deleted, with all their parts: whole entity instances |
 | `"enforce"` | Error if parts would be deleted without masters |
-| `"ignore"` | Allow deleting parts without masters (breaks integrity) |
-| `"cascade"` | Also delete masters when parts are deleted |
+| `"ignore"` | Allow deleting parts without masters: breaks entity integrity on purpose; building the cascade logs a warning when it splits an entity instance (foreign keys still hold) |
 
-**Returns:** Number of deleted rows from the primary table.
+!!! version-changed "Changed in 2.4"
+    `delete()` defaults to `part_integrity="cascade"`, the default of `Table.cascade()`, so `restricted.delete()` deletes exactly what `restricted.cascade()` previews. Through 2.3.7, it defaulted to `"enforce"`, and a delete that reached part rows without their master rows raised; from 2.4, it deletes the whole entity instances. Pass `part_integrity="enforce"` to keep the 2.3.7 refusal.
+
+`"ignore"` breaks entity integrity on purpose. Use it only when you intend to split a master from its parts ([Master-Part](master-part.md#44-breaking-integrity-ignore)). It belongs with the other operations on this page that bypass the pipeline's integrity rules: inserting directly into an auto-populated table with `allow_direct_insert=True` ([2.6](#26-auto-populated-tables)), `update1()` ([3](#3-update-operations)), which can also move a part row to another entity instance ([3.5](#35-when-to-use-updates)), and `delete_quick()` on a part table ([4.7](#47-delete_quick-method)). Each is a deliberate exception to those rules, for the pipeline's overall QA process to review. When the cascade of a delete with `"ignore"` splits an entity instance, building it logs a warning naming the part tables and their masters, before any row is deleted; the delete does not warn again ([The `"ignore"` warning](diagram.md#the-ignore-warning)).
+
+**Returns:** The number of rows deleted from each table the delete deleted from, as a `dict` keyed by full table name, the same value `Diagram.delete()` returns ([Deleting a diagram](diagram.md#deleting-a-diagram)). The table's own count is `result[Table.full_table_name]`.
+
+!!! version-changed "Changed in 2.4"
+    `delete()` returns the counts of every table it deleted from, the tables the cascade reached included. Through 2.3.7, it returned the number of rows deleted from its own table only.
 
 ### 4.2 Cascade Behavior
 
@@ -359,9 +379,9 @@ Subject.delete()
 
 ### 4.4 Safe Mode
 
-When `prompt=True` (default from config), `delete()` logs the row count of each
-affected table, runs the cascade inside its transaction, and then, if any rows matched,
-asks:
+`prompt` defaults to `dj.config['safemode']`, which is on by default; this is unchanged
+in 2.4. With `prompt=True`, `delete()` logs the row count of each affected table, runs
+the cascade's DELETEs inside its transaction, and then, if any rows matched, asks:
 
 ```text
 Commit deletes? [yes, No]:
@@ -372,15 +392,16 @@ Any other answer repeats the question.
 
 The transaction stays open while the question waits, so other users' writes and schema
 changes on the affected tables may wait too, and reads can queue behind a waiting schema
-change. On a shared server, an unanswered prompt can stall other users, so this mode is
-intended for interactive development. With the default
+change. On a shared server, an unanswered prompt can stall other users, so the prompt suits
+a delete that someone is there to answer. With the default
 `transaction=True`, `prompt=True` inside an ongoing transaction raises `DataJointError`.
 
-Disable for production and automated scripts (Section 9.5):
-
-```python
-Subject.delete(prompt=False)
-```
+From 2.4, the row counts are computed inside the transaction too; through 2.3.7, they
+were logged before it opened. The confirmation stays available, as before, through
+`prompt=True` or safemode. For unattended or scripted deletes, the recommended dry run is
+a separate preview before the delete, followed by `delete(verify=..., prompt=False)`,
+which asks nothing and rolls back if the counts no longer hold (Section 9.5;
+[Deleting a diagram](diagram.md#deleting-a-diagram)).
 
 ### 4.5 Transaction Control
 
@@ -398,26 +419,26 @@ transaction, if any, decides whether the deletes are committed.
 
 ### 4.6 Part Table Constraints
 
-Cannot delete from part tables without deleting from master (by default):
+A delete from a part table also deletes the parts' masters, with all their parts (by default):
 
 ```python
-# Error: cannot delete part without master
+# Delete parts AND cascade up to delete master (the default, "cascade")
 Session.Recording.delete()
 
-# Allow breaking master-part integrity
-Session.Recording.delete(part_integrity="ignore")
+# Error: cannot delete part without master
+Session.Recording.delete(part_integrity="enforce")
 
-# Delete parts AND cascade up to delete master
-Session.Recording.delete(part_integrity="cascade")
+# Split master-part integrity on purpose (logs a warning)
+Session.Recording.delete(part_integrity="ignore")
 ```
 
 **`part_integrity` parameter:**
 
 | Value | Behavior |
 |-------|----------|
-| `"enforce"` | (default) Error if parts would be deleted without masters |
-| `"ignore"` | Allow deleting parts without masters (breaks integrity) |
-| `"cascade"` | Also delete masters when parts are deleted (maintains integrity) |
+| `"cascade"` | (default) Also delete masters when parts are deleted (maintains integrity) |
+| `"enforce"` | Error if parts would be deleted without masters |
+| `"ignore"` | Allow deleting parts without masters: breaks entity integrity on purpose; building the cascade logs a warning when it splits an entity instance (foreign keys still hold) |
 
 ### 4.7 `delete_quick()` Method
 
@@ -507,7 +528,7 @@ Part tables are inserted via their master:
 
 ```python
 @schema
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     session_id : int
     ---
@@ -539,17 +560,17 @@ Deleting master cascades to parts:
 (Session & {"session_id": 1}).delete()
 ```
 
-Cannot delete parts independently (by default):
+Deleting parts also deletes their masters, with all their parts (by default):
 
 ```python
-# Error
+# Cascade up to also delete master (the default, "cascade")
 Session.Recording.delete()
 
-# Allow breaking master-part integrity
-Session.Recording.delete(part_integrity="ignore")
+# Error: parts without their master
+Session.Recording.delete(part_integrity="enforce")
 
-# Or cascade up to also delete master
-Session.Recording.delete(part_integrity="cascade")
+# Split master-part integrity on purpose (logs a warning)
+Session.Recording.delete(part_integrity="ignore")
 ```
 
 ---
@@ -597,7 +618,7 @@ If interrupted, completed chunks persist.
 
 | Error | Cause | Resolution |
 |-------|-------|------------|
-| `DuplicateError` | Primary key already exists | Use `skip_duplicates=True` or `replace=True` |
+| `DuplicateError` | Primary key already exists | Use `skip_duplicates=True`; to correct a stored row, `replace=True` ([2.4](#24-handling-duplicates)) |
 | `IntegrityError` | Foreign key constraint violated | Insert parent rows first |
 | `MissingAttributeError` | Required field not provided | Include all required fields |
 | `UnknownAttributeError` | Field not in table | Use `ignore_extra_fields=True` or fix field name |
@@ -666,20 +687,36 @@ for row in all_rows:
 
 ### 9.5 Deletion in Production
 
-The confirmation prompt is for interactive development (Section 4.4). In production,
-preview the delete outside any transaction, then delete without the prompt:
+The confirmation prompt holds the transaction open while it waits (Section 4.4). For a
+delete that runs unattended, preview it as a separate step instead: build the cascade,
+inspect it, then delete it without the prompt, verifying that the delete removes the
+rows per table that the preview counted:
 
 ```python
 restricted = Subject & condition
-dj.Diagram.cascade(restricted).counts()  # preview
-restricted.delete(prompt=False)
+cascade = restricted.cascade()
+counts = cascade.counts()  # preview
+cascade.delete(verify=True, prompt=False)
 ```
 
-If `delete()` gets a `part_integrity`, pass the same value to the preview so that both
-cover the same rows. With `part_integrity="enforce"`, both the preview and `delete()`
-raise `DataJointError` when the cascade would delete a part row whose master row is not
-also deleted, before any row is deleted. Through 2.3.6, the check ran only in `delete()`,
-after the deletes, and compared tables rather than rows.
+With `verify=True`, `cascade.delete()` compares the number of rows it deletes from each
+table with the cascade's last `counts()`; if any differ, for example because rows were
+inserted in between, it rolls back the whole delete and raises `DataJointError` naming
+those tables. `restricted.delete(verify=counts, prompt=False)` does the same with the
+`dict` that `cascade.counts()` returned.
+
+`Table.delete()` and `Table.cascade()` both default to `part_integrity="cascade"`.
+Deleting with `restricted.delete()` after the preview deletes the same rows when both get
+the same `part_integrity`, as they do by default, unless the data change in between. With `"ignore"`, building
+the cascade logs the warning when it splits an entity instance, so the preview logs it,
+and so does `restricted.delete()`, which builds its own cascade; `cascade.delete()` does
+not log it again. `restricted.delete(part_integrity=m)` is exactly
+`restricted.cascade(part_integrity=m).delete()`. With
+`part_integrity="enforce"`, building the cascade raises `DataJointError` when it would
+delete a part row whose master row is not also deleted, so the preview raises, and
+`delete()` raises before any row is deleted, as through 2.3.7. From 2.4, `delete()` also
+runs the check again inside its transaction. Through 2.3.6, the check ran only in
+`delete()`, after the deletes, and compared tables rather than rows.
 
 See [Delete Data](../../how-to/delete-data.md#interactive-and-production-deletes).
 

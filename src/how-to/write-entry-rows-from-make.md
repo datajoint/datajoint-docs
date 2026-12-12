@@ -1,6 +1,6 @@
 # Write Entry Rows from make()
 
-A `make()` may add rows to entry tables (`dj.Manual`) as well as to its own table, when a
+A `make()` may add rows to entry tables (`dj.Entry`) as well as to its own table, when a
 foreign key from those rows to the job would be wrong or impossible. This page shows how:
 turn on origin capture, write the rows, handle rows that already exist, and clean up.
 For when to do this and why, see
@@ -27,7 +27,7 @@ One ingestion step reads one source and creates rows in several tables that carr
 foreign key back to it, such as parsing one acquisition file into `Subject`, `Session`,
 and `Recording` records:
 
-![The fan-out ingestion pattern. On the left, RecordingFile, a green rounded box for the Manual tier with its name underlined, joined by a thick navy line without an arrowhead to Ingest, a blue ellipse for the Imported tier whose name is not underlined — the edge is thick because Ingest declares only a foreign key to RecordingFile, so that key covers its whole primary key, and the name is plain because it introduces no key attribute of its own. From Ingest, three dashed navy arrows fan out to the right under the label "insert + source_file", each ending at a green rounded Manual box with an underlined name: Subject, Session and Recording. The arrowheads mark these as writes rather than dependencies, since a dependency edge carries none, and a note reads "no foreign key back to Ingest". A legend keys the Imported and Manual tiers, distinguishes a dependency (no arrowhead) from a write that is not a dependency, and notes that an underlined name introduces a primary-key attribute of its own.](../images/fan-out-ingestion.svg)
+![The fan-out ingestion pattern. On the left, RecordingFile, a green rounded box for the Entry tier with its name underlined, joined by a thick navy line without an arrowhead to IngestRecordings, a blue ellipse for the Ingest tier whose name is not underlined — the edge is thick because IngestRecordings declares only a foreign key to RecordingFile, so that key covers its whole primary key, and the name is plain because it introduces no key attribute of its own. From IngestRecordings, three dashed navy arrows fan out to the right under the label "insert + source_file", each ending at a green rounded Entry box with an underlined name: Subject, Session and Recording. The arrowheads mark these as writes rather than dependencies, since a dependency edge carries none, and a note reads "no foreign key back to IngestRecordings". A legend keys the Ingest and Entry tiers, distinguishes a dependency (no arrowhead) from a write that is not a dependency, and notes that an underlined name introduces a primary-key attribute of its own.](../images/fan-out-ingestion.svg)
 
 `dj.Diagram` shows `Subject`, `Session`, and `Recording` as unconnected nodes, because
 there is no foreign key for it to follow. The dashed arrows are the writes that the
@@ -35,7 +35,7 @@ dependency graph does not record.
 
 ```python
 @schema
-class RecordingFile(dj.Manual):        # the source record
+class RecordingFile(dj.Entry):        # the source record
     definition = """
     file_id : int32
     ---
@@ -43,21 +43,21 @@ class RecordingFile(dj.Manual):        # the source record
     """
 
 @schema
-class Ingest(dj.Imported):
+class IngestRecordings(dj.Ingest):
     definition = """
     -> RecordingFile
     """
 
     def make(self, key):
         meta = parse(RecordingFile & key)
-        # several entry tables, none of them a child of Ingest
+        # several entry tables, none of them a child of IngestRecordings
         Subject.insert1({**meta.subject, "source_file": key["file_id"]})
         Session.insert1({**meta.session, "source_file": key["file_id"]})
         Recording.insert1({**meta.recording, "source_file": key["file_id"]})
         self.insert1(key)
 ```
 
-Each written row records `Ingest` and its key in `_prov`. Keep the `source_file`
+Each written row records `IngestRecordings` and its key in `_prov`. Keep the `source_file`
 attribute as well wherever downstream code follows a row back to its file: `_prov`
 cannot be joined or restricted like an ordinary attribute. A runnable version is in
 [`examples/fan_out_provenance.py`](https://github.com/datajoint/datajoint-docs/blob/main/examples/fan_out_provenance.py).
@@ -65,8 +65,8 @@ cannot be joined or restricted like an ordinary attribute. A runnable version is
 Declining the foreign key here is deliberate. Binding `Subject` and `Session` to a
 fast-changing ingestion step would turn every change to how data is loaded into a schema
 migration, and every row would carry whichever loader existed when it was created. When
-the produced rows are instead a result computed from the source, make them a Computed or
-Imported child of it, and keep the traceability the foreign key gives.
+the produced rows are instead a result computed from the source, make them a Compute or
+Ingest child of it, and keep the traceability the foreign key gives.
 
 ## Iterative computations
 
@@ -76,7 +76,7 @@ and the loop runs through the data:
 
 ```python
 @schema
-class Problem(dj.Manual):
+class Problem(dj.Entry):
     definition = """
     problem_id : int32
     ---
@@ -84,7 +84,7 @@ class Problem(dj.Manual):
     """
 
 @schema
-class Estimate(dj.Manual):
+class Estimate(dj.Entry):
     definition = """
     -> Problem
     iteration  : int32       # 0 for the starting guess; k + 1 is written by Refine k
@@ -93,7 +93,7 @@ class Estimate(dj.Manual):
     """
 
 @schema
-class Refine(dj.Computed):
+class Refine(dj.Compute):
     definition = """
     -> Estimate
     ---
@@ -177,10 +177,10 @@ reproducible.
 its `_prov`, and reports nothing, even when the new values differ. Use it only when the
 new row is certain to equal the stored one.
 
-**Replace.** `insert1(row, replace=True)` deletes the stored row and inserts the new one,
-which gets a new `_prov`. The database refuses it if any other row depends on the stored
-row, such as the `Refine` row computed from an `Estimate`. Use it only to correct a row
-that nothing has been computed from.
+**Replace.** `insert1(row, replace=True)` overwrites the stored row with the same primary
+key, which gets a new `_prov`. It is an exceptional correction, like `update1()`. It is
+refused if any other row references the stored row, such as the `Refine` row computed
+from an `Estimate`. Use it only to correct a row that nothing has been computed from.
 
 !!! warning "`replace=True` on PostgreSQL"
     On PostgreSQL, `insert(..., replace=True)` currently fails with a syntax error

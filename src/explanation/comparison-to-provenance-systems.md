@@ -26,7 +26,7 @@ and [referential integrity](entity-integrity.md) together mean a computed row
 cannot exist unless the upstream rows it derives from are present and valid. The
 dependency graph *is* the lineage: it is declared in the schema, upheld by the
 database, and queryable directly through the same algebra used for data
-(`Diagram.trace`, and `self.upstream` inside `make()`).
+(`Table.trace`, and `self.upstream` for the queries of `make()`).
 
 Two properties follow:
 

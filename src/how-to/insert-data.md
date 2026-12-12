@@ -44,7 +44,8 @@ Subject.insert(df)
 # Skip rows with existing primary keys
 Subject.insert(rows, skip_duplicates=True)
 
-# Replace existing rows (use sparingly—breaks immutability)
+# Overwrite the row with the same primary key: an exceptional correction, like update1();
+# refused when other rows reference it
 Subject.insert(rows, replace=True)
 ```
 
@@ -143,7 +144,7 @@ For multi-GB arrays, Zarr stores, HDF5 files, or any object too large to hold in
 | Option | Default | Description |
 |--------|---------|-------------|
 | `skip_duplicates` | `False` | Skip rows with existing keys |
-| `replace` | `False` | Replace existing rows |
+| `replace` | `False` | Overwrite the row with the same primary key; for corrections only |
 | `ignore_extra_fields` | `False` | Ignore unknown fields |
 
 ## Best Practices

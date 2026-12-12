@@ -7,7 +7,7 @@ deleting them deletes it.
 
 Some computations also have to create rows that are not their own result. They create
 rows that the pipeline will treat as new inputs. A `make()` may add such rows to
-**entry tables** (`dj.Manual`), the tables where data enters the pipeline, provided that
+**entry tables** (`dj.Entry`), the tables where data enters the pipeline, provided that
 the origin of each row it writes is recorded. This page explains why that is sometimes
 the right design, what it gives up, and what it requires in return. The recipes are in
 [Write Entry Rows from make()](../how-to/write-entry-rows-from-make.md).
@@ -38,7 +38,7 @@ So the origin has to be recorded in two other ways, which do different jobs:
 ## When a foreign key is wrong or impossible
 
 Prefer a foreign key whenever one can express the relationship. A result that is
-derived from its inputs belongs in a Computed or Imported table that depends on them.
+derived from its inputs belongs in a Compute or Ingest table that depends on them.
 Write into an entry table only when a foreign key from the new rows to the job would be
 **wrong** (it would distort the domain model) or **impossible** (it would close a
 cycle). Some common cases:
@@ -55,7 +55,7 @@ cycle). Some common cases:
   `populate()` advances the computation by one step, and the `make()` stops writing when
   the estimate has converged.
 
-  ![An iterative computation. Problem, a green rounded box for the Manual tier, is joined by a thin navy line to Estimate, another Manual box, whose name is underlined because it adds the iteration attribute to the key. Estimate is joined by a thick navy line to Refine, an orange ellipse for the Computed tier, whose key is exactly Estimate's. A dashed navy arrow runs from Refine back to Estimate, labelled "insert iteration k + 1, until converged". A note reads "no foreign key from Estimate to Refine: it would close a cycle". A legend keys the Computed and Manual tiers, distinguishes a dependency (no arrowhead) from a write that is not a dependency, and notes that an underlined name introduces a primary-key attribute of its own.](../images/iterative-entry-writes.svg)
+  ![An iterative computation. Problem, a green rounded box for the Entry tier, is joined by a thin navy line to Estimate, another Entry box, whose name is underlined because it adds the iteration attribute to the key. Estimate is joined by a thick navy line to Refine, an orange ellipse for the Compute tier, whose key is exactly Estimate's. A dashed navy arrow runs from Refine back to Estimate, labelled "insert iteration k + 1, until converged". A note reads "no foreign key from Estimate to Refine: it would close a cycle". A legend keys the Compute and Entry tiers, distinguishes a dependency (no arrowhead) from a write that is not a dependency, and notes that an underlined name introduces a primary-key attribute of its own.](../images/iterative-entry-writes.svg)
 
   Optimization rounds, model retraining on accumulating labels, and curation passes
   that propose the next round of work have the same shape. See
@@ -84,7 +84,7 @@ The write is part of the job, and these rules keep it so:
 - **Add rows; never change rows that results were computed from.** Modifying an existing
   entry row would change the inputs of results that are already stored.
 - **Insert values, not a query.** Rows copied from a query do not record the job.
-- **Write only to entry tables.** Computed and Imported tables accept inserts only from
+- **Write only to entry tables.** Compute and Ingest tables accept inserts only from
   their own `make()`. Lookup tables hold their declared `contents`.
 - **Turn on origin capture** for the deployment, so that `_prov` exists on the target
   tables. Tables declared while capture was off need the column added; see
@@ -108,7 +108,7 @@ The `make()` has to decide what to do, and there are four choices:
 | **Error** (plain `insert1`) | The insert raises a duplicate-key error, the whole `make()` is rolled back, and `populate()` raises the error (with `reserve_jobs=True`, the job is also marked as an error in the jobs table). | You expect no existing row: one would point to a modeling mistake. This is the safe default. |
 | **Verify** (in your code) | Compare the stored row with the new one; `insert` has no flag for this, so the `make()` does it explicitly. Skip the insert if they are equal, raise an error if they differ. | Jobs may run again. A re-run that reproduces the same row succeeds, and one that would produce a different row stops. |
 | **Skip** (`skip_duplicates=True`) | The existing row is kept, with its values and its `_prov`, even if the new values differ. Nothing reports the difference. | The new row is certain to equal the stored one, so comparing is not needed. |
-| **Replace** (`replace=True`) | The existing row is deleted and the new one inserted, with a new `_prov`. It is refused if any other row depends on the existing row. | The stored row is known to be wrong, and nothing has been computed from it. |
+| **Replace** (`replace=True`) | The existing row with the same primary key is overwritten, with a new `_prov`. It is an exceptional correction, like `update1()`, and is refused if any other row references the existing row. | The stored row is known to be wrong, and nothing has been computed from it. |
 
 Verify is usually the right choice for writes that a re-run can repeat. Skipping looks
 equivalent, but it hides the case that matters: a re-run that would have produced

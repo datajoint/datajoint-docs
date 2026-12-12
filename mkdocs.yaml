@@ -19,6 +19,7 @@ nav:
           - Normalization: explanation/normalization.md
           - Transactions: explanation/transactions.md
           - Computation Model: explanation/computation-model.md
+          - Reading Upstream Rows in Depth: explanation/upstream-keyed-reads.md
           - Writing to Entry Tables from make(): explanation/writing-to-entry-tables.md
           - Schema as a Workflow Specification: explanation/schema-as-workflow-specification.md
           - Comparison to Workflow Languages: explanation/comparison-to-workflow-languages.md
@@ -121,6 +122,7 @@ nav:
               - Primary Keys: reference/specs/primary-keys.md
               - Fetch API: reference/specs/fetch-api.md
               - Diagram: reference/specs/diagram.md
+              - Traversal Shapes: reference/specs/traversal-shapes.md
           - Type System:
               - Types: reference/specs/type-system.md
               - Codec API: reference/specs/codec-api.md

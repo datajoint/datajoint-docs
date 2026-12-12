@@ -275,7 +275,20 @@ Cannot exclude primary key attributes.
 | Attributes | Selected/computed subset |
 | Entity Type | Preserved |
 
-### 3.8 Error Conditions
+### 3.8 What a Projection Returns
+
+A projection is a query expression, never a table. `T.proj(...)`, `(T & cond).proj(...)`, and a projection of any other expression return a plain query expression: it can be fetched, restricted, joined, aggregated, and projected again, and it can name the parent in a foreign key, but it has none of the methods of a table class. It has no `insert`, `delete`, `drop`, `describe`, `cascade`, `trace`, or `unhide`, and no `full_table_name`, `table_name`, or `database`.
+
+The only expressions that are instances of a table class are a table, a restriction of one (`T & cond`, `T - cond`, `T & dj.Top(...)`, or a chain of them), and an unhidden copy, `T.unhide(...)`, with its restrictions ([Hidden Attributes](https://docs.datajoint.com/reference/specs/hidden-attributes/)). To act on rows chosen through a projection, restrict the table and act on that: `(Session & cond).delete()`, not `Session.proj(...) & cond`.
+
+A projection of a table still names one table and carries no restriction, so it can stand for its parent in a foreign key with renamed attributes: `-> Session.proj(other_session='session_id')`, and `-> master.proj(m_id='session_idx')` in a part table. The declaration reads the projection's primary key, the type, comment, and original name of each of its key attributes, and the one table it names ([Table Declaration §6.8](table-declaration.md#68-projections-in-foreign-keys)).
+
+An aggregation stays an aggregation when projected.
+
+!!! version-changed "Changed in 2.4"
+    `proj()` returns a plain query expression. Through 2.3.7, a projection of a table, or of a restriction of one, that needed no subquery was an instance of the table's class, with a narrower heading, so `Session.proj(...)` had `delete()`, `insert()`, `drop()`, and the other table methods, and could be passed as a seed to `Diagram.cascade()`. Code that calls a table method on a projection raises `AttributeError` from 2.4: restrict the table first, then project.
+
+### 3.9 Error Conditions
 
 | Condition | Error |
 |-----------|-------|
