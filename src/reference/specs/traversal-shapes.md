@@ -734,7 +734,7 @@ Score (20, 1) reaches session 2 through segment 20, so its lift takes two steps,
 
 `Session.Score` holds no attribute of the session's key: it reaches its session by joining along its chain, through the segment's row. Cascade from the master, the lift, the three `part_integrity` modes, `Part.delete()`, and [`self.upstream`](diagram.md#selfupstream) all join along the chain in the same way. A part below `Session.Score`, such as one with `-> master.Score` in its primary key, reaches the session through the score and the segment, one step per anchor; a part with `-> master.Score` and `-> master.Segment` gives the same anchor, `Session.Segment`, in the same attribute `segment_id` through both, and is accepted.
 
-`Session.Score` may not also declare `-> master`. Its session would then come from two places: its own `session_id`, and the `session_id` of its segment, a secondary attribute that a foreign key cannot copy. Nothing would keep the two the same, so a score could refer to another entry of the master than its own: each entry of the master is independent of the others, and the declaration is refused ([Schema rules](diagram.md#schema-rules-at-declaration), rule 2; [X3](#x3-part-references-that-leave-the-entity-instance-refused-at-declaration)). For the same reason, `Session.Score` may not hold `session_id`, in its primary key or among its secondary attributes, as an attribute of its own or through a foreign key to a table outside the group. A table outside the group may reference `Session.Segment`, and may hold `session_id` too.
+`Session.Score` may not also declare `-> master`. Its session would then come from two places: its own `session_id`, and the `session_id` of its segment, a secondary attribute that a foreign key cannot copy. Nothing would keep the two the same, so a score could refer to another entry of the master than its own: each entry of the master is independent of the others, and the declaration is refused ([Schema rules](diagram.md#schema-rules-at-declaration), rule 2; [X3](#x3-part-references-that-leave-the-entity-instance-refused-at-declaration)). `Session.Score` may hold an attribute of its own named `session_id`, or one brought by a foreign key to a table outside the group: it is not a reference to the master, so it opens no second chain, and the traversal follows the attributes that the chain pairs, `segment_id`, not attribute names. A score row whose own `session_id` differs from its segment's session belongs to the segment's session. A table outside the group may reference `Session.Segment`, and may hold `session_id` too.
 
 `update1()` can change a segment's `session_id`, which moves the segment to another entity instance; it is a deliberate exception to compositional integrity ([Data Manipulation](data-manipulation.md#35-when-to-use-updates)).
 
@@ -1097,17 +1097,18 @@ These are not schemas to traverse: each part's foreign keys inside its group rea
 
 ```
 DataJointError: Part `lab`.`session__link` cannot reference its master `lab`.`session`
-through `-> master.proj(other_session="session_id")`, which reaches the master through
-other_session -> session_id. Each entry of the master is independent of the others: a
-part row may refer only to rows of its own entity, never to another entry of its master,
-just as a table may not reference itself. ... here session_id. ...
+through `-> master.proj(other_session="session_id")`: this reference and `-> master`
+could reach different entries of the master. `-> master.proj(other_session="session_id")`
+reaches the master through other_session -> session_id; `-> master` reaches it through
+session_id. Every chain of foreign keys from a part to its master must lead to one and
+only one entry of the master. Each entry of the master is independent of the others ...
 ```
 
 The wording of the message is not final.
 
 **Why.** Each entry of the master is independent of the others. Every other foreign key in these parts maps the attribute named in the last column onto the master's key; the refused one maps a different attribute, or, for G9, reaches the master through the segment's secondary `session_id`, so it can point to another row of the master table, or to a part row of another instance. With each group taken as one node, such a reference would let one entity instance reference another instance of the same group, as a table referencing itself would. Declared as a table of its own downstream of the master, the same relation is allowed: for G8, a table with `-> Session` and `-> Session.proj(ref_session="session_id")` in its primary key relates two sessions, each its own instance.
 
-**Declared before 2.4.** Earlier versions accepted these parts. Schemas created before 2.4 are expected to comply with these rules; the library does not check them at run time ([Schemas created before 2.4](diagram.md#invalid-schemas-created-before-24)).
+**Declared before 2.4.** Earlier versions accepted these parts. A new part whose chain passes through such a part is refused at declaration, because a chain through it could reach two entries of the master; declare the older part again first. Schemas created before 2.4 are expected to comply with these rules; the library does not check them at run time ([Schemas created before 2.4](diagram.md#invalid-schemas-created-before-24)).
 
 ---
 
