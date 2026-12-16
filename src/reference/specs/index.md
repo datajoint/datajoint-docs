@@ -42,6 +42,7 @@ Specs clarify exact behavior when documentation or examples are ambiguous.
 1. [Query Operators](query-algebra.md) — Restrict, proj, join, aggr, union
 2. [Semantic Matching](semantic-matching.md) — Attribute lineage
 3. [Fetch API](fetch-api.md) — Data retrieval
+4. [Hidden Attributes](hidden-attributes.md) — Job metadata, origin records, and other attributes DataJoint manages
 
 ### Data Operations
 
@@ -98,9 +99,10 @@ Each specification follows a consistent structure:
 | [Semantic Matching](semantic-matching.md) | Query Operators | [Model Relationships](../../how-to/model-relationships.ipynb/) | [Query Algebra](../../explanation/query-algebra.md/) |
 | [Primary Keys](primary-keys.md) | Table Declaration | [Design Primary Keys](../../how-to/design-primary-keys.md/) | [Entity Integrity](../../explanation/entity-integrity.md/) |
 | [Fetch API](fetch-api.md) | Query Operators | [Fetch Results](../../how-to/fetch-results.md/) | — |
+| [Hidden Attributes](hidden-attributes.md) | Query Operators, Fetch API | [Monitor Progress](../../how-to/monitor-progress.md/) | [Computation Model](../../explanation/computation-model.md/) |
 | [Diagram](diagram.md) | Table Declaration | [Read Diagrams](../../how-to/read-diagrams.ipynb/) | — |
 
-**Key concepts:** Restriction (`&`, `-`), projection (`.proj()`), join (`*`), aggregation (`.aggr()`), union, universal set (`U()`), attribute lineage, schema visualization
+**Key concepts:** Restriction (`&`, `-`), projection (`.proj()`), join (`*`), aggregation (`.aggr()`), union, universal set (`U()`), attribute lineage, hidden attributes, schema visualization
 
 ---
 
