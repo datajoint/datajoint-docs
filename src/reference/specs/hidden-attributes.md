@@ -2,7 +2,8 @@
 
 !!! version-added "New in 2.4"
     `Table.unhide()` reads, restricts on and computes with hidden attributes through the query
-    API. Through 2.3 they could be reached only by condition strings and raw SQL. Tracked in
+    API. Through 2.3 they could be reached only by condition strings and raw SQL. Condition
+    strings still work but are no longer needed. Tracked in
     [#1562](https://github.com/datajoint/datajoint-python/issues/1562),
     [#1561](https://github.com/datajoint/datajoint-python/issues/1561) and
     [#1553](https://github.com/datajoint/datajoint-python/issues/1553).
@@ -31,7 +32,9 @@ too, and every rule on this page applies to them.
 `to_arrays()`, `to_pandas()` or `fetch1()`; it is not shown in a preview or by `describe()`; and
 joins and restrictions by a query never match on it. Two tables that both carry
 `_job_start_time` join on their visible attributes only. The one way to make a hidden attribute
-visible is `Table.unhide()`.
+visible is `Table.unhide()`. Restriction by a condition string is the exception: the string is
+passed to the database as written and can read a hidden column of the table
+([Section 5.2](#52-condition-strings-order_by-and-other-sql-text)).
 
 ## 3. `Table.unhide()`
 
@@ -128,8 +131,8 @@ This check looks at the table itself only. When the restricted expression is not
 as a projection, join or aggregation, a key it does not show is ignored silently, like any
 absent key, even when the key names a hidden attribute of a table underneath. Two common cases:
 
-- **A projection.** `T.proj(...)` carries no hidden attribute of `T`, so
-  `T.proj() & {"_job_version": v}` ignores the key and selects every row of the projection.
+- **A projection.** `T.proj(...)` does not show the hidden attributes of `T`, and a mapping
+  key on a projection is not checked, so `T.proj() & {"_job_version": v}` ignores the key and selects every row of the projection.
   Restrict before projecting instead: `(T.unhide("_job_version") & {"_job_version": v}).proj()`.
 - **A `populate()` restriction.** `populate()` restricts its key source, which holds primary-key
   attributes only. A mapping that names a hidden attribute of an upstream table, as in
@@ -151,10 +154,11 @@ unhidden table carries hidden names, so `Summary & Analysis.unhide().fetch1()` r
 ### 5.2 Condition Strings, `order_by` and Other SQL Text
 
 An `order_by` entry, in a fetch method or in `dj.Top`, that names a hidden column raises
-`DataJointError` that points to `unhide`. Unlike the mapping check, this check covers every
-table underneath the expression: a table, a projection, a join, an aggregation and
+`DataJointError` that points to `unhide`. Unlike the mapping check, this check is not limited to
+the table itself: a table, its restrictions, a projection of it, a join of two tables and
 `dj.U(...) & T` all refuse it, unless the expression shows the column because its table was
-unhidden. The name is refused anywhere in the entry: bare, quoted, qualified by the table name,
+unhidden. Where DataJoint has wrapped a table in a subquery, as in a join of three tables, the
+hidden column is not selected and the database reports it as unknown. The name is refused anywhere in the entry: bare, quoted, qualified by the table name,
 or inside an expression such as `"COALESCE(_job_duration, 0) DESC"`:
 
 ```python
@@ -260,7 +264,7 @@ Insert from `Source` itself needs no `unhide`.
 |---|---|
 | `conn.query(f"SELECT _job_start_time, _job_duration, _job_version FROM {T.full_table_name}")` | `T.unhide().to_dicts()` |
 | `T.to_arrays("_job_duration")` (raised) | `T.unhide("_job_duration").to_arrays("_job_duration")` |
-| `Subject & "JSON_VALUE(_prov, '$.source.system') = 'PyRat'"` (MySQL) or `jsonb_extract_path_text(...)` (PostgreSQL) | `Subject.unhide("_prov") & {"_prov.source.system": "PyRat"}` |
+| `Subject & "JSON_VALUE(_prov, '$.source.system') = 'PyRat'"` (MySQL) or `jsonb_extract_path_text(...)` (PostgreSQL); still works | `Subject.unhide("_prov") & {"_prov.source.system": "PyRat"}` |
 | `Analysis & {"_job_version": v}` (returned every row) | `Analysis.unhide("_job_version") & {"_job_version": v}`; the old form raises |
 
 These pages teach the 2.3 workarounds and will be updated once `unhide` is implemented:
