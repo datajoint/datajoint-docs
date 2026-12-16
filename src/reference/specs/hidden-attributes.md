@@ -57,7 +57,8 @@ restricted table accepts it directly: a seed of `dj.Diagram.expand`, `cascade()`
 ([Section 5.3](#53-restricting-a-table-by-a-hidden-attribute)).
 
 **Errors.** A name that is not a hidden attribute of the table raises `DataJointError`. This
-includes a visible attribute of the table's own heading and a name the table does not have.
+includes a visible attribute of the table's own heading and a name the table does not have. An
+argument that is not a string raises `DataJointError` too.
 
 **Repeated names.** A hidden attribute that is already unhidden, or a name repeated in the same
 call, is not an error and changes nothing: `T.unhide("_a").unhide("_a")` and
@@ -110,7 +111,7 @@ Analysis.unhide("_job_start_time") * Summary                     # Summary's sta
 Analysis.unhide().proj(analysis_start="_job_start_time") * Summary.unhide("_job_start_time")
 ```
 
-**`dj.U` takes visible attributes only.** `dj.U(*attrs) & T` and `dj.U(*attrs) * T` raise
+**`dj.U` takes visible attributes only.** `dj.U(*attrs) & T` raises
 `DataJointError` when any name in `attrs` is not in the heading of `T`, and the error names the
 missing attributes. A hidden attribute of a table that is not unhidden is not in its heading, so
 `dj.U("_job_version") & Analysis` raises and `dj.U("_job_version") & Analysis.unhide("_job_version")`
@@ -123,8 +124,9 @@ does not. `dj.U(...).aggr(T, ...)` follows the same rule.
 A mapping key that names a hidden attribute of the table being restricted (a table or
 restricted table that is not unhidden) raises `DataJointError` that points to `unhide`. The same
 holds for the fields of a numpy record and the columns of a DataFrame used as a restriction.
-Other expressions carry no hidden attributes, so such a key is absent from them and ignored
-silently, like any key the restricted expression does not have. Two common cases:
+This check looks at the table itself only. When the restricted expression is not a table, such
+as a projection, join or aggregation, a key it does not show is ignored silently, like any
+absent key, even when the key names a hidden attribute of a table underneath. Two common cases:
 
 - **A projection.** `T.proj(...)` carries no hidden attribute of `T`, so
   `T.proj() & {"_job_version": v}` ignores the key and selects every row of the projection.
@@ -148,21 +150,30 @@ unhidden table carries hidden names, so `Summary & Analysis.unhide().fetch1()` r
 
 ### 5.2 Condition Strings, `order_by` and Other SQL Text
 
-An `order_by` entry, in a fetch method or in `dj.Top`, that names a hidden column of a table
-that is not unhidden raises `DataJointError` that points to `unhide`. The name is refused
-anywhere in the entry: bare, quoted, qualified by the table name, or inside an expression such
-as `"COALESCE(_job_duration, 0) DESC"`:
+An `order_by` entry, in a fetch method or in `dj.Top`, that names a hidden column raises
+`DataJointError` that points to `unhide`. Unlike the mapping check, this check covers every
+table underneath the expression: a table, a projection, a join, an aggregation and
+`dj.U(...) & T` all refuse it, unless the expression shows the column because its table was
+unhidden. The name is refused anywhere in the entry: bare, quoted, qualified by the table name,
+or inside an expression such as `"COALESCE(_job_duration, 0) DESC"`:
 
 ```python
 Analysis.to_dicts(order_by="_job_start_time DESC")
 # DataJointError: order_by names hidden attribute `_job_start_time`. Order
 # Analysis.unhide("_job_start_time") instead.
+
+Analysis.proj("score").to_dicts(order_by="_job_version DESC")             # raises
+Analysis.unhide("_job_version").proj("_job_version").to_dicts(order_by="_job_version DESC")  # allowed
 ```
 
-A condition string or an aggregate expression that names a hidden column of a table that is
-not unhidden is not supported. It is passed to the database as written, and DataJoint does not
-parse it for hidden names; its result is not specified. Write it on an unhidden table:
-`Subject.unhide("_prov") & "_prov IS NULL"`.
+A condition string on a table that names a hidden column of that table is passed to the
+database as written, and it works: `Analysis & "_job_version = 'v1'"` selects the rows whose
+`_job_version` is `'v1'`. The result stays correct when it is joined with another table that
+hides a column of the same name. Writing the condition on the unhidden table states the intent
+more clearly: `Subject.unhide("_prov") & "_prov IS NULL"`.
+
+An aggregate expression that names a hidden column of a table that is not unhidden is not
+supported. It is passed to the database as written, and its result is not specified.
 
 ### 5.3 Restricting a Table by a Hidden Attribute
 
