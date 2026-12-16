@@ -7,7 +7,7 @@ question "where did this Subject row come from" has nothing structural to
 answer it.
 
 Since 2.3.4 the framework answers it anyway.  With origin capture on when the
-tables are declared, every row written into a Manual table carries a hidden
+tables are declared, every row written into an Entry table carries a hidden
 ``_prov`` attribute, and a row written from inside an ingesting ``make()``
 records the ingesting table and key: exactly the link the absent foreign key
 would have carried.  Nothing below asks for that, and nothing can forge it.
@@ -27,7 +27,7 @@ schema = dj.Schema("fan_out_provenance_demo")
 
 
 @schema
-class RecordingFile(dj.Manual):
+class RecordingFile(dj.Entry):
     """The source record: one row per file the pipeline has been told about."""
 
     definition = """
@@ -38,7 +38,7 @@ class RecordingFile(dj.Manual):
 
 
 @schema
-class Subject(dj.Manual):
+class Subject(dj.Entry):
     definition = """
     subject_id  : int32
     ---
@@ -48,7 +48,7 @@ class Subject(dj.Manual):
 
 
 @schema
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     session_id   : int32
     ---
@@ -58,7 +58,7 @@ class Session(dj.Manual):
 
 
 @schema
-class Ingest(dj.Imported):
+class IngestRecordings(dj.Ingest):
     """Parses one file into several entry-point tables that do not depend on it."""
 
     definition = """
@@ -70,7 +70,7 @@ class Ingest(dj.Imported):
     def make(self, key):
         meta = parse(key["file_id"])
 
-        # The fan-out.  Subject and Session have no foreign key back to Ingest,
+        # The fan-out.  Subject and Session have no foreign key back to IngestRecordings,
         # so dj.Diagram renders them as unconnected nodes.  `source_file` is the
         # link the pipeline itself queries; `_prov` is the audit record, written
         # by the framework with this table and key in it.
@@ -90,7 +90,7 @@ def parse(file_id):
 
 if __name__ == "__main__":
     RecordingFile.insert1({"file_id": 1, "path": "/mnt/raw/session-001.nwb"})
-    Ingest.populate()
+    IngestRecordings.populate()
 
     # The hidden attribute is excluded from the heading, so read it with SQL until 2.4.
     (prov,) = Subject.connection.query(
@@ -100,7 +100,7 @@ if __name__ == "__main__":
         # {'time': '2026-09-30T14:22:05.481203+00:00',
         #  'agent': {'user': ..., 'host': ..., 'database_name': ...},
         #  'source': {'system': 'AcquisitionShare', 'root': '/mnt/raw'},
-        #  'context': {'table': '`fan_out_provenance_demo`.`_ingest`',
+        #  'context': {'table': '`fan_out_provenance_demo`.`_ingest_recordings`',
         #              'key': {'file_id': 1}}}
 
     # The audit question the pattern used to leave unanswerable.

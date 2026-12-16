@@ -33,9 +33,9 @@
 <text class="note" x="560" y="200" text-anchor="middle" font-style="italic">no foreign key from Estimate to Refine: it would close a cycle</text>
 <line class="edge" x1="24" y1="224" x2="876" y2="224" stroke-width="0.8" opacity="0.28"/>
 <ellipse class="f-computed" cx="42" cy="245" rx="16" ry="8" fill="#FFEDE5" stroke="#FF5113" stroke-width="1.4"/>
-<text class="note" x="68" y="250">Computed</text>
+<text class="note" x="68" y="250">Compute</text>
 <rect class="f-manual" x="152" y="237" width="32" height="16" rx="7" fill="#E8F0E9" stroke="#3E7A52" stroke-width="1.4"/>
-<text class="note" x="192" y="250">Manual</text>
+<text class="note" x="192" y="250">Entry</text>
 <line class="edge" x1="300" y1="245" x2="340" y2="245" stroke-width="3.2"/>
 <text class="note" x="348" y="250">dependency (no arrowhead)</text>
 <line class="edge" x1="546" y1="245" x2="586" y2="245" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#wr)"/>
