@@ -90,6 +90,38 @@ class NewTable(dj.Manual):
 NewTable()  # Creates the table
 ```
 
+### Jobs Tables
+
+!!! version-changed "Changed in 2.4"
+    Jobs tables are declared with their tables and are never created when `populate()` runs.
+
+Declaring an auto-populated table, Ingest (`dj.Imported`) or Compute (`dj.Computed`), also
+declares its jobs table (`~~table_name`), in the same step. `populate(reserve_jobs=True)` and `Table.jobs` never create
+a table, so the processes that run `populate()` need no privilege to create tables (see
+[datajoint-python#1649](https://github.com/datajoint/datajoint-python/issues/1649)). If a jobs
+table is missing, they raise `DataJointError`.
+
+Tables declared before 2.4 may have no jobs tables yet: activating a schema does not declare jobs
+tables for tables that already exist. Declare the missing ones once, when the
+schema is set up, with a login that can create tables:
+
+```python
+schema = dj.Schema('myproject_ephys', create_tables=True)
+schema.declare_jobs()  # declares the missing jobs tables, returns them
+```
+
+`schema.declare_jobs()` declares nothing when every jobs table exists, so it is safe to run on
+every setup. It skips a table whose jobs table cannot be declared and logs a warning, so check the
+warnings as well as the returned list.
+
+In schemas where a table was dropped and declared again before 2.4, the table may still have the
+jobs table of the earlier table, because dropping a table left its jobs table behind. If its
+primary key differs from the one the table needs, `Table.jobs` and `populate(reserve_jobs=True)`
+raise `DataJointError`. Drop that jobs table with `drop_quick()`, as the error shows, then run
+`schema.declare_jobs()`. From 2.4, `drop()` drops a table's jobs table with it.
+
+See [Declaring jobs tables](../reference/specs/autopopulate.md#declaring-jobs-tables).
+
 ## Use Schema Name Prefixes
 
 When multiple projects share a database server, give the schemas of each project a common prefix to avoid naming collisions and organize schemas.

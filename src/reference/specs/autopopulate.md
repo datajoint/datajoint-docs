@@ -716,6 +716,8 @@ Analysis.populate(reserve_jobs=True)  # Distributed mode
 - Workers reserve jobs before processing
 - Full status tracking (pending, reserved, error, success)
 - Enables monitoring and recovery
+- Requires the table's jobs table, which is declared with the table; `populate()` raises
+  `DataJointError` if it is missing (see [Declaring jobs tables](#declaring-jobs-tables))
 
 **Best for:**
 
@@ -729,7 +731,9 @@ Analysis.populate(reserve_jobs=True)  # Distributed mode
 
 ### 9.1 Jobs Table
 
-Each auto-populated table has an associated jobs table:
+Each auto-populated table has an associated jobs table. The jobs table is declared together
+with its table, `populate()` never creates one, and `schema.declare_jobs()` declares the missing
+ones (see [Declaring jobs tables](#declaring-jobs-tables)):
 
 ```
 Table: Analysis
@@ -743,6 +747,95 @@ Analysis.jobs              # Jobs table
 Analysis.jobs.pending      # Pending jobs
 Analysis.jobs.errors       # Failed jobs
 Analysis.jobs.progress()   # Status summary
+```
+
+#### Declaring jobs tables
+
+!!! version-changed "Changed in 2.4"
+    A jobs table is declared together with its table. Before 2.4, it was created the first
+    time `Table.jobs` or `populate(reserve_jobs=True)` was used.
+
+Declaring an auto-populated table, Ingest (`dj.Imported`) or Compute (`dj.Computed`), also
+declares its jobs table, in the same step. A jobs table is therefore part of the schema from the moment its table exists, and running
+`populate()` never changes the schema. If the jobs table cannot be declared, the new table is
+dropped again and declaring it raises `DataJointError`.
+
+`Table.jobs` and `populate(reserve_jobs=True)` never declare a table. If the jobs table is
+missing, they raise `DataJointError`, which names `schema.declare_jobs()` as the remedy. Tables
+are declared when the schema is set up, and the processes that run `populate()` may lack the
+privileges to create tables (see
+[datajoint-python#1649](https://github.com/datajoint/datajoint-python/issues/1649)). Keeping
+jobs-table creation at declaration lets those processes run `populate(reserve_jobs=True)`
+without them.
+
+| Operation | Declares the jobs table? |
+|-----------|--------------------------|
+| Declaring an Ingest or Compute table | Yes, in the same step |
+| `schema.declare_jobs()` | Yes, for every auto-populated table whose jobs table is missing |
+| `Table.jobs` | No; raises `DataJointError` if missing |
+| `populate(reserve_jobs=True)` | No; raises `DataJointError` if missing |
+| `populate()` (default, `reserve_jobs=False`) | No; does not use the jobs table |
+
+The jobs-table name is `~~` followed by the table name without its leading underscores.
+
+`Table.jobs` and `populate(reserve_jobs=True)` also raise `DataJointError` when the existing
+jobs table has a primary key other than the one the table needs. Such a jobs table would match
+the wrong keys. The error suggests a fix:
+
+- For a jobs table left by an earlier table of the same name, as after a table was dropped and
+  declared again before 2.4, remove it with
+  `dj.FreeTable(Analysis.connection, full_name).drop_quick()`, where `full_name` is the jobs
+  table's full name given in the error, then run `schema.declare_jobs()`.
+- For a jobs table shared with a namesake (below), rename one of the two tables.
+
+#### Dropping and declaring again
+
+`drop()` and `drop_quick()` drop the jobs table of each auto-populated table they drop. Before
+2.4, dropping a table left its jobs table behind.
+
+From 2.4 on, declaring a table first drops a jobs table left under its name by an earlier table
+of the same name, and logs a warning, unless another table shares that jobs table (below). The
+new table then starts with no job records.
+
+#### Tables that share a jobs table
+
+Every table in a schema should have its own class name. An Ingest table `_result` and a Compute
+table `__result` in one schema map to the same jobs table `~~result`. The two tables then share
+it, and its rows do not record which table they belong to:
+
+- Declaring the second of the two logs a warning and keeps the existing jobs table.
+- `Table.jobs` raises `DataJointError` only if the two tables need different primary keys.
+- Dropping one of the two keeps the shared jobs table and logs a warning. Dropping the other then
+  drops it.
+
+Give the two tables different class names so that each has its own jobs table.
+
+#### `schema.declare_jobs()`
+
+!!! version-added "New in 2.4"
+
+```python
+declared = schema.declare_jobs()   # list of the jobs tables it declared
+```
+
+`schema.declare_jobs()` declares the missing jobs table of every auto-populated table in the
+schema and returns the jobs tables it declared. It is idempotent: when every jobs table exists,
+it declares nothing and returns an empty list. A table whose jobs table cannot be declared is
+skipped with a logged warning, and the other jobs tables are still declared. The returned list
+holds only the jobs tables it declared, so an empty list does not by itself mean that every
+table has a jobs table; check the warnings. Use it for tables declared before 2.4, whose jobs
+tables may not exist yet. Activating a schema does not declare jobs tables for tables that already
+exist; run `schema.declare_jobs()` for them. It creates tables, so it runs when the schema is set up, with the
+privileges that declaring tables requires.
+
+#### `schema.jobs`
+
+`schema.jobs` lists the jobs tables that exist in the schema, one `Job` object per
+auto-populated table whose jobs table has been declared. It declares nothing.
+
+```python
+for jobs in schema.jobs:
+    print(jobs.target.table_name, jobs.progress())   # the table, e.g. __analysis
 ```
 
 ### 9.2 Jobs Table Structure
