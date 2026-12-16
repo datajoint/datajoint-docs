@@ -17,6 +17,7 @@ Garbage collection never deletes a file that a committed row references, or that
 - the scan reads every row that references the store's files ([References](#references));
 - every client that writes to the store's schemas, or collects the store, runs DataJoint 2.4 or later;
 - the collector and every writer reach the same primary database server ([One database server](#one-database-server));
+- every delete call that purge sends ends within the settle time of the lock check before it ([The settle time](#the-settle-time));
 - the collector process never pauses longer than the settle time between a lock check and the end of the delete call that follows it ([The settle time](#the-settle-time)).
 
 Deleting rows never deletes their files. `delete()`, `delete_quick()`, `drop()` and `insert(replace=True)` leave the old files in place. Apart from the cleanup of a staged insert that fails before its row is inserted, collection is the only way managed files are removed.
@@ -47,7 +48,7 @@ A hash file's name is the hash of its contents, so rows that store identical byt
 
 A unit is an **orphan** when no reference covers any of its files. A reference covers a path equal to it, any path under it, and the `.manifest.json` beside it. Hash-section listing keeps only 26-character lowercase Base32 names.
 
-**Temporary files.** A local-store write goes through a hidden `.<16 hex digits>.tmp` file beside its destination. Such a file is never labeled. If the store client reports modification times, `mark()` deletes such a file once its modification time is older than `gc.grace_seconds` (a `grace_seconds` argument to `collect()` does not change this) and counts it in `temp_files_removed`. *Race:* a younger one may belong to a write still running.
+**Temporary files.** A local-store write goes through a hidden `.<16 hex digits>.tmp` file beside its destination. Such a file is never labeled. If the store client reports modification times, `mark()` deletes such a file once its modification time is older than `gc.grace_seconds` (a `grace_seconds` argument to `collect()` does not change this) and counts it in `temp_files_removed`. *Race:* a younger one may belong to a write still running. The cutoff compares the database clock with the file's modification time, which the store sets. `gc.grace_seconds` may be `0`; then `mark()` can delete the temporary file of a write still running. `mark()` gives no warning for this: only `purge()` and `collect()` warn, about a grace period of `0` for labels.
 
 **Root-level layout** (`schema_prefix: ""`). Objects then sit directly under `{schema}/`, beside `<filepath@>` files and files from pre-2.0 DataJoint. Hash and filepath references also count as covering; files directly under `{schema}/` and pre-2.0 names (32 hex digits, optionally followed by `.` and a name) are never orphans; a schema that still has pre-2.0 `~external_*` tables is skipped and reported in `skipped_schemas`.
 
@@ -122,7 +123,7 @@ A label is only a candidate: purge decides from its own scan, and removes the la
 
 1. Reads the database clock, `now`.
 2. Scans references in a snapshot started after step 1, and ends the snapshot. Steps 3 to 5 run with each statement committed at once and seeing the latest committed data. *Race:* a scan started earlier can miss a row committed by a write that the grace period covers; a re-read in step 4.2 from the scan's snapshot misses a write's clear.
-3. Deletes the unclaimed label of every referenced unit.
+3. Deletes the unclaimed label of every referenced unit. A claimed label of a referenced unit stays, and `status()` counts it in `claimed`. For a hash-addressed file, a later write of the same contents or `restore()` clears it after waiting the settle time. For an object root it stays, as under [Labels with no files](#purge).
 4. For each unreferenced unit whose label has `marked_at ≤ now − grace_seconds`:
    1. Takes the unit lock without waiting, and skips the unit if it is held.
    2. Reads the label again and skips the unit unless it still exists with `marked_at ≤ now − grace_seconds`. *Race:* a write may have cleared the label after the scan.
@@ -130,7 +131,7 @@ A label is only a candidate: purge decides from its own scan, and removes the la
    4. Deletes the unit's files, a folder's manifest last. Before each delete call it checks the lock with one statement on the locking session, which fails if the session is gone. *Race:* after a lost session, only one delete call may still be in flight, which the settle time covers. A file already missing counts as deleted.
    5. Deletes the label and releases the lock.
 
-**Lost session.** If the collector's session is lost while purge works on a unit (the lock check fails, or any statement on the session fails because the session is gone), purge raises `DataJointError` and the run stops. The label stays claimed if the claim was set.
+**Lost session.** If the collector's session is lost while purge works on a unit (the lock check fails, or any statement on the session fails because the session is gone), purge raises `DataJointError` and the run stops. The label stays claimed if the claim was set. A delete call still running at that moment keeps running in its worker thread. The server releases the lock, and a write can take it, wait the settle time on the claimed label and find the file. A delete call that does not end within the settle time of the lock check before it can still land after that; the guarantee does not cover it ([The settle time](#the-settle-time)).
 
 **Failed delete calls.** A delete call that the store refuses ends the unit: purge counts it in `errors`, lists it in `delete_errors`, releases the lock and leaves the label claimed, and the next run retries it. A delete call still running at the settle time after the lock check is reported the same way, but only once the call ends: until then purge keeps the unit lock, and keeps its session alive with a statement every quarter of the settle time. *Race:* a timed-out request can still reach the store after the client gives up, so while the session lasts the lock is never released while a delete may land, and the next purge or write of a claimed unit still waits the settle time. A delete call that never returns therefore stalls the run; writes of that unit wait three times the settle time for the lock and then fail, and `restore()` counts the unit in `errors`. Purge leaves empty folders in place.
 
