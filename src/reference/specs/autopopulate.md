@@ -782,7 +782,8 @@ The jobs-table name is `~~` followed by the table name without its leading under
 jobs table has a primary key other than the one the table needs. Such a jobs table would match
 the wrong keys. The error suggests a fix:
 
-- For a jobs table left by an earlier table of the same name, remove it with
+- For a jobs table left by an earlier table of the same name, as after a table was dropped and
+  declared again before 2.4, remove it with
   `dj.FreeTable(Analysis.connection, full_name).drop_quick()`, where `full_name` is the jobs
   table's full name given in the error, then run `schema.declare_jobs()`.
 - For a jobs table shared with a namesake (below), rename one of the two tables.
@@ -792,14 +793,9 @@ the wrong keys. The error suggests a fix:
 `drop()` and `drop_quick()` drop the jobs table of each auto-populated table they drop. Before
 2.4, dropping a table left its jobs table behind.
 
-Declaring a table first drops a jobs table left under its name by an earlier table of the same
-name, and logs a warning, unless another table shares that jobs table (below). The new table
-then starts with no job records. Schemas upgraded from releases where dropping a table left its
-jobs table behind show this warning when such a table is declared again.
-
-A table that was dropped and declared again before 2.4 may still have the jobs table of the
-earlier table. If the primary keys differ, `Table.jobs` raises `DataJointError` as described
-above.
+From 2.4 on, declaring a table first drops a jobs table left under its name by an earlier table
+of the same name, and logs a warning, unless another table shares that jobs table (below). The
+new table then starts with no job records.
 
 #### Tables that share a jobs table
 
