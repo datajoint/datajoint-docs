@@ -77,8 +77,10 @@ DuckDB still refuses raises `DataJointError` when the connection opens. A memory
 for the work at hand is accepted, and the statement that runs out of memory raises
 `DataJointError`, naming the setting. The other backends ignore these settings.
 
-Passing `host`, `user`, `password`, `port`, or `use_tls` explicitly to `dj.conn()` together with
-the `duckdb` backend raises `DataJointError`, because an argument that has no effect is a mistake.
+With the `duckdb` backend, a server argument passed explicitly raises `DataJointError`, because
+an argument that has no effect is a mistake. `dj.conn()` takes `host`, `user`, `password`, and
+`use_tls`; `dj.Instance()` and `dj.Connection()` also take `port`. `dj.conn()` has no `port`
+parameter, so passing `port` to it raises Python's `TypeError` on every backend.
 
 In [thread-safe mode](thread-safe-mode.md), `dj.Instance(backend="duckdb")` creates a private
 configuration and its own in-memory database, without credentials.
@@ -155,9 +157,9 @@ hidden table of the database and checks it itself:
 - `insert`, `insert1`, and `update1` raise `IntegrityError` when a row refers to a parent row that
   does not exist. A row whose foreign-key attributes include a NULL is not checked, as on the
   other backends.
-- `insert(..., replace=True)`, an exceptional operation for correcting a row, behaves as on
-  the other backends: it overwrites only the row with the same primary key, and an attribute the
-  insert leaves out takes its default. It raises `IntegrityError` when rows of other tables
+- `insert(..., replace=True)`, an exceptional operation for correcting a row, behaves the same
+  on every backend in 2.4: it overwrites only the row with the same primary key, and an attribute
+  the insert leaves out takes its default. It raises `IntegrityError` when rows of other tables
   refer to that row, and `DuplicateError` when one call repeats a primary key or when a new row
   matches a different row on a unique index ([Data Manipulation](data-manipulation.md#24-handling-duplicates)).
   It raises `DataJointError` when a row leaves out a primary-key attribute. A missing
@@ -172,6 +174,17 @@ hidden table of the database and checks it itself:
   these records, where the servers read it from the engine's catalog.
 - `delete_quick()`, `drop_quick()`, and `Schema.drop()` raise `IntegrityError` when a row or table
   elsewhere in the database refers to what they would remove.
+
+!!! version-changed "Changed in 2.4"
+    `insert(replace=True)` changed on MySQL and PostgreSQL in the same release
+    ([#1803](https://github.com/datajoint/datajoint-python/pull/1803)).
+
+    - **MySQL: a breaking change.** Before 2.4, MySQL ran `REPLACE INTO`. It silently deleted any
+      other row that the new row matched on a unique index, and when one call repeated a primary
+      key it kept the last row. Both cases now raise `DuplicateError`, and nothing is written.
+    - **PostgreSQL: a fix.** Before 2.4, `replace=True` failed with an SQL syntax error
+      ([#1780](https://github.com/datajoint/datajoint-python/issues/1780)). It now works, with
+      the rules above.
 
 Primary keys, unique indexes, `NOT NULL`, and enum value lists are DuckDB constraints. A raw SQL
 write through `conn.query()` bypasses DataJoint's foreign-key checks.
@@ -195,6 +208,9 @@ write through `conn.query()` bypasses DataJoint's foreign-key checks.
 | NULLs in descending order | Last | First | Last |
 | `7 / 2` | `3.5000` (decimal) | `3` | `3.5` (float) |
 | JSON equality | By value | By value | As text, including key order and spacing: `{"a": 1, "b": 2}` and `{"b": 2, "a": 1}` differ |
+
+The NULL ordering and the result of `7 / 2` in memory are DuckDB's defaults. DataJoint does not
+set them, so they follow DuckDB if a later DuckDB release changes them.
 
 SQL text in restriction strings and in `proj` and `aggr` expressions runs in DuckDB's SQL
 dialect. Functions that exist only on MySQL or only on PostgreSQL fail in memory. DataJoint
@@ -220,8 +236,9 @@ backend.
 ### 6.6 One process
 
 - The database exists only in the process that opened it. Other processes cannot connect to it.
-- `populate(processes=n)` with `n > 1` raises `DataJointError`, because worker processes cannot
-  reach the database. `reserve_jobs=True` works within the process.
+- `populate(processes=n)` with any `n` other than 1 raises `DataJointError`, because worker
+  processes cannot reach the database. This includes `processes=None` and `processes=0`, which
+  mean one process per CPU. `reserve_jobs=True` works within the process.
 - As with the other backends, one connection must not be used from several threads at once. Use
   one `dj.Instance` per thread; each holds a separate database.
 - DuckDB gives each database its own worker threads and a memory limit of 80% of the machine's
@@ -246,11 +263,6 @@ change. An in-memory schema is meant for quick, short-lived work, so a schema is
 declaring it again: drop it, or open a new connection, and declare the tables with their new
 definitions.
 
-The `CHECK` on the length of `char(n)` and `varchar(n)` columns
-([section 6.1](#61-types)) and the indexes on foreign-key columns are declared as on the other
-backends; DuckDB's refusal to alter a table that has a secondary index plays no part, because
-nothing is altered.
-
 ### 6.9 SQL reaches only the database
 
 When it opens a database, DataJoint turns off DuckDB's access to files (including database
@@ -269,7 +281,7 @@ records an empty user and connection ID 0.
 
 | Error class | Raised when |
 |-------------|-------------|
-| `DataJointError` | DuckDB is not installed; a server argument is passed explicitly; the connection was closed; a name collides by case or is reserved; a type is refused at declaration; DuckDB refuses a `database.duckdb.*` setting when the connection opens; a statement runs out of memory; `populate(processes=n)` with `n > 1`; `alter()` is called; SQL text holds more than one statement; `insert(replace=True)` is given a row without a primary-key attribute |
+| `DataJointError` | DuckDB is not installed; a server argument is passed explicitly; the connection was closed; a name collides by case or is reserved; a type is refused at declaration; DuckDB refuses a `database.duckdb.*` setting when the connection opens; a statement runs out of memory; `populate(processes=n)` with `n` other than 1; `alter()` is called; SQL text holds more than one statement; `insert(replace=True)` is given a row without a primary-key attribute |
 | `DuplicateError` | A primary key or unique index already holds the value; `insert(replace=True)` repeats a primary key in one call, or a new row matches a different row on a unique index |
 | `IntegrityError` | A row refers to a missing parent row; `insert(replace=True)` would overwrite a row that others refer to; a `DELETE` of a cascading delete would remove rows that others still refer to; `delete_quick`, `drop_quick`, or `Schema.drop` would remove rows or tables that others refer to |
 | `MissingTableError`, `UnknownAttributeError`, `MissingAttributeError`, `QuerySyntaxError` | As on the other backends |
