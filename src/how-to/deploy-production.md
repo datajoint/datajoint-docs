@@ -111,7 +111,16 @@ schema.declare_jobs()  # declares the missing jobs tables, returns them
 ```
 
 `schema.declare_jobs()` declares nothing when every jobs table exists, so it is safe to run on
-every setup. See [Declaring jobs tables](../reference/specs/autopopulate.md#declaring-jobs-tables).
+every setup. It skips a table whose jobs table cannot be declared and logs a warning, so check the
+warnings as well as the returned list.
+
+In schemas where a table was dropped and declared again before 2.4, the table may still have the
+jobs table of the earlier table, because dropping a table left its jobs table behind. If its
+primary key differs from the one the table needs, `Table.jobs` and `populate(reserve_jobs=True)`
+raise `DataJointError`. Drop that jobs table with `drop_quick()`, as the error shows, then run
+`schema.declare_jobs()`. From 2.4, `drop()` drops a table's jobs table with it.
+
+See [Declaring jobs tables](../reference/specs/autopopulate.md#declaring-jobs-tables).
 
 ## Use Schema Name Prefixes
 
