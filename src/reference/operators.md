@@ -210,15 +210,16 @@ Subject.aggr(Session, n_sessions='count(session_idx)')
 Subject.aggr(Session, n_sessions='count(session_idx)', exclude_nonmatching=True)
 ```
 
-When B has no primary key attribute that A lacks (one-to-one, such as a table whose primary key is `-> Subject` alone), count a secondary attribute of B that is never NULL. If B has no secondary attributes either, count a constant added with `proj`, or use a restriction when you only need the entities that have a match or lack one:
+When B has no primary key attribute that A lacks (one-to-one, such as a table whose primary key is `-> Subject` alone), count a secondary attribute of B declared NOT NULL. If B has no secondary attributes either, count a constant added with `proj`, or use a restriction when you only need the entities that have a match or lack one:
 
 ```python
-# 1 if the subject has a SubjectNote row, otherwise 0
-Subject.aggr(SubjectNote.proj(present='1'), has_note='count(present)')
+# SubjectFlag: primary key `-> Subject`, no secondary attributes
+# 1 if the subject has a SubjectFlag row, otherwise 0
+Subject.aggr(SubjectFlag.proj(present='1'), flagged='count(present)')
 
 # Subjects with a note, and subjects without one
-Subject & SubjectNote
-Subject - SubjectNote
+Subject & SubjectFlag
+Subject - SubjectFlag
 ```
 
 ### Common Aggregate Functions
