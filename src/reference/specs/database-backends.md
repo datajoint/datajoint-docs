@@ -11,6 +11,7 @@ DataJoint supports multiple database backends through a unified adapter architec
 |---------|-----------------|--------------|--------------|--------|
 | MySQL | 8.0.13 | 8.0, 8.4 (LTS) | 3306 | Production |
 | PostgreSQL | 15 | 15 | 5432 | Production |
+| DuckDB (in memory) | 2.0.0 (Python 3.11+) | 2.0 | — | Tests, tutorials, local work (new in 2.4) |
 | MariaDB | — | — | — | **Not supported** |
 
 ### Version support policy
@@ -26,6 +27,10 @@ services such as AWS RDS:
   may run on it, but it is untested and support is best-effort only.
 - **MariaDB is not officially supported** in DataJoint 2.x; the client emits a warning on connection.
 
+The DuckDB backend runs inside the Python process and holds its database in memory until the
+connection closes. Its installation, settings, and differences from MySQL and PostgreSQL are
+specified in [In-Memory Backend](in-memory-backend.md).
+
 ## Configuration
 
 Select the backend via configuration:
@@ -35,6 +40,7 @@ import datajoint as dj
 
 dj.config['database.backend'] = 'mysql'      # Default
 dj.config['database.backend'] = 'postgresql' # PostgreSQL
+dj.config['database.backend'] = 'duckdb'     # In memory (new in 2.4)
 ```
 
 Or via environment variable:
@@ -60,11 +66,13 @@ flowchart TB
     subgraph backends[Backend Adapters]
         mysql[MySQL Adapter]
         postgres[PostgreSQL Adapter]
+        duckdb[DuckDB Adapter]
     end
 
     api --> adapter
     adapter --> mysql
     adapter --> postgres
+    adapter --> duckdb
 ```
 
 ## Backend Compatibility
@@ -80,6 +88,10 @@ The following features work identically across all backends:
 - **Foreign keys**: Inheritance, nullable, unique modifiers
 - **Indexes**: Single-column, composite, unique
 - **Auto-populate**: Jobs queue, distributed computation
+
+The in-memory backend supports the same features within one process; populate cannot use worker
+processes there. Its other differences are listed in
+[In-Memory Backend](in-memory-backend.md#6-differences-and-limitations).
 
 ### Backend-Specific Behavior
 
@@ -221,5 +233,6 @@ Schema definitions are portable—the same Python class definitions work on both
 ## See Also
 
 - [Configure Database](../../how-to/configure-database.md/) — Connection setup
+- [In-Memory Backend](in-memory-backend.md) — The DuckDB backend that holds its database in the Python process (new in 2.4)
 - [Type System](type-system.md) — Core type definitions
 - [Table Declaration](table-declaration.md) — Definition syntax
