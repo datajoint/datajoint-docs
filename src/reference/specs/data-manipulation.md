@@ -78,7 +78,7 @@ def insert(
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `rows` | iterable | — | Data to insert |
-| `replace` | bool | `False` | Overwrite the stored row with the same primary key; an exceptional correction ([2.4](#24-handling-duplicates)) |
+| `replace` | bool | `False` | Overwrite the stored row with the same primary key; an exceptional correction ([Handling Duplicates](#24-handling-duplicates)) |
 | `skip_duplicates` | bool | `False` | Silently skip duplicate keys |
 | `ignore_extra_fields` | bool | `False` | Ignore fields not in table |
 | `allow_direct_insert` | bool | `None` | Allow insert into auto-populated tables |
@@ -140,6 +140,9 @@ Subject.insert(rows, replace=True)
 - when a new row matches a different stored row on a unique index, with `DuplicateError`.
 
 The behavior is the same on every backend.
+
+!!! version-changed "Changed in 2.4"
+    Through 2.3.7, on MySQL, a primary key given twice in one call stored the last of its rows, and a new row that matched a different stored row on a unique index deleted that row. Both now raise `DuplicateError`, and nothing is inserted. On PostgreSQL, `replace=True` failed with a syntax error.
 
 ### 2.5 Extra Fields
 
@@ -315,7 +318,7 @@ def delete(
     transaction: bool = True,
     prompt: bool | None = None,
     part_integrity: str = "cascade",
-    verify: bool | dict = False,
+    verify: dict | None = None,
 ) -> dict[str, int]
 ```
 
@@ -326,7 +329,7 @@ def delete(
 | `transaction` | bool | `True` | Wrap in atomic transaction |
 | `prompt` | bool | `None` | Prompt for confirmation (default: config setting) |
 | `part_integrity` | str | `"cascade"` | Master-part integrity policy (see below). Through 2.3.7, the default was `"enforce"` |
-| `verify` | bool or dict | `False` | New in 2.4. A `dict` of expected row counts per table; the delete rolls back and raises if it removes a different number of rows from any table (Section 9.5). `True` raises before the delete starts, since `delete()` has no earlier `counts()` of its own |
+| `verify` | dict | `None` | New in 2.4. A `dict` of expected row counts per table; the delete rolls back and raises if it removes a different number of rows from any table (Section 9.5). `True` raises before the delete starts, since `delete()` has no earlier `counts()` of its own |
 
 **`part_integrity` values:**
 
@@ -618,7 +621,7 @@ If interrupted, completed chunks persist.
 
 | Error | Cause | Resolution |
 |-------|-------|------------|
-| `DuplicateError` | Primary key already exists | Use `skip_duplicates=True`; to correct a stored row, `replace=True` ([2.4](#24-handling-duplicates)) |
+| `DuplicateError` | Primary key already exists | Use `skip_duplicates=True`; to correct a stored row, `replace=True` ([Handling Duplicates](#24-handling-duplicates)) |
 | `IntegrityError` | Foreign key constraint violated | Insert parent rows first |
 | `MissingAttributeError` | Required field not provided | Include all required fields |
 | `UnknownAttributeError` | Field not in table | Use `ignore_extra_fields=True` or fix field name |

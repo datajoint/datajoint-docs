@@ -182,11 +182,6 @@ key, which gets a new `_prov`. It is an exceptional correction, like `update1()`
 refused if any other row references the stored row, such as the `Refine` row computed
 from an `Estimate`. Use it only to correct a row that nothing has been computed from.
 
-!!! warning "`replace=True` on PostgreSQL"
-    On PostgreSQL, `insert(..., replace=True)` currently fails with a syntax error
-    ([datajoint-python#1780](https://github.com/datajoint/datajoint-python/issues/1780)).
-    Delete the stored row and insert the new one instead.
-
 ## Clean up after deleting a job's rows
 
 Deleting a job's row does not delete the entry rows it wrote, because no foreign key

@@ -55,7 +55,7 @@ cycle). Some common cases:
   `populate()` advances the computation by one step, and the `make()` stops writing when
   the estimate has converged.
 
-  ![An iterative computation. Problem, a green rounded box for the Entry tier, is joined by a thin navy line to Estimate, another Entry box, whose name is underlined because it adds the iteration attribute to the key. Estimate is joined by a thick navy line to Refine, an orange ellipse for the Compute tier, whose key is exactly Estimate's. A dashed navy arrow runs from Refine back to Estimate, labelled "insert iteration k + 1, until converged". A note reads "no foreign key from Estimate to Refine: it would close a cycle". A legend keys the Compute and Entry tiers, distinguishes a dependency (no arrowhead) from a write that is not a dependency, and notes that an underlined name introduces a primary-key attribute of its own.](../images/iterative-entry-writes.svg)
+  ![An iterative computation. Problem, a green rounded box for the Entry tier, is joined by a thin navy line to Estimate, another Entry box, whose name is underlined because it adds the iteration attribute to the key. Estimate is joined by a thick navy line to Refine, an orange ellipse for the Compute tier, whose key is exactly Estimate's. A dashed navy arrow runs from Refine back to Estimate, labeled "insert iteration k + 1, until converged". A note reads "no foreign key from Estimate to Refine: it would close a cycle". A legend keys the Compute and Entry tiers, distinguishes a dependency (no arrowhead) from a write that is not a dependency, and notes that an underlined name introduces a primary-key attribute of its own.](../images/iterative-entry-writes.svg)
 
   Optimization rounds, model retraining on accumulating labels, and curation passes
   that propose the next round of work have the same shape. See
@@ -116,11 +116,6 @@ different values. Replacing discards the record of where the old row came from. 
 rows have already been computed from it, replacing is refused, and the correction is a
 deliberate `delete()` followed by a new run, not something a `make()` should decide on
 its own.
-
-!!! warning "`replace=True` on PostgreSQL"
-    On PostgreSQL, `insert(..., replace=True)` currently fails with a syntax error
-    ([datajoint-python#1780](https://github.com/datajoint/datajoint-python/issues/1780)).
-    Delete the stored row and insert the new one instead.
 
 ## See also
 
