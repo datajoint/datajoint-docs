@@ -243,6 +243,8 @@ CREATE TABLE `schema_name`.`~lineage` (
 3. For native PK attributes: set lineage to `schema.table.attribute`
 4. Native secondary attributes: no entry (lineage = None)
 
+**Namesakes from two foreign keys** (2.4+): when two foreign keys of one table bring attributes of the same name, they share one column only if they have the same lineage, as `subject_id` does when it reaches the table through two parents that both inherit it from `Subject`. If their lineages differ, the declaration is refused: one column would pair unrelated values, and the table would record only one of the two lineages, so a join with the other parent would then be refused. Rename one of them with `.proj()`. Nothing is checked when either lineage is unknown. Tables declared earlier are not checked when they are loaded or receive inserts. `alter()` on such a table is refused, because it parses the definition again and the check runs.
+
 **At table drop**:
 
 - Delete all lineage entries for the table
@@ -284,6 +286,14 @@ This property is:
 DataJointError: Cannot join on attribute `id`: different lineages
 (university.student.id vs university.course.id).
 Use .proj() to rename one of the attributes.
+```
+
+### Namesakes from Two Foreign Keys
+
+At declaration (2.4+), two foreign keys that bring one attribute name with different lineages are refused. The message names the table of the earlier foreign key, and the suggested rename maps a new name to the referenced table's own attribute name:
+
+```text
+DataJointError: Foreign key "-> Y" brings attribute `ix`, which the foreign key to X already brings with a different lineage (lab.x.ix vs lab.y.ix). The two would share one column and pair unrelated values. Rename one of them, as in "-> Y.proj(other_ix="ix")".
 ```
 
 ### Namesakes Without Lineage
