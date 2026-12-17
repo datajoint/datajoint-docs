@@ -531,7 +531,7 @@ Foreign key relationships are recorded in the `~lineage` table:
 
 Used for semantic attribute matching in queries.
 
-Two foreign keys that bring the same attribute name share one column only when the two attributes have the same lineage. With different lineages, the declaration is refused (2.4.1+); rename one with `.proj()`. See [Semantic Matching](semantic-matching.md#lineage-population).
+Two foreign keys that bring the same attribute name share one column only when the two attributes have the same lineage. With different lineages, the declaration is refused (2.4+); rename one with `.proj()`. See [Semantic Matching](semantic-matching.md#lineage-population).
 
 ---
 
