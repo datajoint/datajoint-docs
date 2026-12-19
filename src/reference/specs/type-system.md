@@ -602,9 +602,9 @@ Some results still differ between the backends:
   second on MySQL (`03:04:05.567` becomes `03:04:05`) and keep microseconds on
   PostgreSQL; write `(6)` to get the same value on both. The Python type still
   differs: a `time` comes back as `datetime.timedelta` on MySQL and as
-  `datetime.time` on PostgreSQL. A `time` outside
-  00:00:00 to 24:00:00, such as `25:00:00` or a negative time, comes back on
-  MySQL and fails the query on PostgreSQL.
+  `datetime.time` on PostgreSQL. A `time` outside 00:00:00 to 24:00:00, such
+  as `25:00:00` or a negative time, comes back on MySQL and fails the query on
+  PostgreSQL.
 - `uuid`, `interval`, `bit`, `timetz`, `timestamptz` and the `with time zone`
   forms exist only on PostgreSQL. On MySQL they raise a `DataJointError` that
   lists the annotations that work on both backends. On PostgreSQL, `bit` alone
@@ -680,8 +680,9 @@ big = Equipment.proj(ch="specs.channels:int") & "ch > 32"
 ```
 
 On PostgreSQL, `:int` fails the whole query when it reaches a number stored
-with a fraction, even `64.0`. Where such values can occur, annotate with `float` or
-`double` instead, which reads `64` and `64.0` alike on both backends.
+with a fraction, even `64.0`. Where such values can occur, annotate with
+`float` or `double` instead, either of which reads `64` and `64.0` alike on
+both backends.
 
 #### What is not supported
 
