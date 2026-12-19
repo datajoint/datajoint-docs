@@ -28,10 +28,11 @@ PostgreSQL 16 and PostgreSQL 17. It covers:
 
     - [datajoint-python#1662](https://github.com/datajoint/datajoint-python/pull/1662): `len()`
       counts rows with `count(*)`, and an aggregation that returns only its primary key no
-      longer uses `SELECT DISTINCT`. This affects the `len()` queries (S10, T3, A4, U2, C3, D6,
-      R3, X3, M6, R5) and queries that restrict by an aggregation or project it down to its
-      primary key (A3, A6, T5, X3, X4, M5, U6, for example). It also changes when a union
-      removes repeated rows, which affects the union queries (U1–U6, D7, M6).
+      longer uses `SELECT DISTINCT`. This affects the `len()` queries on joins, restrictions
+      and projections (S10, T3, C3, D6, R3, X3, M6, R5); `len()` of an aggregation or a union
+      (A4, U2) counts the rows of a subquery as before. It may also affect queries that project
+      an aggregation down to its primary key (X3, U6). It also changes when a union removes
+      repeated rows, which affects the union queries (U1–U6, D7, M6).
     - [datajoint-python#1663](https://github.com/datajoint/datajoint-python/pull/1663): a
       complement of a restriction (`A - B`) compiles to `NOT EXISTS` instead of `NOT IN`. This
       affects C3, X2–X5, and the union queries whose operands have secondary attributes, since
@@ -85,9 +86,9 @@ PostgreSQL 16 and PostgreSQL 17. It covers:
   1.2–1.4 ms per MB on PostgreSQL 17, against about 0.16–0.23 ms per MB on MySQL. Single
   values of 100–300 KB (S2, S6) cost more per MB on every engine, up to 2.8 ms per MB on
   PostgreSQL 16, because the fixed cost of each call weighs more. With blobs in a local file
-  store, both engines spend the same time, almost all of it on the
-  client reading the file. A remote object store adds its own latency, which was not
-  measured here.
+  store, both engines spend the same time, almost all of it on the client reading the file
+  and deserializing it. A remote object store adds its own latency, which was not measured
+  here.
 - **On PostgreSQL, do not filter on keys inside large JSON documents.** Extracting one key from
   1,000 documents of 130 KB took 75 ms, against 3.4 ms on MySQL. Keep values used in
   restrictions in their own attributes, or in small documents. If large documents must be
@@ -156,7 +157,7 @@ faster on several of them. Large values are where the engines differ:
     Binary transfer would remove most of the gap to MySQL.
 - **Blobs in a file store.** All engines take the same time: about 6 ms for a 4 MB value and
   0.3 ms for 100 KB. The database returns only a short reference; the time is spent on the
-  client, reading the file and verifying its checksum.
+  client, reading the file, verifying its checksum and deserializing it.
 - **Large JSON (SJ2, about 130 KB of text).** PostgreSQL is about 1.5× faster: 1.2 ms against
   1.7–2.0 ms. The difference is turning stored JSON into text on the server (see [JSON](#json)).
 
@@ -809,9 +810,11 @@ Each engine holds two copies of the pipeline:
 The two copies also take different serialization paths. A `bytes` column stores and returns
 the raw bytes as given. `<blob@local>` serializes each value in DataJoint's blob format before
 writing the file, trying zlib compression on values over 1,000 bytes, and deserializes it on
-fetch. Most pipelines keep arrays in the table as `<blob>`, which adds this client-side
-serialization on top of the in-table times measured here; that added cost is the same on every
-engine.
+fetch. Compression is kept only when it makes the value smaller. Most pipelines keep arrays in
+the table as `<blob>`, which adds this client-side serialization on top of the in-table times
+measured here; that added cost is the same on every engine. For values that do not compress,
+`<blob>` sends about the same bytes as `bytes`. Values that compress send fewer bytes, which
+shortens the transfer, most on PostgreSQL, where each MB costs more.
 
 JSON attributes are `json` on MySQL and `jsonb` on PostgreSQL in both copies.
 
