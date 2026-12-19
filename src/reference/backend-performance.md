@@ -63,11 +63,12 @@ PostgreSQL 16 and PostgreSQL 17. It covers:
   MySQL extracts a key from a large document 20× faster, because PostgreSQL first decompresses
   the whole document.
 - **Cold, MySQL 8.4 is slower than 8.0:** 1.25–1.86× per level in the file-store copy, and up
-  to about 5× on single queries that read large values. This comes from 8.4's new default
-  `innodb_flush_method = O_DIRECT`; setting it back to `fsync` restores 8.0's times. Warm, the
-  two versions are about equal.
+  to about 5× on single queries that read large values. On this machine, the difference comes
+  from 8.4's new default `innodb_flush_method = O_DIRECT`: setting it back to `fsync` restored
+  8.0's times. Why each read costs more was not measured, and other storage was not tested.
+  Warm, the two versions are about equal.
 - **PostgreSQL 17 matches 16** on 47–50 of 51 complex queries. It is about a third faster
-  when sending large values.
+  when fetching large values.
 - **Every query returned the same result on all four engines.**
 
 ## What this means for a pipeline
@@ -75,9 +76,16 @@ PostgreSQL 16 and PostgreSQL 17. It covers:
 - **Once data are cached, most pipeline queries differ by a few milliseconds between
   engines** (median spread 6–8 ms). That covers fetching entries, restricting, joining,
   aggregating, and populate's key-source queries. Cold reads differ more.
-- **On PostgreSQL, keep large arrays in a file or object store if they are fetched often.**
-  In-table `bytea` costs about 1.2–2 ms per MB to fetch, against about 0.15–0.25 ms on MySQL.
-  With blobs in a local file store, both engines spend the same time, almost all of it on the
+- **With DataJoint's current PostgreSQL driver, keep large arrays in a file or object store if
+  they are fetched often.** The driver, psycopg2, receives `bytea` values in text format, so
+  the server encodes each value as hex and sends twice its size. Most of the time goes to
+  that, not to reading the value from storage (see
+  [simple queries](#simple-queries-fetch-by-primary-key)). Fetching several megabytes of
+  in-table `bytea` per call (S3, S8) took about 1.8–2.1 ms per MB on PostgreSQL 16 and
+  1.2–1.4 ms per MB on PostgreSQL 17, against about 0.16–0.23 ms per MB on MySQL. Single
+  values of 100–300 KB (S2, S6) cost more per MB on every engine, up to 2.8 ms per MB on
+  PostgreSQL 16, because the fixed cost of each call weighs more. With blobs in a local file
+  store, both engines spend the same time, almost all of it on the
   client reading the file. A remote object store adds its own latency, which was not
   measured here.
 - **On PostgreSQL, do not filter on keys inside large JSON documents.** Extracting one key from
@@ -86,6 +94,8 @@ PostgreSQL 16 and PostgreSQL 17. It covers:
   searched, storing them with lz4 compression cut the time 2.7× in this test
   (`ALTER TABLE … ALTER COLUMN … SET COMPRESSION lz4`, or `default_toast_compression = lz4`
   before the data are written; existing values keep their compression until rewritten).
+  DataJoint table definitions cannot declare a column's compression, so this setting is made
+  in the database, outside what DataJoint manages.
 - **On MySQL with in-table blobs, cold queries pay for scattered reads.** A buffer pool large
   enough to keep the tables' index pages cached, or blobs in a file or object store, avoids
   it.
@@ -173,6 +183,8 @@ faster on several of them. Large values are where the engines differ:
     <!-- END:attribution -->
 
 ??? note "Simple queries with blobs in a file store"
+    ![Median latency of each simple query on the four engines, blobs in a file store](../images/backend-benchmark/simple-store.svg)
+
     <!-- BEGIN:simple-store -->
     | Query | My 8.0 p50 | My 8.4 p50 | PG 16 p50 | PG 17 p50 | My 8.0 p95 | My 8.4 p95 | PG 16 p95 | PG 17 p95 |
     | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -438,8 +450,10 @@ the data in the buffer pool, show no difference. Other storage was not tested.
 ### PostgreSQL 17 and 16
 
 The two versions tie on 47 to 50 of 51 complex queries in every phase and copy. PostgreSQL 17
-is faster on large values (S3: 5.6 ms against 8.4 ms) because it sends large result messages
-more efficiently; see the table under [simple queries](#simple-queries-fetch-by-primary-key).
+is faster on large values (S3: 5.6 ms against 8.4 ms). Hex-encoding takes the same time on
+both versions, while the hex-text fetch and the binary transfer are both faster on 17, which
+points to PostgreSQL 17 sending large result messages faster. The send step was not timed on
+its own; see the table under [simple queries](#simple-queries-fetch-by-primary-key).
 In the file-store copy, PostgreSQL 17 plans five of the eight union queries with a merge
 (Merge Append and Unique) instead of a hash. Two of them are faster beyond the tie rule (D7
 cold: 77 ms against 144 ms; M6: 17 ms against 23 ms), and U2 and U4 are 3–5 ms faster.
@@ -791,6 +805,13 @@ Each engine holds two copies of the pipeline:
   PostgreSQL), about 18 GB in all.
 - **Blobs in a file store.** The same attributes are `<blob@local>`. The table holds a short
   JSON reference, and the bytes are in a file store on a Docker volume.
+
+The two copies also take different serialization paths. A `bytes` column stores and returns
+the raw bytes as given. `<blob@local>` serializes each value in DataJoint's blob format before
+writing the file, trying zlib compression on values over 1,000 bytes, and deserializes it on
+fetch. Most pipelines keep arrays in the table as `<blob>`, which adds this client-side
+serialization on top of the in-table times measured here; that added cost is the same on every
+engine.
 
 JSON attributes are `json` on MySQL and `jsonb` on PostgreSQL in both copies.
 
