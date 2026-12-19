@@ -268,6 +268,10 @@ are index-supported on every backend.
 - On **PostgreSQL**, which does not index foreign-key columns automatically,
   DataJoint emits the index itself.
 
+The exception is a reference to a singleton table (§2.5): DataJoint emits no
+index for its hidden attribute, such as `_settings`, so on PostgreSQL it has
+none, while on MySQL InnoDB still creates one implicitly.
+
 The emitted index is **coverage-aware**: it is skipped when the foreign-key
 columns are already a left-prefix of an existing index — the table's primary key,
 a declared `index(...)`/`unique index(...)`, or a wider foreign-key index — since
