@@ -143,9 +143,12 @@ Create a cascade diagram for delete. Builds a complete dependency graph from the
 
 | Value | Behavior |
 |-------|----------|
-| `"enforce"` | Default. The preview itself never errors; master-part integrity is enforced by `Table.delete()`'s post-check, which rolls back the delete if part rows would be removed without their masters (see [Cascade Spec](cascade.md#part_integrity-modes)). |
+| `"enforce"` | Default. Raises `DataJointError` if the cascade reaches a part row whose master row it does not also reach. The preview and `Table.delete()` run the same check, before anything is deleted (see [Cascade Spec](cascade.md#part_integrity-modes)). |
 | `"ignore"` | Allow deleting parts without masters |
 | `"cascade"` | Propagate restriction upward from part to master, then re-propagate downstream to all sibling parts |
+
+!!! version-changed "Changed in 2.3.7"
+    `Diagram.cascade()` checks `part_integrity="enforce"` itself. Through 2.3.6, the preview never raised this error; only `Table.delete()` checked, after deleting.
 
 With `"cascade"`, the restriction flows **upward** from a part table to its master: the restricted part rows identify which master rows are affected, those masters receive a restriction, and that restriction propagates back downstream through the normal cascade — deleting the entire compositional unit (master + all parts), not just the originally matched part rows.
 

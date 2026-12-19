@@ -1,0 +1,32 @@
+name: Tag Library Releases
+# Tags main with vX.Y.Z for each datajoint-python release, at the last commit
+# on main before the release's cutoff: 7 days after it was published, or the
+# next release, whichever comes first. A tag is placed once its cutoff has
+# passed, so a daily run loses nothing; the first run backfills. To place a tag
+# on another commit, add it to scripts/library_release_tag_overrides.json.
+on:
+  schedule:
+    - cron: "30 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# A manual run and the daily run must not push the same tag at once.
+concurrency:
+  group: tag-library-releases
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Tag main at each datajoint-python release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/tag_library_releases.py
