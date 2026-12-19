@@ -593,12 +593,16 @@ Some results still differ between the backends:
   integer annotation other than `unsigned`, comes back as `NULL` on MySQL and
   fails the whole query on PostgreSQL. An integer annotation on a number with a
   fraction rounds it on MySQL (`2.7` becomes `3`, `2.5` becomes `2`) and fails
-  the query on PostgreSQL.
+  the query on PostgreSQL. This holds for a zero fraction too: `:int` on a
+  stored `64.0` returns `64` on MySQL and fails the query on PostgreSQL, even
+  though a restriction by `64` matches `64.0` on both.
 - A string longer than `n` in `char(n)` or `varchar(n)` comes back as `NULL` on
   MySQL and cut to `n` characters on PostgreSQL.
 - `time`, `datetime` and `timestamp` without `(n)` drop the fraction of a
   second on MySQL (`03:04:05.567` becomes `03:04:05`) and keep microseconds on
-  PostgreSQL; write `(6)` to get the same value on both. A `time` outside
+  PostgreSQL; write `(6)` to get the same value on both. The Python type still
+  differs: a `time` comes back as `datetime.timedelta` on MySQL and as
+  `datetime.time` on PostgreSQL. A `time` outside
   00:00:00 to 24:00:00, such as `25:00:00` or a negative time, comes back on
   MySQL and fails the query on PostgreSQL.
 - `uuid`, `interval`, `bit`, `timetz`, `timestamptz` and the `with time zone`
@@ -674,6 +678,10 @@ A path yields text, so `>` and `<` need a typed projection first:
 ```python
 big = Equipment.proj(ch="specs.channels:int") & "ch > 32"
 ```
+
+On PostgreSQL, `:int` fails the whole query when it reaches a number stored
+with a fraction, even `64.0`. Where such values can occur, annotate with `float` or
+`double` instead, which reads `64` and `64.0` alike on both backends.
 
 #### What is not supported
 
