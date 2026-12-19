@@ -285,6 +285,12 @@ When a child references the same parent through multiple foreign keys (e.g., `so
 
 ### Safe Delete Workflow
 
+!!! note "Current guidance"
+    The prompt waits for an answer while the delete transaction is open, so it is meant
+    for development. In production, preview with `Diagram.cascade()` and then delete with
+    `prompt=False`. This replaces the advice below that the prompt is safer than a preview
+    made before the delete. See [Interactive and Production Deletes](../how-to/delete-data.md#interactive-and-production-deletes).
+
 With `safemode=True` (the default), `delete()` provides a built-in preview-and-confirm workflow:
 
 1. Builds the cascade diagram and computes all affected tables
@@ -336,10 +342,13 @@ The graph-driven approach resolves every known limitation of the prior error-dri
 | MySQL 8 + limited privileges | Crashes (error 1217, no table name) | Works — no error parsing needed |
 | PostgreSQL | Savepoint overhead per attempt | No errors triggered |
 | Multiple FKs to same child | One-at-a-time via retry loop | All paths resolved upfront |
-| Part integrity enforcement | Post-hoc check after delete | Data-driven post-check (no false positives) |
+| Part integrity enforcement | Post-hoc check after delete | Table-level check after delete, limited to tables with deleted rows |
 | Unloaded schemas | Crash with opaque error | Clear error: "activate schema X" |
 | Reusability | Delete-only | Delete, drop, export, prune |
 | Inspectability | Opaque recursive cascade | `counts()` preview + safemode confirmation before commit |
+
+!!! version-changed "Changed in 2.3.7"
+    The 2.2 part integrity check compared tables, not rows: a cascade that deleted part rows of one master row and also deleted other rows of the same master table passed the check. DataJoint 2.3.7 replaced it with a row-level check that runs while the cascade is built, before anything is deleted, in both `delete()` and the `Diagram.cascade()` preview. See [Cascade Spec](../reference/specs/cascade.md#part_integrity-modes).
 
 ## See Also
 
