@@ -261,7 +261,7 @@ none otherwise. `dj.U().aggr(...)` still treats the whole input as one group, ev
 
 DataJoint guarantees that a foreign key's referencing (child) columns are
 indexed, so foreign-key joins, cascade deletes, and the parent-existence check
-are index-supported on every backend.
+are index-supported on every backend, with the one exception noted below.
 
 - On **MySQL/InnoDB** the index is created implicitly as part of enforcing the
   constraint; DataJoint declares nothing.
@@ -270,7 +270,9 @@ are index-supported on every backend.
 
 The exception is a reference to a singleton table (§2.5): DataJoint emits no
 index for its hidden attribute, such as `_settings`, so on PostgreSQL it has
-none, while on MySQL InnoDB still creates one implicitly.
+none, while on MySQL InnoDB still creates one implicitly. The attribute holds
+the same value in every row, so an index would not narrow any lookup, and leaving
+it out costs nothing.
 
 The emitted index is **coverage-aware**: it is skipped when the foreign-key
 columns are already a left-prefix of an existing index — the table's primary key,
