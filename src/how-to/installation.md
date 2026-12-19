@@ -9,7 +9,7 @@ Install the DataJoint Library (the `datajoint` client API package) and set up yo
   when it connects to an older MySQL server. PostgreSQL 16 is the minimum because DataJoint
   generates queries that use `ANY_VALUE`. See [Database Backends](../reference/specs/database-backends.md).
 - A database driver: `pymysql` for MySQL is installed with DataJoint; the PostgreSQL driver
-  (`psycopg2-binary` 2.9+) comes with `pip install datajoint[postgres]`
+  (`psycopg2-binary` 2.9.5+) comes with `pip install datajoint[postgres]`
 - Network access to the database server
 - Linux, macOS, or Windows (see [Platform support](#platform-support))
 - Optional: [Graphviz](#djdiagram-raises-filenotfounderror), a system package, to render `dj.Diagram`
