@@ -610,13 +610,15 @@ Mouse + Rat
 ```sql
 -- With secondary attributes
 (SELECT pk, a_secondary, b_secondary FROM A LEFT JOIN B USING (pk))
-UNION
+UNION ALL
 (SELECT pk, NULL AS a_secondary, b_secondary FROM B WHERE NOT EXISTS (
    SELECT 1 FROM (SELECT pk AS $k0 FROM (SELECT pk FROM A) AS $s) AS $r
    WHERE $r.$k0 = pk))
 ```
 
 The second branch is `B - A` (§2.7), compiled as in §13.4.1. It matches on the primary key only, because the operands share no secondary attributes (§7.2).
+
+The two branches share no rows, so they are combined with `UNION ALL`, which skips the duplicate check. If either operand is built from a table without a primary key, it can hold repeated rows, and plain `UNION` is used to remove them. When neither operand has secondary attributes, the union selects the primary key from both operands and combines them with plain `UNION`.
 
 ### 7.6 Algebraic Properties
 
@@ -1044,7 +1046,7 @@ Here ``SELECT `c1`,`c2` FROM ...`` is B's own SQL, selecting only the shared att
 - **Aliases.** The aliases `$s`, `$r`, `$k0`, `$k1`, … begin with `$`, which no attribute name can (declared names begin with a letter, hidden ones with `_`). They are quoted by the adapter. The same aliases are reused at every nesting level; each reference binds to its nearest scope.
 - **One `=` per attribute, joined by `AND`.** NULL-safe equality (`<=>`, `IS NOT DISTINCT FROM`) is not used, because it would make NULL match NULL (§2.10). Row-value equality is not used either.
 - **No `NOT IN`.** `x NOT IN (subquery)` is NULL, not true, when `x` is NULL and the subquery is not empty, or when `x` is not found and the subquery yields a NULL, so it drops rows that belong in `A - B` (§2.10). On PostgreSQL it also slows sharply once the operand outgrows `work_mem`.
-- **Performance.** On MySQL 8.0.17, a single-table `DELETE` restricted by this form was much slower than on 8.0.18: 14 s against 0.18 s in a benchmark. Job refresh issues such a `DELETE`, which is why 8.0.18 is the minimum version ([Database Backends](database-backends.md#version-support-policy)).
+- **Performance.** On MySQL 8.0.17, a single-table `DELETE` restricted by this form is much slower than on 8.0.18. Job refresh issues such a `DELETE`, which is why 8.0.18 is the minimum version ([Database Backends](database-backends.md#version-support-policy)).
 - `A & B` keeps `IN`. Because negation is pushed down (below), `IN` only appears in a positive context, where it returns the same rows as `EXISTS`.
 
 **Negation through lists.** Negation is pushed down to the items of a list (De Morgan's laws), so that a positive `IN` never appears under `NOT`:
@@ -1222,13 +1224,13 @@ Union performs an outer join:
 
 ```sql
 (SELECT pk, a_secondary, b_secondary FROM A LEFT JOIN B USING (pk))
-UNION
+UNION ALL
 (SELECT pk, NULL AS a_secondary, b_secondary FROM B
  WHERE NOT EXISTS (SELECT 1 FROM (SELECT pk AS $k0 FROM (SELECT pk FROM A) AS $s) AS $r
                    WHERE $r.$k0 = pk))
 ```
 
-The second branch is `B - A` on the primary key (§13.4.1).
+The second branch is `B - A` on the primary key (§13.4.1). The branches share no rows, so `UNION ALL` combines them; plain `UNION` is used instead when either operand is built from a table without a primary key (§7.5).
 
 All union inputs become subqueries except unrestricted unions.
 

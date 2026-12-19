@@ -24,7 +24,9 @@ services such as AWS RDS:
   compiles to a correlated `NOT EXISTS` over a derived table
   ([Query Algebra §13.4.1](query-algebra.md#1341-restriction-by-a-query-expression)). On MySQL
   8.0.17, a single-table `DELETE` restricted this way was much slower than on 8.0.18: 14 s against
-  0.18 s in a benchmark. Job refresh in `populate(reserve_jobs=True)` issues such a `DELETE`.
+  0.18 s in a
+  [reviewer's benchmark](https://github.com/datajoint/datajoint-docs/pull/307#pullrequestreview-6378777081).
+  Job refresh in `populate(reserve_jobs=True)` issues such a `DELETE`.
   Below 8.0.18 the client **warns on connection** and keeps working; results are correct, only
   slower.
 - **PostgreSQL** — **16** and later (since DataJoint 2.4), because the generated SQL uses
