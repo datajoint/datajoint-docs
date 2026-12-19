@@ -21,6 +21,24 @@ PostgreSQL 16 and PostgreSQL 17. It covers:
 
     The build measured is DataJoint `master` at `eefe74b4` with #1671 merged in.
 
+!!! warning "Some queries were measured on SQL that 2.4 no longer sends"
+    The measured build predates three changes that have since been merged for 2.4, and #1671
+    is still to be merged on top of them. These changes alter the SQL of the queries below,
+    which will be rerun before 2.4.0:
+
+    - [datajoint-python#1662](https://github.com/datajoint/datajoint-python/pull/1662): `len()`
+      counts rows with `count(*)`, and an aggregation that returns only its primary key no
+      longer uses `SELECT DISTINCT`. This affects the `len()` queries (S10, T3, A4, U2, C3, D6,
+      R3, X3, M6, R5) and queries that restrict by an aggregation or project it down to its
+      primary key (A3, A6, T5, X3, X4, M5, U6, for example). It also changes when a union
+      removes repeated rows, which affects the union queries (U1–U6, D7, M6).
+    - [datajoint-python#1663](https://github.com/datajoint/datajoint-python/pull/1663): a
+      complement of a restriction (`A - B`) compiles to `NOT EXISTS` instead of `NOT IN`. This
+      affects C3, X2–X5, and the union queries whose operands have secondary attributes, since
+      the second branch of such a union is a complement.
+    - [datajoint-python#1607](https://github.com/datajoint/datajoint-python/pull/1607): JSON
+      paths with a type annotation compile differently. This may affect J2–J5.
+
 ## Summary
 
 - **Fetching small entries by primary key** takes 70–165 µs per call on all four engines,
@@ -1008,8 +1026,10 @@ Simple queries (one key per call):
 - **Near-default settings.** Apart from memory and the settings listed under
   [Servers](#servers), the engines ran with their defaults. Tuning either engine can change
   individual results.
-- **Complements of restrictions** (`A - B`) compile to `NOT IN` in the DataJoint version
-  tested.
+- **Complements of restrictions** (`A - B`) compiled to `NOT IN` in the DataJoint version
+  tested. DataJoint 2.4 compiles them to `NOT EXISTS`
+  ([datajoint-python#1663](https://github.com/datajoint/datajoint-python/pull/1663)); see the
+  note at the top for the queries this affects.
 - **Background load.** During the main run's three rounds, before host load was logged, a
   crash-looping container sometimes used about one core inside Docker's VM. The one block it
   measurably disturbed (MySQL 8.4, round 3) was discarded and repeated. Elsewhere the cold data
