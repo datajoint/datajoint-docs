@@ -69,7 +69,7 @@ When `datajoint` is imported, it looks for configuration files in this order:
 | `database.name` | `DJ_DATABASE_NAME` | `None` | PostgreSQL database to connect to. Give each project its own database; see [Separate Projects](../how-to/configure-database.md#separate-projects). Defaults to `"postgres"` if not set. Not used with MySQL, where each project gets its own server *(new in 2.2.1)* |
 | `database.reconnect` | `DJ_RECONNECT` | `True` | Auto-reconnect on connection loss |
 | `database.use_tls` | `DJ_USE_TLS` | `None` | TLS encryption: unset (`None`) uses TLS when the server offers it, `true` requires it, `false` turns it off. A dict with certificate options is passed in code. See [TLS Configuration](../how-to/configure-database.md#tls-configuration) *(env var new in 2.1)* |
-| `database.database_prefix` | `DJ_DATABASE_PREFIX` | `""` | *Deprecated; removed in 2.5.* Not applied to schema names. Separate projects with `database.name` on PostgreSQL or a server per project on MySQL; see [Move a Project Off Schema-Name Prefixes](../how-to/migrate-from-schema-prefixes.md) |
+| `database.database_prefix` | `DJ_DATABASE_PREFIX` | `""` | *Deprecated; will be removed in 2.5.* Not applied to schema names. Separate projects with `database.name` on PostgreSQL or a server per project on MySQL; see [Move a Project Off Schema-Name Prefixes](../how-to/migrate-from-schema-prefixes.md) |
 | `database.create_tables` | `DJ_CREATE_TABLES` | `True` | Default for `Schema(create_tables=)`. Set `False` for production mode |
 
 ## Connection Settings

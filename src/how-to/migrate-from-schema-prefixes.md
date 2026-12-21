@@ -10,7 +10,7 @@ such a project to a place of its own, with plain schema names such as `subject` 
 !!! version-deprecated "Deprecated in 2.4"
     Separating projects by schema-name prefixes is no longer recommended. Schema names written
     with a prefix still work in 2.4, but from 2.5 the documentation no longer covers them. The
-    `database.database_prefix` setting, already deprecated and not applied to schema names, is
+    `database.database_prefix` setting, already deprecated and not applied to schema names, will be
     removed in 2.5.
 
 ## Why Move
@@ -98,7 +98,7 @@ calls, notebooks and scripts, and remove any `database.database_prefix` or
 
 ## Step 3: Rebuild Lineage
 
-For each attribute, DataJoint records the table where the attribute was first defined, such as
+For each primary-key attribute and each attribute brought in by a foreign key, DataJoint records the table where the attribute was first defined, such as
 `myproject_subject.subject.subject_id`. Joins and restrictions use these records to decide
 which attributes to match. The records include the schema name, so after the move they still
 name the old schemas.
