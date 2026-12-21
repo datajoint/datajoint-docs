@@ -24,7 +24,7 @@ they assume you understand the basics and focus on getting things done.
 ## Project Management
 
 - [Manage a Pipeline Project](manage-pipeline-project.md) — Multi-schema pipelines, team collaboration
-- [Deploy to Production](deploy-production.md) — Production mode, schema prefixes, environment config
+- [Deploy to Production](deploy-production.md) — Production mode, a database per project, environment config
 
 ## Data Operations
 
@@ -56,6 +56,7 @@ they assume you understand the basics and focus on getting things done.
 - [Migrate to v2.0](migrate-to-v20.md) — Upgrading existing pipelines
 - [Alter Tables](alter-tables.md) — Schema evolution
 - [Backup and Restore](backup-restore.md) — Data protection
+- [Move a Project Off Schema-Name Prefixes](migrate-from-schema-prefixes.md) — A database or server per project
 
 ## Testing
 
