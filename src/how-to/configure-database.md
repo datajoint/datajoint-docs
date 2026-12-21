@@ -269,7 +269,9 @@ Another project on the same server sets its own `database.name` and can use the 
 names. On MySQL, give each project its own server instead: MySQL has no level between the server
 and the schema.
 
-Each project also has its own object store; projects never share a store `location`. See [Deploy to Production](deploy-production.md#give-each-project-its-own-database).
+Each project has one pipeline code repository, one database, and one object store, and no two
+projects share a database or a store. See
+[Deploy to Production](deploy-production.md#give-each-project-its-own-database).
 
 !!! version-deprecated "Deprecated in 2.4"
     Separating projects by schema-name prefixes, such as `myproject_subject`, is no longer

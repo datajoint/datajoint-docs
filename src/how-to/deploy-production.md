@@ -92,6 +92,9 @@ NewTable()  # Creates the table
 
 ## Give Each Project Its Own Database
 
+DataJoint requires a one-to-one-to-one mapping in production: each project has one pipeline code
+repository, one database, and one object store. No two projects share a database or a store.
+
 Keep each project's schemas apart from other projects' schemas at the level of the database
 server, so that the code uses plain schema names such as `subject` and `ephys`:
 
@@ -122,8 +125,8 @@ export DJ_DATABASE_NAME=myproject
 export DJ_HOST=myproject-db.example.com
 ```
 
-Each project also has its own object store, with its own `location` or bucket; DataJoint assumes
-that projects never share a store. See [Configure Object Storage](configure-storage.md).
+Give the project's object store its own `location` or bucket; see
+[Configure Object Storage](configure-storage.md).
 
 !!! version-deprecated "Deprecated in 2.4"
     Separating projects by schema-name prefixes, such as `myproject_subject` and
