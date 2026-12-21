@@ -29,11 +29,9 @@ names `subject`, and the configuration says which project it belongs to.
 - **Keep linked projects together.** A foreign key cannot reach into another PostgreSQL
   database or another server. If tables of one project reference tables of another, move them as
   one project.
-- **Give each project its own store location.** Paths in object storage include the schema name
-  but not the database name. If two projects each have a schema named `ephys` and write to the
-  same store location, their files share one folder, and garbage collection in one project
-  treats the other project's files as unused and deletes them. Set a separate `location` (or bucket) for each
-  project in its store settings; see [Configure Object Storage](configure-storage.md).
+- **Give each project its own object store.** DataJoint assumes that projects never share a store.
+  If projects on the shared server wrote to one store `location`, give each project its own
+  `location` (or bucket) in its store settings; see [Configure Object Storage](configure-storage.md).
 - **On PostgreSQL, upgrade to DataJoint 2.4 first.** Step 3 runs `schema.rebuild_lineage()`,
   which works on PostgreSQL from 2.4.
 - **Stop the pipeline.** Pause `populate()` workers and inserts until the checks in step 4 pass.

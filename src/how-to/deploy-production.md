@@ -122,10 +122,8 @@ export DJ_DATABASE_NAME=myproject
 export DJ_HOST=myproject-db.example.com
 ```
 
-Paths in object storage include the schema name but not the database name, so give each project
-its own store `location` (or bucket) as well. Otherwise two projects that each have a schema
-named `ephys` write their files into one folder, and garbage collection in one project treats
-the other project's files as unused and deletes them. See [Configure Object Storage](configure-storage.md).
+Each project also has its own object store, with its own `location` or bucket; DataJoint assumes
+that projects never share a store. See [Configure Object Storage](configure-storage.md).
 
 !!! version-deprecated "Deprecated in 2.4"
     Separating projects by schema-name prefixes, such as `myproject_subject` and
