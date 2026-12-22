@@ -1255,6 +1255,7 @@ Before execution, `finalize()` recursively projects out unnecessary attributes f
 | Union operands | UNION requires complete subqueries | Wrap both |
 | Restriction by an aggregation, a union, or a Top-limited expression | `GROUP BY`, `UNION` or `LIMIT` must complete before the shared attributes are selected | Wrap operand |
 | Complement by a query expression (`A - B`) | Outer attribute names must not resolve to the operand | Rename operand columns in a derived table (§13.4.1) |
+| Complement on a computed or kept attribute of an aggregation | MySQL rejects an aggregate alias referenced from a correlated subquery in `HAVING` (error 1247), and reads a kept attribute there as the input column | Wrap aggregation; the `NOT EXISTS` goes in the outer `WHERE` (both backends) |
 | PostgreSQL HAVING with alias | Standard SQL compliance | Wrap + convert to WHERE |
 
 ---
