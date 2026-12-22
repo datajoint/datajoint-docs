@@ -9,8 +9,8 @@ DataJoint supports multiple database backends through a unified adapter architec
 
 | Backend | Minimum Version | Tested in CI | Default Port | Status |
 |---------|-----------------|--------------|--------------|--------|
-| MySQL | 8.0.13 | 8.0, 8.4 (LTS) | 3306 | Production |
-| PostgreSQL | 15 | 15 | 5432 | Production |
+| MySQL | 8.0.18 | 8.0, 8.4 (LTS) | 3306 | Production |
+| PostgreSQL | 16 | 16, 19 | 5432 | Production |
 | MariaDB | — | — | — | **Not supported** |
 
 ### Version support policy
@@ -20,7 +20,17 @@ services such as AWS RDS:
 
 - **MySQL** — the **8.0** and **8.4** LTS lines; CI exercises both (see
   [datajoint-python#1498](https://github.com/datajoint/datajoint-python/pull/1498)).
-- **PostgreSQL** — **15** and later.
+- **MySQL minimum: 8.0.18** (since DataJoint 2.4). The complement of a restriction (`A - B`)
+  compiles to a correlated `NOT EXISTS` over a derived table
+  ([Query Algebra §13.4.1](query-algebra.md#1341-restriction-by-a-query-expression)). On MySQL
+  8.0.17, a single-table `DELETE` restricted this way was much slower than on 8.0.18: 14 s against
+  0.18 s in a
+  [reviewer's benchmark](https://github.com/datajoint/datajoint-docs/pull/307#pullrequestreview-6378777081).
+  Job refresh in `populate(reserve_jobs=True)` issues such a `DELETE`.
+  Below 8.0.18 the client **warns on connection** and keeps working; results are correct, only
+  slower.
+- **PostgreSQL** — **16** and later (since DataJoint 2.4), because the generated SQL uses
+  `ANY_VALUE`. CI runs PostgreSQL 16 and the newest release, 19.
 - **MySQL 9.x is not a supported target.** The 9.x series is a sequence of short-lived *Innovation*
   releases — there is no 9.x LTS, and it is not offered as a standard managed-service engine. DataJoint
   may run on it, but it is untested and support is best-effort only.
