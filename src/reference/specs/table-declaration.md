@@ -240,13 +240,13 @@ singleton table, until the singleton has its row. The attribute is left out of t
 attribute names, the primary key, fetch results, `keys()`, and join matching. Per-table
 attributes keep the references separate: a table that references two singleton tables has two
 hidden attributes, each with its own foreign key. Every row references both singleton rows, so
-deleting either singleton's row deletes all of the child's rows. Two singleton tables whose names give the
-same hidden attribute, such as tables named `Settings` in two schemas, cannot both be referenced
-from one table. A singleton table whose name gives one of the hidden attributes DataJoint declares
-itself (`_singleton`, `_job_start_time`, `_job_duration`, `_job_version`, `_prov`), such as a
-table named `Singleton` or `JobVersion`, cannot be referenced; rename it. `describe()` writes
-the reference as `-> Settings` below `---`, never the hidden attribute, so `alter()` works on
-the child.
+deleting either singleton's row deletes all of the child's rows. Two singleton tables whose names
+give the same hidden attribute, such as tables named `Settings` in two schemas, cannot both be
+referenced from one table. A singleton table whose name gives one of the hidden attributes
+DataJoint declares itself (`_singleton`, `_job_start_time`, `_job_duration`, `_job_version`,
+`_prov`), such as a table named `Singleton` or `JobVersion`, cannot be referenced; rename it.
+`describe()` writes the reference as `-> Settings` below `---`, never the hidden attribute, so
+`alter()` works on the child.
 
 **Auto-populated tables.** A reference below `---` is not part of the key source, so `populate()`
 does not wait for the singleton's row: without it, each `make()` fails when it inserts. Fill the
