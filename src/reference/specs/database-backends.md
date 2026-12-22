@@ -93,7 +93,8 @@ The following features work identically across all backends:
 | Foreign-key column index | Implicit (InnoDB) | Emitted by DataJoint (coverage-aware) |
 
 DataJoint guarantees foreign-key columns are indexed on both backends; the
-difference above is only *who* creates the index. See
+difference above is only *who* creates the index. The one exception is a
+reference to a singleton table, which gets no index on PostgreSQL. See
 [Foreign-Key Indexes](table-declaration.md#26-foreign-key-indexes).
 
 ### String Quoting

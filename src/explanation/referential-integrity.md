@@ -134,7 +134,7 @@ that something depends on.
 
 ### 5. Indexing the foreign-key columns
 
-The child's foreign-key columns are always indexed, on both backends — you never
+The child's foreign-key columns are indexed, on both backends — you never
 declare it. Such an index accelerates the delete check (finding a parent's
 children), the join (matching child keys to parent keys), and the insert check
 (confirming the parent exists). On MySQL/InnoDB the engine creates the index
@@ -142,7 +142,9 @@ implicitly as part of enforcing the constraint. PostgreSQL does *not* index
 foreign-key columns automatically, so DataJoint emits the index itself — skipping
 it only when those columns are already covered (a left-prefix of the primary key
 or of a declared index). Either way, the mental model holds: the database indexes
-foreign-key columns. See the
+foreign-key columns. The one exception is a reference to a singleton table, whose
+hidden attribute holds the same value in every row; an index on it would not
+narrow any lookup, so on PostgreSQL DataJoint emits none. See the
 [table-declaration spec](../reference/specs/table-declaration.md#26-foreign-key-indexes).
 
 ## The dual role: integrity and workflow
