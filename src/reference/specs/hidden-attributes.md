@@ -56,8 +56,10 @@ underscore stays: `Analysis.unhide("_job_version")` has a visible attribute name
 attributes the heading shows. `T.unhide(...)` names the same database table and selects the same
 rows as `T`, and `T.unhide(...) & cond` is a restricted table of `T`. Every method that takes a
 restricted table accepts it directly: a seed of `dj.Diagram.expand`, `cascade()`, `trace()`,
-`delete()`, and the restrictions of `populate()` and `key_scope`
-([Section 5.3](#53-restricting-a-table-by-a-hidden-attribute)).
+`delete()`, and the restrictions of `populate()`
+([Section 5.3](#53-restricting-a-table-by-a-hidden-attribute)). The planned `key_scope`
+restriction ([#1769](https://github.com/datajoint/datajoint-python/issues/1769)) is to accept it
+the same way; `key_scope` is not part of 2.4.
 
 **Errors.** A name that is not a hidden attribute of the table raises `DataJointError`. This
 includes a visible attribute of the table's own heading and a name the table does not have. An
@@ -189,8 +191,9 @@ seed = Analysis.unhide("_job_version") & {"_job_version": "a1b2c3d"}
 
 The result is a restricted `Analysis` that also shows `_job_version`. It is used wherever a
 restricted table is taken: as a diagram seed, as in `dj.Diagram.expand(seed, "down")`,
-`seed.cascade()` and `seed.trace()`; by `seed.delete()`; and as a restriction of `populate()`
-or `key_scope`. Restricting `Analysis` by it is not needed.
+`seed.cascade()` and `seed.trace()`; by `seed.delete()`; and as a restriction of `populate()`.
+Restricting `Analysis` by it is not needed. The planned `key_scope` restriction
+([#1769](https://github.com/datajoint/datajoint-python/issues/1769)) is to take it too.
 
 ### 5.4 Projection
 
@@ -234,10 +237,13 @@ Insert from `Source` itself needs no `unhide`.
   key with a JSON path restricts inside it on every backend:
   `Subject.unhide("_prov") & {"_prov.source.system": "PyRat"}`
   ([Entry Provenance](boundary-provenance.md)).
-- **`populate()` and `key_scope`.** A condition on a hidden attribute of an upstream table
+- **`populate()`.** A condition on a hidden attribute of an upstream table
   is a restriction of the unhidden table
   ([Section 5.3](#53-restricting-a-table-by-a-hidden-attribute)):
   `Summary.populate(Analysis.unhide("_job_version") & {"_job_version": v})`.
+  The planned `key_scope` restriction
+  ([#1769](https://github.com/datajoint/datajoint-python/issues/1769)) is to follow the same
+  rule; it is not part of 2.4.
   Inside `make()`, `(Upstream & key).unhide()` reads the upstream hidden attributes. The keys
   passed to `make()` hold primary-key attributes only.
 - **Delete, `Table.cascade()` and `Table.trace()`.** A seed is a restricted table or a
