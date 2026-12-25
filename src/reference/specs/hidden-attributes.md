@@ -19,6 +19,7 @@ DataJoint declares and writes these:
 | `_job_start_time`, `_job_duration`, `_job_version` | Compute and Ingest masters (`dj.Computed` and `dj.Imported`), when `jobs.add_job_metadata` is on at declaration | `populate()`, after `make()` returns | [Job Metadata](job-metadata.md) |
 | `_prov` | Entry tables (`dj.Manual`) that are not parts, when `provenance.capture` is on at declaration | `insert()` and `insert1()` | [Entry Provenance](boundary-provenance.md) |
 | `_singleton` | Tables that declare no primary key attribute; it is their primary key | Its default | [Table Declaration](table-declaration.md) |
+| `_<parent>`, such as `_settings` | Tables that reference a singleton table (`-> Settings`), below `---`; it holds the reference | Its default | [Table Declaration](table-declaration.md) |
 
 Table authors cannot declare an attribute whose name starts with an underscore; the definition
 is refused at declaration. A table created outside DataJoint and read through a virtual module
@@ -255,9 +256,11 @@ Insert from `Source` itself needs no `unhide`.
   `(Analysis.unhide("_job_version") & {"_job_version": v}).delete()` deletes the selected rows
   of `Analysis` and the rows that depend on them, as `.cascade()` previews. Propagation along
   foreign keys uses visible attributes, so children are never restricted on their own copies
-  of hidden attributes. The exception is `_singleton`: a child that references a table without
-  a declared key inherits it through the foreign key, and a condition on it is passed like any
-  primary-key condition.
+  of hidden attributes. The exception is a reference to a singleton table. The child does not
+  inherit `_singleton`; it stores the reference in a hidden secondary attribute of its own,
+  named after the parent (`_settings` for `Settings`), and propagation follows the foreign key
+  through that column: a seed that selects the singleton's row reaches every row of the child,
+  and an empty seed reaches none.
 - **Subquery column pruning.** Column pruning, if merged
   ([#1671](https://github.com/datajoint/datajoint-python/pull/1671)), keeps unhidden attributes,
   including those named only in a condition string; hidden attributes are never selected by a
