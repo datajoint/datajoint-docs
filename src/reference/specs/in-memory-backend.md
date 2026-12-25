@@ -35,8 +35,7 @@ pip install "datajoint[duckdb]"
 | Rule | Detail |
 |------|--------|
 | Extra | `duckdb` in `[project.optional-dependencies]`, also included in the `test` extra. A plain `pip install datajoint` does not install DuckDB. |
-| Version floor | `duckdb>=2.0.0` in both extras (DuckDB 2.0 requires Python 3.11 or later, as DataJoint 2.4 does) |
-| Python | 3.11 or later. DuckDB 2.0 does not support Python 3.10, so on 3.10 the extra installs nothing and opening a connection raises the missing-package error. |
+| Version floor | `duckdb>=2.0.1` in both extras. DuckDB 2.0 requires Python 3.11 or later, as DataJoint 2.4 does. |
 | Operating systems | DuckDB's binary wheels cover Linux (glibc 2.28 or later), macOS 10.15 or later, and Windows, on x86-64 and arm64. Elsewhere pip builds DuckDB from source, which needs a compiler. |
 | Import | `import datajoint` does not import DuckDB. The adapter imports it when the first in-memory connection opens. |
 | Missing package | Opening a connection without DuckDB installed raises `DataJointError`, naming the extra to install. |
@@ -197,7 +196,12 @@ write through `conn.query()` bypasses DataJoint's foreign-key checks.
 | NULLs in ascending order | First | Last | Last |
 | NULLs in descending order | Last | First | Last |
 | `7 / 2` | `3.5000` (decimal) | `3` | `3.5` (float) |
-| JSON equality | By value | By value | As text, including key order and spacing: `{"a": 1, "b": 2}` and `{"b": 2, "a": 1}` differ |
+| `j = '{"a": 1}'` on a `json` attribute | Matches nothing, even for identical text | By value | As text, including key order and spacing |
+| `j = CAST('{"a": 1}' AS JSON)` | By value | By value | As text, including key order and spacing |
+
+In memory, `{"a": 1, "b": 2}` and `{"b": 2, "a": 1}` are different values, with or without the
+cast. To compare JSON values the same way on every backend, use a JSON path restriction on the
+fields.
 
 The NULL ordering and the result of `7 / 2` in memory are DuckDB's defaults. DataJoint does not
 set them, so they follow DuckDB if a later DuckDB release changes them.
@@ -210,8 +214,9 @@ backend.
 
 ### 6.5 Transactions
 
-- A connection has one transaction at a time, as on the other backends. Declarations and drops
-  inside a transaction are undone by a rollback.
+- A connection has one transaction at a time, as on the other backends. Tables cannot be declared
+  inside a transaction, as on the other backends. A drop inside a transaction, such as
+  `drop_quick()`, is undone by a rollback.
 - DuckDB has no savepoints.
 - A statement that fails on a constraint, such as a duplicate key, aborts the whole transaction,
   as on PostgreSQL; it must be rolled back. MySQL rolls back only the failed statement. A failed
@@ -251,7 +256,8 @@ definitions.
 ### 6.9 SQL reaches only the database
 
 When it opens a database, DataJoint turns off DuckDB's access to files (including database
-files), URLs, and extensions, applies the `database.duckdb.*` settings, and then locks DuckDB's settings. SQL text in a restriction or expression can read only the
+files), URLs, and extensions, applies the `database.duckdb.*` settings, and then locks DuckDB's
+settings. SQL that reaches for a file, URL, or extension raises `AccessError`. SQL text in a restriction or expression can read only the
 tables of the database, as on a server. DataJoint also refuses SQL text that holds more than one
 statement, so a restriction string cannot carry a second statement, as the MySQL driver refuses
 it.
@@ -266,14 +272,16 @@ records an empty user and connection ID 0.
 
 | Error class | Raised when |
 |-------------|-------------|
-| `DataJointError` | DuckDB is not installed; a server argument is passed explicitly; the connection was closed; a name collides by case or is reserved; a type is refused at declaration; DuckDB refuses a `database.duckdb.*` setting when the connection opens; a statement runs out of memory; `populate(processes=n)` with `n` other than 1; `alter()` is called; SQL text holds more than one statement; `insert(replace=True)` is called, as on every backend |
+| `DataJointError` | DuckDB is not installed; a server argument is passed explicitly; the connection was closed; a name collides by case or is reserved; a type is refused at declaration; DuckDB refuses a `database.duckdb.*` setting when the connection opens; SQL tries to change a DuckDB setting after the connection opened; a query runs in a transaction that an earlier failed statement aborted; a statement runs out of memory; `populate(processes=n)` with `n` other than 1; `alter()` is called; SQL text holds more than one statement; `insert(replace=True)` is called, as on every backend |
+| `AccessError` | SQL reaches for a file, URL, or extension, which the connection turns off ([section 6.9](#69-sql-reaches-only-the-database)) |
 | `DuplicateError` | A primary key or unique index already holds the value |
 | `IntegrityError` | A row refers to a missing parent row; a `DELETE` of a cascading delete would remove rows that others still refer to; `delete_quick`, `drop_quick`, or `Schema.drop` would remove rows or tables that others refer to |
 | `MissingTableError`, `UnknownAttributeError`, `MissingAttributeError`, `QuerySyntaxError` | As on the other backends |
 
-DuckDB's own exceptions are translated into these classes. `AccessError` and
-`LostConnectionError` are never raised: an in-memory database has no privileges and no network
-connection.
+Most of DuckDB's own exceptions are translated into these classes. The rest, such as DuckDB's
+`ConversionException` for a value that cannot be cast and its `NotImplementedException`, reach the
+caller as DuckDB raised them. `LostConnectionError` is never raised: an in-memory database has no
+network connection.
 
 ## 8. Example
 

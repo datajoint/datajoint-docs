@@ -11,7 +11,7 @@ DataJoint supports multiple database backends through a unified adapter architec
 |---------|-----------------|--------------|--------------|--------|
 | MySQL | 8.0.13 | 8.0, 8.4 (LTS) | 3306 | Production |
 | PostgreSQL | 15 | 15 | 5432 | Production |
-| DuckDB (in memory) | 2.0.0 (Python 3.11+) | 2.0 | — | Tests, tutorials, local work (new in 2.4) |
+| DuckDB (in memory) | 2.0.1 | 2.0 | — | Tests, tutorials, local work (new in 2.4) |
 | MariaDB | — | — | — | **Not supported** |
 
 ### Version support policy
