@@ -30,9 +30,12 @@ names `subject`, and the configuration says which project it belongs to.
   database or another server. If tables of one project reference tables of another, move them as
   one project.
 - **Give each project its own object store.** Each project has one pipeline code repository, one
-  database, and one object store. If projects on the shared server wrote to one store `location`,
-  give each project its own `location` (or bucket) in its store settings; see
-  [Configure Object Storage](configure-storage.md).
+  database, and one object store. With plain schema names, two projects that both have a
+  `subject` schema write under the same `_hash/subject/` folder, and garbage collection for one
+  project removes the files there that its own rows do not refer to, including the other
+  project's files. If projects on the shared server wrote to one store `location`, give each
+  project its own `location` (or bucket) in its store settings; step 1 covers moving the files.
+  See [Configure Object Storage](configure-storage.md).
 - **On PostgreSQL, upgrade to DataJoint 2.4 first.** Step 3 runs `schema.rebuild_lineage()`,
   which works on PostgreSQL from 2.4.
 - **Stop the pipeline.** Pause `populate()` workers and inserts until the checks in step 4 pass.
@@ -48,9 +51,16 @@ Foreign keys between schemas name the parent schema, as in
 `REFERENCES myproject_subject.subject`. These references must use the new names too, so that
 `ephys` refers to `subject`, not to `myproject_subject`.
 
-Files in object storage stay where they are. Each row records the path of its file, so the data
-reads as before. Garbage collection of a moved schema looks only under the new schema name, so
-it does not reclaim files written under the old name.
+Each row records the path of its file relative to the store's `location`, and a read joins that
+path to the store's current bucket and `location`. If the project keeps its store `location`,
+the files stay where they are and read as before. If the project moves to a new `location` or
+bucket, copy its files there first, keeping the same paths under the new `location`, and only
+then change the store settings. Otherwise the moved schemas cannot read the files written before
+the move. When several projects shared one `location`, one of them can keep it while the others
+copy their files to new ones.
+
+Garbage collection of a moved schema looks only under the new schema name, so it does not
+reclaim files written under the old name.
 
 ## Step 2: Update the Code
 
@@ -159,7 +169,10 @@ all of the project's schemas, under the new names:
 See [Inspecting Cascade Before Deleting](delete-data.md#inspecting-cascade-before-deleting).
 
 When the checks pass, restart the pipeline's workers with the new configuration. Remove the old
-schemas from the shared server once you no longer need them as a fallback.
+schemas from the shared server once you no longer need them as a fallback. Until then, if the
+old and the moved schemas use the same store `location`, they refer to the same files: do not
+delete rows from the old schemas or run garbage collection on them, because that would remove
+files the moved project still reads.
 
 ## See Also
 
