@@ -24,7 +24,8 @@ Specs clarify exact behavior when documentation or examples are ambiguous.
 
 ### Start Here
 
-1. [Database Backends](database-backends.md) — Supported databases (MySQL, PostgreSQL)
+1. [Database Backends](database-backends.md) — Supported databases (MySQL, PostgreSQL, DuckDB)
+    - [In-Memory Backend](in-memory-backend.md) — DuckDB in the Python process, for tests, tutorials, and local work (new in 2.4)
 2. [Table Declaration](table-declaration.md) — How to define tables
 3. [Primary Keys](primary-keys.md) — Key propagation rules
 4. [Type System](type-system.md) — Three-layer type architecture
