@@ -149,6 +149,10 @@ Analysis & {"_job_version": "a1b2c3d"}
 # Analysis.unhide("_job_version") instead.
 ```
 
+The errors that point to `unhide` name the call to write. A `dj.FreeTable` has no class to
+name, so its errors name the table on the default connection, as in
+``dj.FreeTable(dj.conn(), '`lab`.`_analysis`').unhide("_job_version")`` on MySQL.
+
 Through 2.3 this key was ignored and the restriction returned every row
 ([#1561](https://github.com/datajoint/datajoint-python/issues/1561)). A row fetched from an
 unhidden table carries hidden names, so `Summary & Analysis.unhide().fetch1()` raises when
@@ -216,8 +220,9 @@ Insert never writes a hidden attribute of the target.
   key that appears only in a later row of a batch raises too.
 - DataJoint sets the target's own `_job_*` (at `populate()`) and `_prov` (at insert, as
   specified in [Entry Provenance](boundary-provenance.md)). An insert from a query carries the
-  source's `_prov` when the source has one (a table, a restricted table or an unhidden table);
-  from a projected source the copies' `_prov` is `NULL`.
+  source's `_prov` when the source is a table, a restricted table or an unhidden table that has
+  one. From a projection, join or other query expression the copies' `_prov` is `NULL`, also
+  when the expression shows `_prov` because it is built from an unhidden table.
 - `update1` refuses them the same way, and `insert`, `insert1` and `update1` called on an
   unhidden table follow the table's rules: they never write a hidden column of the table,
   even one the unhidden table shows.
