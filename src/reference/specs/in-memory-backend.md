@@ -116,6 +116,15 @@ configuration and its own in-memory database, without credentials.
 - The query cache, by the same rules as on the other backends.
 - Object stores, as configured ([section 6.7](#67-object-stores)).
 
+!!! version-changed "Changed in 2.4"
+    `insert(replace=True)` was removed in 2.4 on every backend, MySQL included
+    ([#1803](https://github.com/datajoint/datajoint-python/pull/1803)). `insert`, `insert1`, and
+    `insert_dataframe` raise `DataJointError` when given `replace=True`, before anything is
+    written, so an open transaction stays usable. Before 2.4, MySQL ran `REPLACE INTO` and
+    PostgreSQL failed with an SQL syntax error
+    ([#1780](https://github.com/datajoint/datajoint-python/issues/1780)). To correct a row, delete
+    it and insert the new row, in one transaction when both must succeed together.
+
 ## 6. Differences and limitations
 
 Each difference below follows from the DuckDB engine or from the database living inside one
@@ -157,14 +166,6 @@ hidden table of the database and checks it itself:
 - `insert`, `insert1`, and `update1` raise `IntegrityError` when a row refers to a parent row that
   does not exist. A row whose foreign-key attributes include a NULL is not checked, as on the
   other backends.
-- `insert(..., replace=True)`, an exceptional operation for correcting a row, behaves the same
-  on every backend in 2.4: it overwrites only the row with the same primary key, and an attribute
-  the insert leaves out takes its default. It raises `IntegrityError` when rows of other tables
-  refer to that row, and `DuplicateError` when one call repeats a primary key or when a new row
-  matches a different row on a unique index ([Data Manipulation](data-manipulation.md#24-handling-duplicates)).
-  It raises `DataJointError` when a row leaves out a primary-key attribute. A missing
-  primary-key attribute, or a primary key repeated in a list of rows, is refused before anything
-  is written, so an open transaction stays usable.
 - `delete()` cascades to every table in the database that refers to the deleted rows, as on the
   other backends. Each `DELETE` statement of the cascade is checked against the recorded foreign
   keys before it runs: if rows elsewhere in the database still refer to the rows it would remove,
@@ -174,17 +175,6 @@ hidden table of the database and checks it itself:
   these records, where the servers read it from the engine's catalog.
 - `delete_quick()`, `drop_quick()`, and `Schema.drop()` raise `IntegrityError` when a row or table
   elsewhere in the database refers to what they would remove.
-
-!!! version-changed "Changed in 2.4"
-    `insert(replace=True)` changed on MySQL and PostgreSQL in the same release
-    ([#1803](https://github.com/datajoint/datajoint-python/pull/1803)).
-
-    - **MySQL: a breaking change.** Before 2.4, MySQL ran `REPLACE INTO`. It silently deleted any
-      other row that the new row matched on a unique index, and when one call repeated a primary
-      key it kept the last row. Both cases now raise `DuplicateError`, and nothing is written.
-    - **PostgreSQL: a fix.** Before 2.4, `replace=True` failed with an SQL syntax error
-      ([#1780](https://github.com/datajoint/datajoint-python/issues/1780)). It now works, with
-      the rules above.
 
 Primary keys, unique indexes, `NOT NULL`, and enum value lists are DuckDB constraints. A raw SQL
 write through `conn.query()` bypasses DataJoint's foreign-key checks.
@@ -227,11 +217,6 @@ backend.
   as on PostgreSQL; it must be rolled back. MySQL rolls back only the failed statement. A failed
   foreign-key check ([section 6.2](#62-foreign-keys)) runs before the write and leaves the
   transaction usable.
-- `insert(..., replace=True)` deletes the rows it overwrites and then inserts. Inside a
-  transaction on MySQL and PostgreSQL, a savepoint undoes both when the insert is refused, and
-  the transaction stays usable. Without savepoints, an insert refused by a constraint, such as a
-  unique index, aborts the in-memory transaction, which must be rolled back; one refused by a
-  foreign-key check leaves it usable.
 
 ### 6.6 One process
 
@@ -281,9 +266,9 @@ records an empty user and connection ID 0.
 
 | Error class | Raised when |
 |-------------|-------------|
-| `DataJointError` | DuckDB is not installed; a server argument is passed explicitly; the connection was closed; a name collides by case or is reserved; a type is refused at declaration; DuckDB refuses a `database.duckdb.*` setting when the connection opens; a statement runs out of memory; `populate(processes=n)` with `n` other than 1; `alter()` is called; SQL text holds more than one statement; `insert(replace=True)` is given a row without a primary-key attribute |
-| `DuplicateError` | A primary key or unique index already holds the value; `insert(replace=True)` repeats a primary key in one call, or a new row matches a different row on a unique index |
-| `IntegrityError` | A row refers to a missing parent row; `insert(replace=True)` would overwrite a row that others refer to; a `DELETE` of a cascading delete would remove rows that others still refer to; `delete_quick`, `drop_quick`, or `Schema.drop` would remove rows or tables that others refer to |
+| `DataJointError` | DuckDB is not installed; a server argument is passed explicitly; the connection was closed; a name collides by case or is reserved; a type is refused at declaration; DuckDB refuses a `database.duckdb.*` setting when the connection opens; a statement runs out of memory; `populate(processes=n)` with `n` other than 1; `alter()` is called; SQL text holds more than one statement; `insert(replace=True)` is called, as on every backend |
+| `DuplicateError` | A primary key or unique index already holds the value |
+| `IntegrityError` | A row refers to a missing parent row; a `DELETE` of a cascading delete would remove rows that others still refer to; `delete_quick`, `drop_quick`, or `Schema.drop` would remove rows or tables that others refer to |
 | `MissingTableError`, `UnknownAttributeError`, `MissingAttributeError`, `QuerySyntaxError` | As on the other backends |
 
 DuckDB's own exceptions are translated into these classes. `AccessError` and
