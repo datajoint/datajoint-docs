@@ -151,7 +151,7 @@ Analysis & {"_job_version": "a1b2c3d"}
 
 The errors that point to `unhide` name the call to write. A `dj.FreeTable` has no class to
 name, so its errors name the table on the default connection, as in
-``dj.FreeTable(dj.conn(), '`lab`.`_analysis`').unhide("_job_version")`` on MySQL.
+``dj.FreeTable(dj.conn(), '`lab`.`__analysis`').unhide("_job_version")`` on MySQL.
 
 Through 2.3 this key was ignored and the restriction returned every row
 ([#1561](https://github.com/datajoint/datajoint-python/issues/1561)). A row fetched from an
