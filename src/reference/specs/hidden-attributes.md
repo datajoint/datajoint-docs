@@ -279,8 +279,7 @@ Insert from `Source` itself needs no `unhide`.
 | `Analysis & {"_job_version": v}` (returned every row) | `Analysis.unhide("_job_version") & {"_job_version": v}`; the old form raises |
 
 These pages teach the 2.3 workarounds and will be updated once `unhide` is implemented:
-`how-to/record-data-origin.md`, `how-to/write-entry-rows-from-make.md`,
-`how-to/monitor-progress.md` and `reference/specs/table-declaration.md`.
+`how-to/record-data-origin.md`, `how-to/write-entry-rows-from-make.md` and `how-to/monitor-progress.md`.
 
 ## 8. Examples
 
