@@ -152,11 +152,10 @@ Recording.populate()
 all of the project's schemas, under the new names:
 
 ```python
-dj.Diagram.cascade(Subject & {'subject_id': 1}).counts()
+(Subject & {'subject_id': 1}).cascade().counts()
 # {'"subject"."subject"': 1, '"session"."session"': 1, '"ephys"."__recording"': 1}
 ```
 
-The preview covers the schemas that are loaded, so import every module of the pipeline first.
 See [Inspecting Cascade Before Deleting](delete-data.md#inspecting-cascade-before-deleting).
 
 When the checks pass, restart the pipeline's workers with the new configuration. Remove the old
