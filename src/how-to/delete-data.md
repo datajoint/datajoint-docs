@@ -71,28 +71,38 @@ happen and can back out of it.
 
 ### Production Deletes
 
-In production, decide what to delete before any transaction opens. Preview the delete,
-then run it with `prompt=False`:
+In production, decide what to delete before the delete runs. Preview the delete,
+then run it with `prompt=False`, passing the counts of the preview:
 
 ```python
-import datajoint as dj
-
 restricted = Session & {'subject_id': 'M001'}
 
-# 1. Preview: read-only, opens no transaction
-counts = dj.Diagram.cascade(restricted).counts()
+# 1. Preview: reads the rows to delete, deletes nothing
+counts = restricted.cascade().counts()
 # {'`lab`.`session`': 3, '`lab`.`trial`': 45, '`lab`.`processed_data`': 45}
 
 # 2. After reviewing the counts, delete without the prompt
-restricted.delete(prompt=False)
+restricted.delete(prompt=False, verify=counts)
 ```
 
-If you pass `part_integrity` to `delete()`, pass the same value to `Diagram.cascade()`,
-so that the preview covers the same rows. With `part_integrity="enforce"` (the default),
-a cascade that would delete a part row without also deleting its master row raises a
-`DataJointError` ("Attempt to delete part table ... before its master ..."). The preview
-raises the same error, so `Diagram.cascade()` tells you before you call `delete()`, and
+With `verify=counts`, the delete compares the number of rows it deletes from each table
+with the counts of the preview. If any count differs, because rows were added or deleted
+in between, the delete rolls back and raises a `DataJointError`.
+
+If you pass `part_integrity` to `delete()`, pass the same value to `cascade()`, so that
+the preview covers the same rows. With `part_integrity="enforce"`, a cascade that would
+delete a part row without also deleting its master row raises a `DataJointError`
+("Attempt to delete part table ... before its master ..."). The preview raises the same
+error, so `cascade(part_integrity="enforce")` tells you before you call `delete()`, and
 `delete()` refuses before it deletes anything.
+
+!!! version-changed "Changed in 2.4"
+    `dj.Diagram.cascade()` is removed and raises a `DataJointError`. Preview a delete with
+    `(Table & restriction).cascade()`. The default `part_integrity` of `cascade()` and
+    `delete()` is now `"cascade"` (it was `"enforce"`): a delete that reaches part rows
+    deletes their master rows and the masters' other part rows too. Pass
+    `part_integrity="enforce"` to refuse such a delete instead. The `verify` argument of
+    `delete()` is new in 2.4.
 
 !!! version-changed "Changed in 2.3.7"
     Through 2.3.6, the `part_integrity` check ran only in `delete()`, after the deletes,
@@ -103,8 +113,8 @@ raises the same error, so `Diagram.cascade()` tells you before you call `delete(
     The preview did not run the check.
 
 `delete(prompt=False)` runs the cascade in a transaction and commits as soon as the
-deletes finish. The preview opens no transaction, so rows can change between the preview
-and the delete; the delete removes whatever matches the restriction when it runs.
+deletes finish. The preview and the delete are separate steps, so rows can change between
+them. Without `verify`, the delete removes whatever matches the restriction when it runs.
 [Inspecting Cascade Before Deleting](#inspecting-cascade-before-deleting) shows the
 counts and a diagram of the affected tables, and how to iterate the cascade to see the
 rows themselves. See [Deploy to Production](deploy-production.md) for turning off
@@ -156,33 +166,40 @@ With `transaction=False`, `delete()` asks no confirmation, even with `prompt=Tru
 Each `DELETE` takes effect as it runs, and `delete()` does not roll it back. Inside
 your own transaction, as above, that transaction commits or rolls back the deletes.
 
+`delete(prompt=False)` inside an open transaction also joins that transaction. With
+`prompt=True` (the default while `safemode` is on) and the default `transaction=True`,
+`delete()` raises a `DataJointError` inside an open transaction, because it cannot hold
+its own transaction open for the prompt.
+
 ## Part Tables
 
-Part tables cannot be deleted directly by default (master-part integrity):
+A master row and its part rows form one entity, and a delete keeps the entity whole by
+default. Deleting part rows also deletes their master rows and the masters' other part
+rows:
 
 ```python
-# This raises an error
-Session.Trial.delete()  # DataJointError
+# Deletes the trials, their sessions, and the other trials of those sessions
+(Session.Trial & key).delete()
 
-# Delete from master instead (cascades to parts)
+# Usually clearer: delete from the master (cascades to parts)
 (Session & key).delete()
 ```
 
 Use `part_integrity` to control this behavior:
 
 ```python
-# Allow direct deletion (breaks master-part integrity)
-(Session.Trial & key).delete(part_integrity="ignore")
+# Refuse: raises DataJointError if part rows would be deleted without their masters
+(Session.Trial & key).delete(part_integrity="enforce")
 
-# Delete parts AND cascade up to delete master
-(Session.Trial & key).delete(part_integrity="cascade")
+# Allow deleting part rows alone (breaks master-part integrity; logs a warning)
+(Session.Trial & key).delete(part_integrity="ignore")
 ```
 
 | Policy | Behavior |
 |--------|----------|
-| `"enforce"` | (default) Error if parts deleted without masters |
-| `"ignore"` | Allow deleting parts without masters |
-| `"cascade"` | Also delete masters when parts are deleted |
+| `"cascade"` | (default) Also delete the master rows and their other part rows |
+| `"enforce"` | Error if part rows would be deleted without their master rows |
+| `"ignore"` | Allow deleting part rows without their master rows |
 
 ## Quick Delete
 
@@ -245,27 +262,30 @@ This ensures all derived data remains consistent with source data.
 
 ## Return Value
 
-`delete()` returns the count of deleted rows from the primary table:
+`delete()` returns the number of rows deleted from each table, by full table name: the
+table itself and every table the cascade reached:
 
 ```python
-count = (Subject & restriction).delete(prompt=False)
-print(f"Deleted {count} subjects")
+counts = (Subject & restriction).delete(prompt=False)
+print(f"Deleted {counts[Subject.full_table_name]} subjects")
 ```
+
+!!! version-changed "Changed in 2.4"
+    Through 2.3, `delete()` returned only the number of rows deleted from the table itself.
 
 ## Inspecting Cascade Before Deleting
 
-!!! version-added "New in 2.2"
-    Cascade inspection via `dj.Diagram` was added in DataJoint 2.2.
+!!! version-changed "Changed in 2.4"
+    Cascade inspection was added in DataJoint 2.2 as `dj.Diagram.cascade()`. In 2.4 it is
+    `(Table & restriction).cascade()`, which returns a `dj.Diagram`.
 
-`delete(prompt=True)` logs the affected tables and row counts, but it asks for confirmation only after running the deletes inside an open transaction (see [Interactive and Production Deletes](#interactive-and-production-deletes)). To preview a delete without running it, to work across schemas, or to visualize the dependency graph, use `Diagram.cascade()`:
+`delete(prompt=True)` logs the affected tables and row counts, but it asks for confirmation only after running the deletes inside an open transaction (see [Interactive and Production Deletes](#interactive-and-production-deletes)). To preview a delete without running it, to work across schemas, or to visualize the dependency graph, call `cascade()` on the restricted table:
 
 ```python
-import datajoint as dj
-
 restricted = Session & {'subject_id': 'M001'}
 
 # 1. Preview: see affected tables and row counts (across all loaded schemas)
-cascade = dj.Diagram.cascade(restricted)
+cascade = restricted.cascade()
 counts = cascade.counts()
 # {'`lab`.`session`': 3, '`lab`.`trial`': 45, '`lab`.`processed_data`': 45}
 
@@ -277,14 +297,18 @@ for table in cascade:
     print(table.full_table_name, len(table))
     print(table.head(5))  # first rows; table.keys() returns all primary keys
 
-# 4. Execute via Table.delete() after reviewing
-restricted.delete(prompt=False)
+# 4. Delete the rows of the preview, if the counts still hold
+cascade.delete(prompt=False, verify=True)
 ```
 
-If you delete with a non-default `part_integrity`, pass the same value to
-`Diagram.cascade()`. With the default, `"enforce"`, the preview raises the same error
-as `delete()` when the cascade would delete part rows without their master rows (from
-2.3.7; see [Production Deletes](#production-deletes)).
+`cascade.delete(verify=True)` deletes the rows the preview holds and compares the number
+deleted from each table with the preview's last `counts()`; if any count differs, it rolls
+back and raises. `restricted.delete(prompt=False, verify=counts)` does the same.
+
+If you delete with a non-default `part_integrity`, pass the same value to `cascade()`.
+With `part_integrity="enforce"`, the preview raises the same error as `delete()` when the
+cascade would delete part rows without their master rows (see
+[Production Deletes](#production-deletes)).
 
 ### When to Use
 
