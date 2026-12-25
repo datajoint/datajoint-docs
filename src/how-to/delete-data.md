@@ -98,8 +98,8 @@ error, so `cascade(part_integrity="enforce")` tells you before you call `delete(
 
 !!! version-changed "Changed in 2.4"
     `dj.Diagram.cascade()` is removed and raises a `DataJointError`. Preview a delete with
-    `(Table & restriction).cascade()`. The default `part_integrity` of `cascade()` and
-    `delete()` is now `"cascade"` (it was `"enforce"`): a delete that reaches part rows
+    `(Table & restriction).cascade()`. The default `part_integrity` of `delete()` is now
+    `"cascade"` (it was `"enforce"`), and `cascade()` uses the same default: a delete that reaches part rows
     deletes their master rows and the masters' other part rows too. Pass
     `part_integrity="enforce"` to refuse such a delete instead. The `verify` argument of
     `delete()` is new in 2.4.
@@ -224,7 +224,7 @@ Delete without cascade (fails if dependent rows exist):
 (Trial & "outcome = 'miss'").delete()
 ```
 
-### By Join
+### By Restriction with Another Query
 
 ```python
 # Delete trials from sessions before 2024
