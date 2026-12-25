@@ -157,11 +157,13 @@ unhidden table carries hidden names, so `Summary & Analysis.unhide().fetch1()` r
 
 An `order_by` entry, in a fetch method or in `dj.Top`, that names a hidden column raises
 `DataJointError` that points to `unhide`. Unlike the mapping check, this check is not limited to
-the table itself: a table, its restrictions, a projection of it, a join of two tables and
-`dj.U(...) & T` all refuse it, unless the expression shows the column because its table was
-unhidden. Where DataJoint has wrapped a table in a subquery, as in a join of three tables, the
-hidden column is not selected and the database reports it as unknown. The name is refused anywhere in the entry: bare, quoted, qualified by the table name,
-or inside an expression such as `"COALESCE(_job_duration, 0) DESC"`:
+the table itself: a table, its restrictions, a projection of it, a join of two or three tables
+and `dj.U(...) & T` all refuse it, unless the expression shows the column because its table was
+unhidden. Where DataJoint has wrapped an operand in a subquery, as in
+`(Analysis & dj.Top(3, "rec_id")) * Recording`, the subquery does not select the hidden column
+and the database reports it as unknown. The name is refused anywhere in the entry: bare, quoted,
+qualified by the table name, or inside an expression such as
+`"COALESCE(_job_duration, 0) DESC"`:
 
 ```python
 Analysis.to_dicts(order_by="_job_start_time DESC")
