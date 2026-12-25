@@ -2,10 +2,10 @@
 
 Reclaim object-store space taken by files that no table row references any more.
 
-Deleting rows never deletes their files. `delete()`, `delete_quick()`, `drop()` and
-`insert(replace=True)` leave the old files in the store, because a file may still be in
-use: identical contents stored by several rows share one hash-addressed file, and a
-write running at the same time may be about to reference it. Garbage collection finds
+Deleting rows never deletes their files. `delete()`, `delete_quick()` and `drop()`
+leave the old files in the store, because a file may still be in use: identical
+contents stored by several rows share one hash-addressed file, and a write running at the
+same time may be about to reference it. Garbage collection finds
 the files that nothing references and removes them safely.
 
 The rules this guide relies on are stated in the

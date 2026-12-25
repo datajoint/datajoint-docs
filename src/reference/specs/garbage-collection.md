@@ -20,7 +20,7 @@ Garbage collection never deletes a file that a committed row references, or that
 - every delete call that purge sends ends within the settle time of the lock check before it ([The settle time](#the-settle-time));
 - the collector process never pauses longer than the settle time between a lock check and the end of the delete call that follows it ([The settle time](#the-settle-time)).
 
-Deleting rows never deletes their files. `delete()`, `delete_quick()`, `drop()` and `insert(replace=True)` leave the old files in place. Apart from the cleanup of a staged insert that fails before its row is inserted, collection is the only way managed files are removed.
+Deleting rows never deletes their files. `delete()`, `delete_quick()` and `drop()` leave the old files in place. Apart from the cleanup of a staged insert that fails before its row is inserted, collection is the only way managed files are removed.
 
 ## Scope
 
@@ -158,7 +158,7 @@ A label is only a candidate: purge decides from its own scan, and removes the la
 
 **The clearing connection.** Steps 1 to 5 run on a second database session that the same `dj.Connection` opens on first need, with the same credentials, each statement committed at once. *Race:* the cleared label must be visible to purge before the lock is released, while the insert's own transaction may stay open for hours. A rollback of the insert leaves the unit unlabeled; the next mark run labels it again with a later `marked_at`. If the server has ended the idle clearing session, the write opens a new one once before it takes the lock; no lock was held, so this is safe. Any other error on this connection fails the write.
 
-`Table` passes the connection to codecs in `context`, `put_hash` raises without one, and `<hash>` raises when the context names no schema. `<blob@>`, `<attach@>`, `update1` and `insert(replace=True)` reach the same steps. A codec writes hash contents only through `put_hash`, and builds schema-addressed paths only through `build_object_path`. *Race:* a codec that checks for a hash file on its own reuses a labeled file without clearing the label.
+`Table` passes the connection to codecs in `context`, `put_hash` raises without one, and `<hash>` raises when the context names no schema. `<blob@>`, `<attach@>` and `update1` reach the same steps. A codec writes hash contents only through `put_hash`, and builds schema-addressed paths only through `build_object_path`. *Race:* a codec that checks for a hash file on its own reuses a labeled file without clearing the label.
 
 **`<object>` values given as metadata with a `path`** (the route staged inserts use). The insert takes the unit lock as above and reads the label. It raises, leaving the label in place, if the label is claimed. Otherwise it deletes the label, releases the lock, and raises if the object does not exist; a folder exists while its manifest, or at least one file under it, does. A path inside a folder object clears the label of its object root. *Race:* a stopped purge can leave a folder partly deleted, and a finished purge leaves nothing; either way the row would point to missing files. A path under a partition pattern, or in the schema-addressed section of a schema whose name contains `=`, is never labeled, so its clear is skipped. The claim is what tells this insert that a deletion was interrupted, so purge removes the claim of an object root only right after it deletes the root's remaining files in its own store; the claim of a root with no files left stays ([Labels with no files](#purge)).
 
