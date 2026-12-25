@@ -151,9 +151,9 @@ Each store is divided into sections controlled by prefix configuration. The `*_p
 
 **Consumption (normative):** the prefix values are read from the store spec
 by every component that touches managed storage — the writers (`put_hash`,
-`build_object_path`), garbage collection (which scans the configured
-`hash_prefix` section and never enters the configured `filepath_prefix`
-namespace), and `<filepath@>` validation. Defaults are applied to **every**
+`build_object_path`), garbage collection (which lists the configured
+`hash_prefix` and `schema_prefix` sections and never enters the configured
+`filepath_prefix` namespace), and `<filepath@>` validation. Defaults are applied to **every**
 store spec, including plugin protocols, when the spec is resolved
 (`get_store_spec`), and there are no component-level fallbacks — all
 components always observe the same values.
@@ -161,18 +161,21 @@ components always observe the same values.
 **Hash paths embed the schema:** `{hash_prefix}/{schema}/{hash}`.
 Deduplication is therefore scoped **per schema**, and every stored object is
 attributable to the schema that wrote it. Garbage collection depends on this
-attribution; because storage-side listing covers the whole section across
-all schemas, a `collect()` must be given every schema that uses the store
-(see [Clean Up Object Storage](../../how-to/garbage-collection.md)).
+attribution: a collector lists, labels and deletes only the files of the
+schemas it is given, while it reads references from every DataJoint
+schema on the server (see [Garbage Collection](garbage-collection.md) and
+[Clean Up Object Storage](../../how-to/garbage-collection.md)).
 
 **Changing prefixes on a store that already holds data** is not recommended:
 existing objects remain readable (each row's metadata records its full
-path), but garbage collection scans only the currently configured sections —
-objects under a previous prefix are not reclamation candidates until the
-setting is restored — and hash deduplication will not match content stored
-under the old prefix. Schema-addressed objects written by DataJoint 2.3.0
-and earlier live at root-level `{schema}/...` paths; garbage collection
-lists both layouts.
+path), but garbage collection lists only the currently configured sections,
+so files under a former `hash_prefix` or `schema_prefix` are never collected
+in 2.4, and hash deduplication will not match content stored under the old
+prefix. Schema-addressed objects written by DataJoint 2.3.0 and earlier live
+at root-level `{schema}/...` paths; garbage collection lists them only when
+the store's `schema_prefix` is `""` (see
+[Sections and units (root-level layout)](garbage-collection.md#sections-and-units)).
+With the default `schema_prefix`, these objects are never collected.
 
 **Example with custom prefixes:**
 
@@ -237,6 +240,17 @@ class Recording(dj.Manual):
     backup       : <blob@archive>       # Long-term storage
     """
 ```
+
+### Garbage Collection Settings
+
+!!! version-added "New in 2.4"
+    Garbage collection labels unreferenced files and deletes them only after a grace period. See [Garbage Collection](garbage-collection.md).
+
+| Setting | Environment Variable | Default | Description |
+|---------|---------------------|---------|-------------|
+| `gc.grace_seconds` | `DJ_GC_GRACE_SECONDS` | `604800` (7 days) | Default grace period for `purge()` and `collect()`, and the age at which a temporary file left by an interrupted local-store write counts as abandoned |
+
+The setting applies to every store. The grace period must exceed the longest write to the store, from the start of the transaction that writes a row to its commit.
 
 ## Secret Management
 
@@ -500,6 +514,9 @@ When a partition pattern is configured:
 3. If no: use normal structure (no partitioning for this table)
 
 This allows a single `partition_pattern` to apply to multiple tables, with automatic fallback for tables lacking partition attributes.
+
+!!! note "Partitioned objects are not collected in 2.4"
+    Garbage collection does not list objects stored under a `partition_pattern`, so it never deletes them. The partition path comes before the schema name, at a depth that varies by table, so a collector cannot list one schema's partitioned objects on their own. Files that partitioned rows no longer reference stay in the store.
 
 **Path collision prevention:**
 

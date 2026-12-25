@@ -122,7 +122,7 @@ collector = dj.gc.GarbageCollector(my_schema)
 stats = collector.collect()
 print(f"{stats['hash_paths_orphaned'] + stats['schema_paths_orphaned']} orphaned items")
 
-# Remove orphaned items
+# Label orphaned items; delete those labeled longer than the grace period
 stats = collector.collect(dry_run=False)
 ```
 
@@ -134,7 +134,7 @@ Check object store size:
 
 ```python
 # Get store configuration
-spec = dj.config.get_object_store_spec()
+spec = dj.config.get_store_spec()
 
 # For S3/MinIO, use boto3 or similar
 # For filesystem, use standard tools

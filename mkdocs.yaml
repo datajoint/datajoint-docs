@@ -136,6 +136,7 @@ nav:
               - Job Metadata: reference/specs/job-metadata.md
               - Entry Provenance: reference/specs/boundary-provenance.md
               - Object Store Configuration: reference/specs/object-store-configuration.md
+              - Garbage Collection: reference/specs/garbage-collection.md
           - Deployment:
               - Deployment Operations: reference/specs/deploy-operations.md
       - Instance & Thread Safety:

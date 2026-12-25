@@ -30,7 +30,7 @@ pip install datajoint[postgres]
 # For cloud storage backends
 pip install datajoint[s3]    # AWS S3
 pip install datajoint[gcs]   # Google Cloud Storage
-pip install datajoint[azure] # Azure Blob Storage
+pip install datajoint[azure] # Azure Blob Storage (adlfs 2026.2 or later)
 ```
 
 !!! note "Upgrading from 0.14.x?"
