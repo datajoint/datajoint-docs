@@ -177,10 +177,8 @@ reproducible.
 its `_prov`, and reports nothing, even when the new values differ. Use it only when the
 new row is certain to equal the stored one.
 
-**Replace.** `insert1(row, replace=True)` overwrites the stored row with the same primary
-key, which gets a new `_prov`. It is an exceptional correction, like `update1()`. It is
-refused if any other row references the stored row, such as the `Refine` row computed
-from an `Estimate`. Use it only to correct a row that nothing has been computed from.
+To correct a stored row that is known to be wrong, delete it outside `make()` and run the
+job again, as the next section shows.
 
 ## Clean up after deleting a job's rows
 

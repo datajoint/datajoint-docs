@@ -44,10 +44,14 @@ Subject.insert(df)
 # Skip rows with existing primary keys
 Subject.insert(rows, skip_duplicates=True)
 
-# Overwrite the row with the same primary key: an exceptional correction, like update1();
-# refused when other rows reference it
-Subject.insert(rows, replace=True)
+# To correct a stored row, delete it and insert the new one, in one transaction
+with schema.connection.transaction:
+    (Subject & key).delete_quick()
+    Subject.insert1(row)
 ```
+
+`delete_quick()` refuses a row that other rows reference; to correct such a row, delete it
+together with what depends on it, using `delete()`, and insert again.
 
 ## Ignore Extra Fields
 
@@ -144,7 +148,6 @@ For multi-GB arrays, Zarr stores, HDF5 files, or any object too large to hold in
 | Option | Default | Description |
 |--------|---------|-------------|
 | `skip_duplicates` | `False` | Skip rows with existing keys |
-| `replace` | `False` | Overwrite the row with the same primary key; for corrections only |
 | `ignore_extra_fields` | `False` | Ignore unknown fields |
 
 ## Best Practices
