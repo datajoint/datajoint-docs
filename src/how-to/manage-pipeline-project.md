@@ -193,22 +193,6 @@ Multi-user database access requires:
 4. **Role hierarchy** — Admin, developer, analyst, viewer
 5. **Audit trail** — Who modified what and when
 
-### Basic MySQL Grants
-
-```sql
--- Create user
-CREATE USER 'alice'@'%' IDENTIFIED BY 'password';
-
--- Grant read-only on specific schema
-GRANT SELECT ON ephys.* TO 'alice'@'%';
-
--- Grant read-write on specific schema
-GRANT SELECT, INSERT, UPDATE, DELETE ON analysis.* TO 'alice'@'%';
-
--- Grant full access (developers)
-GRANT ALL PRIVILEGES ON my_pipeline_*.* TO 'bob'@'%';
-```
-
 ### Role-Based Access Patterns
 
 | Role | Permissions | Typical Use |

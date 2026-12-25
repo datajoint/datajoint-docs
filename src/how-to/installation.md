@@ -225,17 +225,8 @@ dj.config['database.use_tls'] = False
 
 ### Permission denied
 
-Ensure your database user has appropriate privileges:
-
-```sql
--- MySQL
-GRANT ALL PRIVILEGES ON `your_schema%`.* TO 'username'@'%';
-```
-
-```sql
--- PostgreSQL
-GRANT ALL PRIVILEGES ON DATABASE my_db TO username;
-```
+Your database account cannot reach the database or schema. Ask the administrator of your
+database server for access to the pipeline's database.
 
 ### `dj.Diagram` raises `FileNotFoundError`
 
