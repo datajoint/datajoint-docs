@@ -182,9 +182,9 @@ Attributes with names starting with an underscore (`_`) are **hidden**. The hidd
 
 ```text
 DataJointError: Attribute name in line "_hidden: bool" starts with an underscore.
-Names with leading underscore are reserved for platform-managed columns
-(e.g. _job_start_time, _singleton). Use a regular attribute name; if you
-need to control visibility at the call site, use proj().
+Names with a leading underscore are reserved for hidden attributes that
+DataJoint maintains (e.g. _job_start_time, _singleton). Use a name without
+a leading underscore. To read a hidden attribute, use Table.unhide().
 ```
 
 **Platform-managed hidden attributes** are added automatically when DataJoint declares certain table types. Users do not write these in the definition; the framework writes them in the same DataJoint notation and compiles them through the same path, once the user's lines are parsed.
@@ -196,12 +196,13 @@ need to control visibility at the call site, use proj().
 | `_job_version` | `Computed`, `Imported` | Library version that produced the row |
 | `_prov` | `Manual` | [Extrinsic provenance](boundary-provenance.md) for a row that entered from outside |
 | `_singleton` | Tables that declare no primary key | Implementation detail of the singleton pattern |
+| `_<parent>`, such as `_settings` | Tables that reference a singleton table (`-> Settings`) | Holds the reference to the singleton's one row |
 
-Part tables receive none of them, and neither do DataJoint's own system tables — the job queue and the lineage registry — because each slot is granted by matching its tier, not by excluding the others' prefixes.
+Part tables receive no `_job_*` or `_prov` attribute, and neither do DataJoint's own system tables — the job queue and the lineage registry — because each slot is granted by matching its tier, not by excluding the others' prefixes.
 
 DataJoint internals write these values; `insert` and `update1` reject them. `_job_*` is written by raw `UPDATE` after `make()` returns, `_prov` on the insert path, `_singleton` by its default. They are filtered out of every public API surface so they don't clutter joins, fetches, or displays.
 
-**Behavior.** The filter is implemented in `Heading.attributes`, which all visible code paths consume; raw SQL strings bypass it.
+**Behavior.** The filter is implemented in `Heading.attributes`, which all visible code paths consume; condition strings and raw SQL bypass it. `Table.unhide()` makes hidden attributes visible; the full rules are in [Hidden Attributes](hidden-attributes.md).
 
 | Context | Hidden attributes |
 |---------|-------------------|
@@ -209,19 +210,18 @@ DataJoint internals write these values; `insert` and `update1` reject them. `_jo
 | `heading._attributes` (internal) | Included |
 | Table display / `repr` / `_repr_html_` | Excluded |
 | `fetch()`, `fetch1()`, `to_dicts()`, `to_pandas()` (default) | Excluded |
-| `fetch("_name")` / `fetch1("_name")` (explicit) | Rejected (`Attribute not found`) — use raw SQL via `conn.query(...)` |
-| `proj("_name")` (explicit) | Rejected (same reason) |
+| `fetch("_name")` / `fetch1("_name")` (explicit) | Rejected; read it from `Table.unhide("_name")` |
+| `proj("_name")` (explicit) | Rejected; project `Table.unhide("_name")` instead |
 | Natural-join namesake matching | Excluded |
-| Dict restriction `Table & {"_name": value}` | Silently ignored |
+| Dict restriction `Table & {"_name": value}` | Rejected with `DataJointError` that points to `unhide` |
 | String restriction `Table & "_name = ..."` | Included (passes to SQL) |
-| `Top(order_by="_name")` | Allowed (passes through to SQL `ORDER BY`; no heading validation) |
-| `insert()`, `insert1()` | Rejected — ``KeyError("`_name` is not in the table heading")`` |
-| `update1()` | Rejected — ``DataJointError("Attribute `_name` not found.")`` |
-| `insert(..., ignore_extra_fields=True)` | Silently dropped (key not written) |
+| `order_by="_name"`, in a fetch method or `dj.Top` | Rejected with `DataJointError` that points to `unhide` |
+| `insert()`, `insert1()`, `update1()` | Rejected with `DataJointError`: DataJoint maintains hidden attributes, and these never write them |
+| `insert(..., ignore_extra_fields=True)` | Skipped (key not written) |
 | `describe()` / reverse-engineered definition | Excluded |
 | `unique index (..., _name)` | Allowed |
 
-**Why users can't declare them.** Allowing user-defined hidden attributes would expose a feature with no public-API write path (`insert`/`update1` reject the keys; `ignore_extra_fields=True` drops them silently), no `describe()` round-trip (the regenerated definition would be missing the column), and silent filtering on dict restrictions. The cases users typically reach for hidden attributes — most commonly an index-backing derived column — are better served by a regular attribute.
+**Why users can't declare them.** Allowing user-defined hidden attributes would expose a feature with no public-API write path (`insert`/`update1` reject the keys; `ignore_extra_fields=True` drops them silently), and no `describe()` round-trip (the regenerated definition would be missing the column). The cases users typically reach for hidden attributes — most commonly an index-backing derived column — are better served by a regular attribute.
 
 **Inspecting platform-managed hidden columns:**
 
@@ -229,25 +229,15 @@ DataJoint internals write these values; `insert` and `update1` reject them. `_jo
 # Default fetch — hidden columns excluded
 results = MyTable.to_dicts()
 
-# To inspect platform-managed hidden columns, query raw SQL.
-# The public API (fetch / proj) intentionally rejects them.
-conn = MyTable.connection
-rows = conn.query(
-    f"SELECT _job_start_time, _job_duration, _job_version "
-    f"FROM {MyTable.full_table_name}"
-).fetchall()
+# Unhide to read them
+rows = MyTable.unhide("_job_start_time", "_job_duration", "_job_version").to_dicts()
 
-# String restriction works (passes through to SQL)
-MyTable & "_job_start_time > '2024-01-01'"
+# Restrict by one on the unhidden table
+MyTable.unhide("_job_start_time") & {"_job_start_time": some_date}
 
-# Dict restriction is silently dropped — does NOT filter
-MyTable & {'_job_start_time': some_date}   # ⚠ ignored
+# A dict restriction on the table itself raises and points to unhide
+MyTable & {"_job_start_time": some_date}   # DataJointError
 ```
-
-A supported accessor is planned for 2.4, covering the job-metadata attributes
-and `_prov` together
-([datajoint-python#1562](https://github.com/datajoint/datajoint-python/issues/1562)).
-Until then, raw SQL is the only way to read one back.
 
 **Use a regular attribute instead.** When you want a column that's part of the schema-level contract (backing an index, storing a derived value, etc.) but isn't featured in default displays, declare it as a regular attribute and use `proj()` at the call site if you want to omit it from a particular query result. For example, a hash column backing a unique index:
 

@@ -120,6 +120,7 @@ nav:
               - Semantic Matching: reference/specs/semantic-matching.md
               - Primary Keys: reference/specs/primary-keys.md
               - Fetch API: reference/specs/fetch-api.md
+              - Hidden Attributes: reference/specs/hidden-attributes.md
               - Diagram: reference/specs/diagram.md
           - Type System:
               - Types: reference/specs/type-system.md
