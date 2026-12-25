@@ -136,7 +136,8 @@ with dj.conn().transaction:
 ```
 
 `delete_quick()` refuses a row that other rows reference; `delete()` removes it together
-with the rows that depend on it ([4.2](#42-cascade-behavior)).
+with the rows that depend on it ([4.2](#42-cascade-behavior)). Inside a transaction, preview
+with `(Subject & key).cascade().counts()`, then call `(Subject & key).delete(prompt=False)`.
 
 !!! version-changed "Removed in 2.4"
     `insert(replace=True)` was removed. `insert`, `insert1`, and `insert_dataframe` raise `DataJointError` when given `replace=True`, before anything is written.

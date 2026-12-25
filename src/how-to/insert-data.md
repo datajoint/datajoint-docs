@@ -51,7 +51,9 @@ with schema.connection.transaction:
 ```
 
 `delete_quick()` refuses a row that other rows reference; to correct such a row, delete it
-together with what depends on it, using `delete()`, and insert again.
+together with what depends on it, using `delete()`, and insert again. Inside a transaction,
+preview with `(Subject & key).cascade().counts()`, then call
+`(Subject & key).delete(prompt=False)`.
 
 ## Ignore Extra Fields
 
