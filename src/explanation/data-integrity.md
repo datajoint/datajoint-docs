@@ -171,15 +171,15 @@ reaching the part through another of its parents, extends by default
 `part_integrity="enforce"`, such a delete is refused before anything is
 deleted.
 
+!!! version-changed "Changed in 2.4"
+    The default `part_integrity` is `"cascade"`. Through 2.3, it was
+    `"enforce"`.
+
 !!! version-changed "Changed in 2.3.7"
     Through 2.3.6, the `"enforce"` check, then the default, compared tables
     rather than rows, and ran after the deletes: a cascade that also deleted
     other rows of the master table could remove part rows and leave their
     master.
-
-!!! version-changed "Changed in 2.4"
-    The default `part_integrity` is `"cascade"`. Through 2.3, it was
-    `"enforce"`.
 
 See [Master-Part](../reference/specs/master-part.md) and the
 [`part_integrity` modes](../reference/specs/cascade.md#part_integrity-modes).
