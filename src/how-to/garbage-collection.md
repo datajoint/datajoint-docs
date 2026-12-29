@@ -276,6 +276,7 @@ dry run to see the list, fix the cause, and run again.
 | A row names a store that is not in the configuration | Add that store to the collector's configuration, with the same location the writers use |
 | A stored value cannot be parsed by its codec | Install the codec plugin the table uses; fix or delete the row |
 | The connection reaches a read replica | Connect the collector to the primary server |
+| On MySQL, the collector cannot read every schema on the server (`the reference scan cannot read every schema on the server`) | Run the collector on a connection that can read every schema; `reference_schemas` does not avoid this error |
 | The store cannot be listed | Check the store's credentials and network access |
 
 **Which schemas are read.** The scan reads references from every DataJoint schema on
