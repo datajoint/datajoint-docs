@@ -309,17 +309,28 @@ collection keeps its schedule.
 ## Handle Delete Errors
 
 A deletion that the store refuses is counted in `errors` and listed in
-`delete_errors`. The item keeps its label, marked as an interrupted deletion
-(`claimed` in `status()`), and the next run retries it after the settle time. A write
-that brings the same contents waits the settle time too, then uploads the file again if
-it is gone.
+`delete_errors`. The item keeps its label, and the next run retries it. Whether the
+label is also marked as an interrupted deletion (`claimed` in `status()`) depends on how
+many files the item has:
 
-A delete call that is still running after the settle time is reported the same way,
-but only once it ends: until then purge keeps the item locked, so the delete cannot
-land after a write has found the file. A delete call that never returns stalls the
-run, and writes of that item wait 15 minutes (three times the settle time) for it and
-then fail. If the collector loses its database connection while it deletes, purge
-raises and the run stops; the next run deletes any of the item's files left.
+- **One file**, such as a hash-addressed file: when the store refuses with a permission
+  error, the label is not marked. The next run and any write of the same contents go
+  ahead without waiting.
+- **Several files**, such as a folder object: some files may already be gone, so the
+  label is marked. The next run waits the settle time before it retries, and an insert
+  that references the object raises.
+
+Any other failed delete call, such as one cut off by a network error, also marks the
+label, whatever the number of files. A write that brings the same contents then waits the
+settle time and uploads the file again if it is gone.
+
+A delete call that is still running after the settle time is reported as an error and
+its label is marked too, but only once it ends: until then purge keeps the item locked,
+so the delete cannot land after a write has found the file. A delete call that never
+returns stalls the run, and writes of that item wait 15 minutes (three times the settle
+time) for it and then fail. If the collector loses its database connection while it
+deletes, purge raises and the run stops; the next run deletes any of the item's files
+left.
 
 An expired label of an item that has no file left in the store, such as one left by a
 purge that stopped after its last delete, is counted in `missing`. Unless another store
