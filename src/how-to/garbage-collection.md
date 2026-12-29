@@ -276,7 +276,7 @@ dry run to see the list, fix the cause, and run again.
 | A row names a store that is not in the configuration | Add that store to the collector's configuration, with the same location the writers use |
 | A stored value cannot be parsed by its codec | Install the codec plugin the table uses; fix or delete the row |
 | The connection reaches a read replica | Connect the collector to the primary server |
-| On MySQL, the collector cannot read every schema on the server (`the reference scan cannot read every schema on the server`) | Run the collector on a connection that can read every schema; `reference_schemas` does not avoid this error |
+| On MySQL, the collector cannot read the whole server (`the reference scan cannot read every schema on the server`) | Run the collector on a connection that can read the whole server. Access to each schema one by one is not enough, and `reference_schemas` does not avoid this error |
 | The store cannot be listed | Check the store's credentials and network access |
 
 **Which schemas are read.** The scan reads references from every DataJoint schema on
@@ -314,9 +314,10 @@ A deletion that the store refuses is counted in `errors` and listed in
 label is also marked as an interrupted deletion (`claimed` in `status()`) depends on how
 many files the item has:
 
-- **One file**, such as a hash-addressed file: when the store refuses with a permission
-  error, the label is not marked. The next run and any write of the same contents go
-  ahead without waiting.
+- **One file**, such as a hash-addressed file: when the store refuses with Python's
+  `PermissionError`, as `file` and `s3` stores do, the label is not marked. The next run
+  and any write of the same contents go ahead without waiting. `gcs` and `azure` stores
+  report a refusal as another error, which marks the label.
 - **Several files**, such as a folder object: some files may already be gone, so the
   label is marked. The next run waits the settle time before it retries, and an insert
   that references the object raises.
