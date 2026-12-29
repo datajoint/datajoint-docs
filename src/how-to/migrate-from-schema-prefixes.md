@@ -31,14 +31,18 @@ names `subject`, and the configuration says which project it belongs to.
   one project.
 - **Give each project its own object store.** Each project has one pipeline code repository, one
   database, and one object store. With plain schema names, two projects that both have a
-  `subject` schema write under the same `_hash/subject/` folder, and garbage collection for one
-  project removes the files there that its own rows do not refer to, including the other
-  project's files. If projects on the shared server wrote to one store `location`, give each
-  project its own `location` (or bucket) in its store settings; step 1 covers moving the files.
+  `subject` schema write under the same `_hash/subject/` and `_schema/subject/` folders, and
+  garbage collection for one project removes the files there that its own rows do not refer to,
+  including the other project's files. If projects on the shared server wrote to one store
+  `location`, give each project its own `location` (or bucket) in its store settings; step 1
+  covers moving the files.
   See [Configure Object Storage](configure-storage.md).
 - **On PostgreSQL, upgrade to DataJoint 2.4 first.** Step 3 runs `schema.rebuild_lineage()`,
   which works on PostgreSQL from 2.4.
-- **Stop the pipeline.** Pause `populate()` workers and inserts until the checks in step 4 pass.
+- **Stop the pipeline.** Before you copy the schemas, stop every `populate()` worker and every
+  notebook or script that inserts data, and keep them stopped until the checks in step 4 pass. A
+  worker left on the old configuration keeps writing to the old schemas without an error, and
+  those rows never reach the new database.
 - **Back up** the project's schemas and stores; see [Backup and Restore](backup-restore.md).
 
 ## Step 1: Move the Schemas
@@ -47,9 +51,39 @@ Copy each schema of the project to the new database or server with the database'
 and restore tools, giving each schema its name without the prefix. Copy every table in the
 schema, including DataJoint's hidden tables, whose names start with `~`.
 
-Foreign keys between schemas name the parent schema, as in
+### PostgreSQL
+
+Dump all of the project's schemas together, with one `-n` for each schema, and restore the dump
+into the project's new, empty database:
+
+```bash
+pg_dump -h db.example.com -U user -Fc \
+    -n myproject_subject -n myproject_session -n myproject_ephys \
+    -f myproject.dump shared_db
+
+pg_restore -h db.example.com -U user --exit-on-error -d myproject myproject.dump
+```
+
+Then connect to the new database, for example with `psql -h db.example.com -U user -d myproject`,
+and rename each schema:
+
+```sql
+ALTER SCHEMA "myproject_subject" RENAME TO "subject";
+ALTER SCHEMA "myproject_session" RENAME TO "session";
+ALTER SCHEMA "myproject_ephys" RENAME TO "ephys";
+```
+
+Foreign keys, `enum` types and jobs tables follow the rename, so the dump needs no editing. The
+lineage records do not: they are text that still names the old schemas until
+[step 3](#step-3-rebuild-lineage).
+
+### MySQL
+
+Foreign keys between schemas name the parent schema in the dump, as in
 `REFERENCES myproject_subject.subject`. These references must use the new names too, so that
 `ephys` refers to `subject`, not to `myproject_subject`.
+
+### Stored Files
 
 Each row records the path of its file relative to the store's `location`, and a read joins that
 path to the store's current bucket and `location`. If the project keeps its store `location`,
@@ -58,6 +92,20 @@ bucket, copy its files there first, keeping the same paths under the new `locati
 then change the store settings. Otherwise the moved schemas cannot read the files written before
 the move. When several projects shared one `location`, one of them can keep it while the others
 copy their files to new ones.
+
+The files to copy are in the folders named after the project's old schemas. For the schema
+`myproject_subject`, with the default store settings, they are:
+
+- `_hash/myproject_subject/`, for `<blob@>` and `<attach@>`;
+- `_schema/myproject_subject/`, for `<object@>` and `<npy@>`. If the store sets a
+  `partition_pattern`, this folder is inside the partition folders, as in
+  `_schema/subject_id=1/myproject_subject/`;
+- `myproject_subject/` at the top of the store, for objects written by DataJoint 2.3.0 and
+  earlier.
+
+Keep the old folder names, because the rows record them. Also copy the files that the project's
+`<filepath@>` attributes refer to; the project chose where those are. Folders named after other
+projects' schemas stay behind.
 
 Garbage collection of a moved schema looks only under the new schema name, so it does not
 reclaim files written under the old name.
@@ -165,6 +213,9 @@ all of the project's schemas, under the new names:
 (Subject & {'subject_id': 1}).cascade().counts()
 # {'"subject"."subject"': 1, '"session"."session"': 1, '"ephys"."__recording"': 1}
 ```
+
+This is the output on PostgreSQL. On MySQL, the table names are quoted with backticks instead of
+double quotes.
 
 See [Inspecting Cascade Before Deleting](delete-data.md#inspecting-cascade-before-deleting).
 
