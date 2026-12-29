@@ -225,8 +225,8 @@ dj.config['database.use_tls'] = False
 
 ### Permission denied
 
-Your database account cannot reach the database or schema. Ask the administrator of your
-database server for access to the pipeline's database.
+Your database account does not have access to the database or schema. Ask the administrator of
+your database server for access to the pipeline's database.
 
 ### `dj.Diagram` raises `FileNotFoundError`
 
