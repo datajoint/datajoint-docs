@@ -680,19 +680,16 @@ The delete decides nothing about entity integrity that the cascade has not alrea
 
 ##### Indexing forms
 
-| Form | Returns |
-|---|---|
-| `self.upstream[X]` | `X`, with no restriction |
-| `self.upstream[X, key]` | the rows of `X` that the rows `key` names, through the foreign keys of `T` and of its parts, depend on: the rows of `X` in their upward expansion |
+`self.upstream[X, key]` returns the rows of `X` that the rows `key` names, through the foreign keys of `T` and of its parts, depend on: the rows of `X` in their upward expansion. The key is required: `self.upstream[X]` raises `DataJointError`.
 
 `X` may be:
 
 - **a table class**, such as `Session`, or a table object with no restriction, such as `Session()`. A restricted table, such as `Session & key`, is refused with `DataJointError`: the restriction comes from `key`;
 - **an attribute name**, a `str` such as `"session_date"`. It names the one table of `C` where that attribute originates: the table that declares it itself, not one that inherits it through a foreign key. The table is found from the attribute lineage that the library records ([Semantic Matching](semantic-matching.md)). For an attribute without a lineage record, such as a secondary attribute that no foreign key supplies, or any attribute of a schema without lineage records, it is the table whose heading has the attribute and none of whose foreign keys supplies it. When no table of `C` declares the attribute, the call raises `DataJointError` that says so. When more than one does, it raises `DataJointError` that lists them.
 
-The result is an instance of the user's class for `X` when that class can be found, and otherwise a `FreeTable`. It is a query expression like any other: every fetch method works on it (`fetch1()`, `fetch()`, `to_dicts()`, `to_arrays()`, `to_pandas()`, `keys()`, iteration, `len()`), and so does every query operator. Neither form assumes one row, and neither raises for an empty result: `self.upstream[X, key]` selects whatever rows `key` reaches, possibly none, and a fetch reports an empty result as it does for any query.
+The result is an instance of the user's class for `X` when that class can be found, and otherwise a `FreeTable`. It is a query expression like any other: every fetch method works on it (`fetch1()`, `fetch()`, `to_dicts()`, `to_arrays()`, `to_pandas()`, `keys()`, iteration, `len()`), and so does every query operator. It does not assume one row, and does not raise for an empty result: `self.upstream[X, key]` selects whatever rows `key` reaches, possibly none, and a fetch reports an empty result as it does for any query.
 
-Both forms raise `DataJointError` for `T` and its parts, which `make()` writes, and for a table outside `C`.
+Indexing raises `DataJointError` for `T` and its parts, which `make()` writes, and for a table outside `C`.
 
 ##### Keyed reads
 
@@ -712,7 +709,7 @@ In words: take the rows that `key` names through the references it gives, and re
 
 **Errors.** A keyed read raises `DataJointError` only for reasons that depend on the schema and on which attributes `key` gives, never on the rows:
 
-- `X` is `T` or one of its parts, or a table outside `C`, as for `self.upstream[X]`;
+- `X` is `T` or one of its parts, or a table outside `C`;
 - `key` gives no reference in full: the error names each reference of `T` and of its parts, and its attributes;
 - `X` is in `C` but not in the expansion of the references that `key` gives: the error names the references that `key` gives, the references whose expansion would reach `X` with the attributes `key` lacks, such as the secondary reference that `make()` chose and did not add to `key`, and the call to write, such as `self.upstream[X, {**key, "model_name": ...}]`.
 
@@ -837,14 +834,14 @@ If `Protocol` had a second part, `Calibration`, that also references `Device`, `
 
 `self.upstream` makes the reads of a `make()` easy to write and to inspect; it does not check them. A `make()` reads only from its row's upstream cone ([contract rule 3](autopopulate.md#43-the-make-reproducibility-contract)) when its code meets these conditions:
 
-1. Every table it reads is read through an expression that `self.upstream[X, key]` returned, with `key` the key of the call, possibly extended with the values the new row or its parts store in their secondary foreign keys, or narrowed to the attributes of some of its references. Such expressions may be combined with each other by the query operators, and restricted by dicts, by lists of dicts, and by strings that name only their own attributes and literal values. A table that `self.upstream[X]` returned without a key is read only restricted by such an expression. No other table, restricted table, or query expression is read: not `T` or its parts, not `T.key_source`, not `self.upstream[X]` alone, and no SQL sent through the connection.
+1. Every table it reads is read through an expression that `self.upstream[X, key]` returned, with `key` the key of the call, possibly extended with the values the new row or its parts store in their secondary foreign keys, or narrowed to the attributes of some of its references. Such expressions may be combined with each other by the query operators, and restricted by dicts, by lists of dicts, and by strings that name only their own attributes and literal values. A table `X` of the cone may also be read restricted by such an expression, as in `X & self.upstream[Y, key]`. No other table, restricted table, or query expression is read: not `T` or its parts, not `T.key_source`, not a table of the cone alone, and no SQL sent through the connection.
 2. A value stored in a secondary foreign key is computed, copied from a row already read, or chosen among rows already read; reading above it uses that stored value in `key`.
 3. It deletes no row of a table upstream of `T` ([contract rule 6](autopopulate.md#43-the-make-reproducibility-contract)).
 
 **Vanished parents.** If a row that the key references through a foreign key of `T`'s primary key no longer exists when `make()` runs, because another session deleted it after the key was reserved, `populate()` skips the job: it records no error, and the job does not get the `ignore` status ([Stale and orphaned jobs](autopopulate.md#124-stale-and-orphaned-jobs)). In a tripartite `make()`, this check is made again before the second run of `make_fetch`. It is a check of `populate()`, not of `self.upstream`.
 
 !!! version-changed "Changed in 2.4"
-    Through 2.3.7, `self.upstream` was `Diagram.trace(self & key)`, available only inside `make()`: it was built from the foreign keys of the primary key only, and `self.upstream[X]` came with the key already applied, because the engine copied the key's condition upward, which is not sound in general (see [R1, up](#up-from-a-child-to-a-parent)). In 2.4, `self.upstream` is the cone of `T` as a set of tables, secondary dependencies and the parts of upstream masters included, and does not depend on the key. `self.upstream[X]` returns `X` without restriction; code that read `self.upstream[X].fetch1()` reads `self.upstream[X, key].fetch1()`. A keyed read is the upward expansion of the rows that the key names through the foreign keys of `T` and of its parts, so it reaches every table of the cone above those references, the parts of upstream masters and the tables above them included.
+    Through 2.3.7, `self.upstream` was `Diagram.trace(self & key)`, available only inside `make()`: it was built from the foreign keys of the primary key only, and `self.upstream[X]` came with the key already applied, because the engine copied the key's condition upward, which is not sound in general (see [R1, up](#up-from-a-child-to-a-parent)). In 2.4, `self.upstream` is the cone of `T` as a set of tables, secondary dependencies and the parts of upstream masters included, and does not depend on the key. `self.upstream[X]` raises, with a message that names the new form; code that read `self.upstream[X].fetch1()` reads `self.upstream[X, key].fetch1()`. A keyed read is the upward expansion of the rows that the key names through the foreign keys of `T` and of its parts, so it reaches every table of the cone above those references, the parts of upstream masters and the tables above them included.
 
 ### Derived results
 

@@ -214,20 +214,17 @@ trace[EphysSource]         # the source that produced recording 1
 `T` and its own parts are not in the cone: `make()` writes them. The cone depends only on the schema, not on a key, so `self.upstream` is built on first access, by loading the schemas upstream of `T`, and works anywhere: inside `make()`, in each phase of a tripartite `make()`, and outside `make()`, for example at the prompt, to try the queries a `make()` will issue. It never checks whether a key or a row lies upstream of anything, and indexing it reads nothing from the database.
 
 !!! version-changed "Changed in 2.4"
-    Through 2.3.7, `self.upstream` was `Diagram.trace(self & key)`, available only inside `make()`: built from the foreign keys of the primary key only, with the key already applied, so `self.upstream[T]` returned `T` restricted to the key. From 2.4, `self.upstream` is the cone as a set of tables, secondary dependencies and the parts of upstream masters included, and `self.upstream[T]` returns `T` without restriction. Code that read `self.upstream[T].fetch1(...)` reads `self.upstream[T, key].fetch1(...)`.
+    Through 2.3.7, `self.upstream` was `Diagram.trace(self & key)`, available only inside `make()`: built from the foreign keys of the primary key only, with the key already applied, so `self.upstream[T]` returned `T` restricted to the key. From 2.4, `self.upstream` is the cone as a set of tables, secondary dependencies and the parts of upstream masters included, and the key is given with each read. `self.upstream[T]` raises, with a message that names the new form: code that read `self.upstream[T].fetch1(...)` reads `self.upstream[T, key].fetch1(...)`.
 
 ### Indexing
 
-| Form | Returns |
-|---|---|
-| `self.upstream[X]` | `X`, with no restriction |
-| `self.upstream[X, key]` | the rows of `X` in the upward expansion of the rows that `key` names through the foreign keys of `T` and of its parts |
+`self.upstream[X, key]` returns the rows of `X` in the upward expansion of the rows that `key` names through the foreign keys of `T` and of its parts. The key is required: `self.upstream[X]` raises `DataJointError`.
 
 `X` is a table class, a table object with no restriction, or an attribute name; a restricted table is refused. An attribute name, such as `"session_date"`, names the one table of the cone that declares that attribute itself, rather than inheriting it through a foreign key; the library finds it from the attribute lineage it records ([Semantic Matching](semantic-matching.md)), and, for an attribute without a lineage record, from the foreign keys of each table that has it. When no table of the cone declares the attribute, the call raises `DataJointError` that says so. When more than one does, it raises `DataJointError` that lists them.
 
-The result is an instance of the user's class for `X` when that class can be found, and otherwise a `FreeTable`: a query expression on which every query operator and every fetch method works (`fetch1`, `fetch`, `to_arrays`, `to_dicts`, `to_pandas`, `keys`). Neither form assumes one row, and neither raises for an empty result; the query is evaluated when it is fetched, and nothing is cached.
+The result is an instance of the user's class for `X` when that class can be found, and otherwise a `FreeTable`: a query expression on which every query operator and every fetch method works (`fetch1`, `fetch`, `to_arrays`, `to_dicts`, `to_pandas`, `keys`). It does not assume one row, and does not raise for an empty result; the query is evaluated when it is fetched, and nothing is cached.
 
-Both forms raise `DataJointError` for `T` and its parts, and for a table outside the cone.
+Indexing raises `DataJointError` for `T` and its parts, and for a table outside the cone.
 
 ### Keyed reads
 
@@ -407,7 +404,7 @@ Teams adopt the read surface incrementally:
 2. **Start using `self.upstream` in new `make()` implementations.** Reads become shorter; nothing else changes.
 3. **Migrate existing `make()` implementations** as opportunity allows. Replace `(Upstream & key).fetch(...)` with `self.upstream[Upstream, key].fetch(...)`. Where the key and the table share the attributes, the result is the same; where they do not, `self.upstream` follows the foreign keys and returns the rows the key reaches, where `Upstream & key` returned every row.
 
-In 2.4, traces include the parts of ancestor masters and the tables reached through them, and code that relied on `trace[T]` raising for such a table now receives its rows. `self.upstream[T]` returns `T` without restriction: code written for 2.3 as `self.upstream[T]` adds the key, `self.upstream[T, key]`.
+In 2.4, traces include the parts of ancestor masters and the tables reached through them, and code that relied on `trace[T]` raising for such a table now receives its rows. `self.upstream[T]` raises: code written for 2.3 as `self.upstream[T]` adds the key, `self.upstream[T, key]`.
 
 ## What is not in this specification
 

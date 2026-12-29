@@ -381,6 +381,9 @@ class Spectrum(dj.Computed):
 
 Construction is lazy — the SQL fires only when you access an ancestor and fetch. Outside `make()`, accessing `self.upstream` raises a clear error. It's a pure ergonomic win over `(Recording & key).fetch1(...)`, and it keeps the read inside the declared upstream — which is what makes the result reproducible. See the [make() reproducibility contract](../reference/specs/autopopulate.md#43-the-make-reproducibility-contract) for the full rule set.
 
+!!! version-changed "Changed in 2.4"
+    `self.upstream[T]` raises. Write `self.upstream[T, key]`, which returns the rows of `T` that the current key depends on.
+
 ### Adopting `self.upstream` incrementally
 
 1. Upgrade to 2.3 — the new APIs are available; existing code is unaffected.

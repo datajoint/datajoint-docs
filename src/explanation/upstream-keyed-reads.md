@@ -179,9 +179,7 @@ With the key of `make()` alone, `self.upstream[Probe, key]` raises: `Probe` is n
 missing `recording_idx`.
 
 **Why.** The master row and its part rows are inserted together as one entity, and the
-entity depends on everything its parts reference. The unkeyed form, `self.upstream[Probe]`,
-already includes the tables above the parts; counting the parts' references makes keyed
-reads cover the same tables.
+entity depends on everything its parts reference.
 
 ## A table that no given reference reaches
 
@@ -242,7 +240,7 @@ with the attributes the key lacks, and the call to write.
 model has not been added yet. An empty result would surface later as a confusing
 `fetch1()` failure, or not at all with `to_dicts()`. Only this structural case raises: a
 table that is reached but holds no row for the key returns an empty result. Code that loops
-over every upstream table can use `self.upstream[X]` or catch the error.
+over every upstream table can catch the error.
 
 ## A key in the referenced table's attribute names
 
@@ -466,8 +464,8 @@ written by hand, and some reads are clearer that way:
   `make()`, such as in browsing or reports.
 - **One of several rows.** Restrict a keyed read by a query or a dict, as in the two
   previous cases: `self.upstream[X, key] & condition`.
-- **The table without a key.** `self.upstream[X]` returns `X` unrestricted, for code that
-  restricts it itself or inspects the upstream tables.
+- **Every row of a table.** The key is required: `self.upstream[X]` raises. Use `X` itself,
+  outside `make()`.
 
 Whatever builds the query, what a `make()` may read is set by the
 [make() reproducibility contract](../reference/specs/autopopulate.md#43-the-make-reproducibility-contract);
