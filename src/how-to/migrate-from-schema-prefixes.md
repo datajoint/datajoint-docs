@@ -61,8 +61,11 @@ pg_dump -h db.example.com -U user -Fc \
     -n myproject_subject -n myproject_session -n myproject_ephys \
     -f myproject.dump shared_db
 
-pg_restore -h db.example.com -U user --exit-on-error -d myproject myproject.dump
+pg_restore -h db.example.com -U user --no-owner --exit-on-error -d myproject myproject.dump
 ```
+
+With `--no-owner`, the restored tables belong to the account that runs the restore. Without it,
+the restore can stop partway if other accounts created some of the tables.
 
 Then connect to the new database, for example with `psql -h db.example.com -U user -d myproject`,
 and rename each schema:
@@ -97,11 +100,13 @@ The files to copy are in the folders named after the project's old schemas. For 
 `myproject_subject`, with the default store settings, they are:
 
 - `_hash/myproject_subject/`, for `<blob@>` and `<attach@>`;
-- `_schema/myproject_subject/`, for `<object@>` and `<npy@>`. If the store sets a
-  `partition_pattern`, this folder is inside the partition folders, as in
-  `_schema/subject_id=1/myproject_subject/`;
+- `_schema/myproject_subject/`, for `<object@>` and `<npy@>`;
 - `myproject_subject/` at the top of the store, for objects written by DataJoint 2.3.0 and
   earlier.
+
+If the store sets a `partition_pattern`, the last two folders are inside the partition folders:
+`_schema/subject_id=1/myproject_subject/`, or `subject_id=1/myproject_subject/` for DataJoint
+2.3.0 and earlier.
 
 Keep the old folder names, because the rows record them. Also copy the files that the project's
 `<filepath@>` attributes refer to; the project chose where those are. Folders named after other
