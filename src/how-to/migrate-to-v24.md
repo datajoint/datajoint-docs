@@ -2,9 +2,9 @@
 
 Move a pipeline that runs on DataJoint 2.3.7 to 2.4.
 
-Existing tables and stored files need no conversion. The work is in the environment, the
-configuration, and the code: 2.4 changes some defaults, removes some calls, and changes what some
-queries and deletes return.
+Existing tables and stored files need no conversion, except the jobs tables, which you drop and
+declare again. The rest of the work is in the environment, the configuration, and the code: 2.4 changes
+some defaults, removes some calls, and changes what some queries and deletes return.
 
 This page covers the changes that most pipelines meet, in the order to work through them. The
 [2.4.0 release notes](https://github.com/datajoint/datajoint-python/releases/tag/v2.4.0) hold the
@@ -391,16 +391,62 @@ You do not have to rename the tiers in your own tables. The old names keep worki
 
 **Search for:** `reserve_jobs|\.jobs\b`
 
-**In 2.4:** raises `DataJointError` if the jobs table does not exist. Jobs tables are now declared
-together with their Ingest or Compute tables, not on first use. Run this once for each existing schema:
+**In 2.4:** using a jobs table that an earlier version declared raises `DataJointError`. The attributes
+of jobs tables now start with an underscore, so that the primary key of your table can have an attribute
+named `status`, `user`, or `pid`. Drop the jobs tables of each existing schema and declare them again:
 
 ```python
 # After
+for jobs in schema.jobs:
+    jobs.drop()
 schema.declare_jobs()
 ```
 
-If the error says that the jobs table has a different primary key, an earlier table of the same name
-left it. Remove it with the call that the error gives, then run `schema.declare_jobs()` again.
+Stop all workers first, those on 2.3 included. Your data is not affected: the next
+`populate(reserve_jobs=True)` or `jobs.refresh()` fills the jobs tables again. What is lost is the
+record of past errors, completed jobs, and ignored jobs. Ignored jobs would run again, so carry them
+over:
+
+```python
+ignored = {
+    jobs.full_table_name: (jobs & "status = 'ignore'").keys()
+    for jobs in schema.jobs
+    if "status" in jobs.heading.secondary_attributes  # not if your key has an attribute named status
+}
+
+for jobs in schema.jobs:
+    jobs.drop()
+schema.declare_jobs()
+
+for jobs in schema.jobs:
+    for key in ignored.get(jobs.full_table_name, []):
+        jobs.ignore(key)
+```
+
+`declare_jobs()` also declares the jobs tables that do not exist yet. In 2.4 they are declared together
+with their Ingest or Compute tables, not on first use.
+
+Then add the underscore wherever your code names these attributes. `status` is now `_status`, and the
+same holds for `priority`, `created_time`, `scheduled_time`, `reserved_time`, `completed_time`,
+`duration`, `error_message`, `error_stack`, `user`, `host`, `pid`, `connection_id`, and `version`:
+
+```python
+# Before
+SessionStats.jobs.errors.to_arrays("error_message")
+SessionStats.jobs & {"status": "error"}
+
+# After
+SessionStats.jobs.errors.to_arrays("_error_message")
+SessionStats.jobs & {"_status": "error"}
+```
+
+In a jobs table these attributes are visible, so you do not need `unhide()`.
+
+!!! warning
+
+    A dict restriction by an old name is ignored without an error, so
+    `(SessionStats.jobs & {"status": "error"}).delete()` would delete every job. Use the properties
+    `jobs.errors`, `jobs.pending`, and `jobs.ignored`, which have not changed.
 
 ### `insert(replace=True)`
 
@@ -840,11 +886,15 @@ with `database.name`, or its own MySQL server.
     dj.conn()
     ```
 
-3. **Declare the jobs tables** of every existing schema that uses `populate(reserve_jobs=True)`:
+3. **Drop the jobs tables and declare them again** in every existing schema, with all workers stopped.
+   To keep ignored jobs, see [Jobs tables](#jobs-tables):
 
     ```python
     for name in ["lab", "acquisition"]:  # your schemas
-        dj.Schema(name).declare_jobs()
+        schema = dj.Schema(name)
+        for jobs in schema.jobs:
+            jobs.drop()
+        schema.declare_jobs()
     ```
 
 4. **Preview your routine deletes** and compare the counts with what you expect:
