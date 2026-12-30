@@ -7,6 +7,7 @@ AutoPopulate is DataJoint's mechanism for automated computation. Tables that inh
 This specification covers:
 
 - The populate process and key source calculation
+- `key_scope`, which narrows the key source
 - Transaction management and atomicity
 - The `make()` method and tripartite pattern
 - Part tables in computed results
@@ -81,88 +82,202 @@ class Analysis(dj.Computed):
 
 ### 2.1 Definition
 
-The `key_source` property defines which entries should exist in the table—the complete set of primary keys that `make()` should be called with.
-
-This set is the table's **grain**—the combination of dimensions at which the computation is done. `make()` runs once per key, so a computed table operates at the grain of its `key_source`.
-
-### 2.2 Automatic Key Source
-
-By default, DataJoint automatically calculates `key_source` as the join of all tables referenced by foreign keys in the primary key:
+The `key_source` property defines which entries should exist in the table—the complete set of primary keys that `make()` should be called with. It is the default key source, narrowed by the table's `key_scope` if one is declared:
 
 ```python
-@schema
-class SpikeDetection(dj.Computed):
-    definition = """
-    -> Recording
-    -> DetectionMethod
-    ---
-    spike_times : <blob>
-    """
-    # Automatic key_source = Recording * DetectionMethod
+key_source = default_key_source & key_scope
 ```
 
-**Calculation rules:**
+- The **default key source** is the join of the primary keys of the tables that the primary key references. It follows from the table definition alone ([Section 2.2](#22-default-key-source)).
+- The **key scope** is an optional restriction of it, declared in the class ([Section 2.3](#23-key-scope)).
 
-1. Identify all foreign keys in the primary key section
-2. Join the referenced tables: `Parent1 * Parent2 * ...`
-3. Project to primary key attributes only
+The table's **grain**—the combination of dimensions at which the computation is done—is its primary key. `make()` runs once per key. A `key_scope` selects which keys are computed and never changes the grain.
 
-For a table with definition:
-```python
--> Session
--> Probe
--> SortingMethod
----
-units : <blob>
-```
+### 2.2 Default Key Source
 
-The automatic `key_source` is:
-```python
-Session * Probe * SortingMethod
-```
+<a id="22-automatic-key-source"></a>
 
-This produces all valid combinations of (session, probe, method) that could be computed.
+The default key source is the set of all primary keys that the table's foreign keys allow. DataJoint derives it from the table definition:
 
-### 2.3 Custom Key Source
+1. Take the foreign keys in the primary key, above the `---` line. The tables they reference are the **primary parents**.
+2. Project each primary parent to its primary key, renamed as in the foreign key: `Parent.proj()`.
+3. Join these projections.
 
-Override `key_source` to customize which entries to compute:
+For example:
 
 ```python
 @schema
 class QualityAnalysis(dj.Computed):
     definition = """
     -> Session
+    -> Method
+    ---
+    score : float64
+    -> Rater
+    """
+```
+
+The primary parents are `Session` and `Method`, so the default key source is:
+
+```python
+Session.proj() * Method.proj()
+```
+
+`Rater` is referenced below the `---` line and is not part of it.
+
+| Foreign keys in the primary key | Default key source | Keys |
+|---------------------------------|--------------------|------|
+| `-> Session` | `Session.proj()` | Every session |
+| `-> Session`<br>`-> Method` | `Session.proj() * Method.proj()` | Every session with every method |
+| `-> Session`<br>`-> Probe` | `Session.proj() * Probe.proj()` | If both keys contain `subject_id`: every session with every probe of the same subject |
+| `-> Session.proj(source_id='session_id')` | `Session.proj(source_id='session_id')` | Every session, under the new name |
+
+The default key source has these properties:
+
+- **It has only key attributes.** Its attributes are exactly the primary key of the table. Secondary attributes of the parents, such as the quality of a session, are not in it.
+- **It follows the data.** It is a query, not a stored list. Adding a session or a method adds keys.
+- **It includes computed keys.** Its contents do not depend on the rows already in the table. The keys still to be computed are the difference ([Section 2.4](#24-pending-entries)).
+
+### 2.3 Key Scope
+
+<a id="23-custom-key-source"></a>
+
+!!! version-added "New in 2.4"
+    `key_scope` replaces overriding `key_source`, which is deprecated ([Section 2.5](#25-overriding-key_source-deprecated)).
+
+Declare `key_scope` to compute only some of the default keys. It contains only the restriction, that is, what goes to the right of `&`:
+
+```python
+@schema
+class QualityAnalysis(dj.Computed):
+    definition = """
+    -> Session
+    -> Method
     ---
     score : float64
     """
 
-    @property
-    def key_source(self):
-        # Only process sessions marked as 'good'
-        return Session & "quality = 'good'"
+    # Only sessions marked as 'good'
+    key_scope = Session & "quality = 'good'"
+
+    def make(self, key):
+        ...
 ```
 
-**Common customizations:**
+The key source is then:
 
 ```python
-# Filter by condition
-@property
-def key_source(self):
-    return Session & "status = 'complete'"
-
-# Restrict to specific combinations
-@property
-def key_source(self):
-    return Recording * Method & "method_name != 'deprecated'"
-
-# Add complex logic
-@property
-def key_source(self):
-    # Only sessions with enough trials
-    good_sessions = dj.U('session_id').aggr(
-        Trial, n='count(*)') & 'n >= 100'
-    return Session & good_sessions
+(Session.proj() * Method.proj()) & (Session & "quality = 'good'")
 ```
+
+These are the keys whose session is among the good sessions, with every method. The scope names `Session` because `quality` is an attribute of `Session` and not of the default key source. A condition on a key attribute needs no table:
+
+```python
+key_scope = "method_name != 'deprecated'"
+```
+
+To restrict several parents, list the conditions in a `dj.AndList`:
+
+```python
+key_scope = dj.AndList([
+    Session & "quality = 'good'",
+    Method & "method_name != 'deprecated'",
+])
+```
+
+Each item restricts the key source on its own. Prefer the list to a join of the parents, such as `(Session & ...) * (Method & ...)`. A join also matches the parents to each other on the secondary attributes they share. If both reference `Rater` below the `---` line, the join keeps only the pairs with the same rater. If both have an unrelated attribute of the same name, such as `note`, the join raises an error.
+
+`key_scope` is part of the class, not of the table definition. Changing it does not alter the table. The default, `None`, means no restriction.
+
+#### What a scope can be
+
+A scope is a restriction of the default key source and follows the rules of the [restriction operator](query-algebra.md):
+
+| Scope | Keys computed | Example |
+|-------|---------------|---------|
+| Table or query | Keys with a matching row | `Session & "quality = 'good'"` |
+| String | Keys that satisfy a condition on key attributes | `"method_name != 'deprecated'"` |
+| Mapping | Keys with the given values of key attributes | `{"method_name": "fast"}` |
+| `dj.Not(scope)` | Keys that the scope does not select | `dj.Not(ExcludedSession)` |
+| `dj.AndList([...])` | Keys selected by every item | `dj.AndList([Recording, dj.Not(ExcludedSession)])` |
+| List | Keys selected by at least one item | `[{"method_name": "fast"}, {"method_name": "robust"}]` |
+
+For example, to compute only sessions with at least 100 trials:
+
+```python
+key_scope = Session.aggr(Trial, n="count(*)") & "n >= 100"
+```
+
+To compute a batch only when it has at least one member and every member has its result:
+
+```python
+key_scope = dj.AndList([
+    Batch.Member,                              # at least one member
+    dj.Not(Batch.Member - MemberResult),       # no member without its result
+])
+```
+
+#### Matching by attribute name
+
+**Secondary attributes.** The default key source has only key attributes ([Section 2.2](#22-default-key-source)), so a condition on another attribute must be applied to the table that has it:
+
+```python
+key_scope = Session & "quality = 'good'"       # correct
+key_scope = "quality = 'good'"                 # DataJointError: not a key attribute
+key_scope = {"quality": "good"}                # DataJointError: not a key attribute
+```
+
+The mapping raises here although an ordinary restriction by a mapping ignores names that the query does not have. In a scope, ignoring a name would silently compute keys that the author meant to leave out. Restrictions passed to `populate()` keep the ordinary behavior.
+
+The items of a `dj.AndList` each restrict the key source, not one another. `dj.AndList([Session, "quality = 'good'"])` raises the same error.
+
+**Renamed attributes.** A table or query matches the key source on attributes of the same name. If the foreign key renames an attribute, rename it in the scope too:
+
+```python
+definition = """
+-> Session.proj(source_id='session_id')
+---
+score : float64
+"""
+
+key_scope = (Session & "quality = 'good'").proj(source_id="session_id")
+```
+
+**Other shared attributes.** A table or query matches on every attribute that it shares with the key source, including its secondary attributes. If `Session` had a foreign key to `Method` below its `---` line, the scope `Session & "quality = 'good'"` would select each good session only with its own method. To match on the primary key alone, use `(Session & "quality = 'good'").proj()`.
+
+!!! warning
+    A table or query that shares no attribute with the key source selects every key if it has any rows, and no keys if it is empty. No error is raised. Without the `proj()` above, all sessions would be computed.
+
+#### Class attribute or property
+
+A scope may be a class attribute or a property. DataJoint assumes that the schema does not change while a pipeline runs, so both give the same key source. The rows that a scope selects are always read when the key source is queried.
+
+Restricting a table in the class body reads that table's heading, so its schema must be activated before the class is defined. A property has no such requirement:
+
+```python
+@property
+def key_scope(self):
+    return Session & "quality = 'good'"
+```
+
+A scope cannot be or contain a generator, which could be read only once. Use a list.
+
+#### Effect on populate, progress, and jobs
+
+- `populate()`, `progress()`, and `jobs.refresh()` all use the scoped key source, in direct and distributed mode.
+- Restrictions passed to `populate()` narrow the scope further. They cannot reach keys outside it.
+- A key that leaves the scope is no longer computed, even if a job for it is already queued. A row already computed for it stays in the table and is not counted by `progress()`.
+- A key that enters the scope becomes pending.
+
+To exclude a key permanently, use `key_scope`. `jobs.ignore(key)` holds a key back only from `populate(reserve_jobs=True)`.
+
+#### Tables named in a scope
+
+A scope decides **which** keys are computed. It does not declare an input:
+
+- **Not a dependency.** A table named only in the scope does not appear among the table's parents or in its diagram, and does not affect table order or cascading deletes. Populate such a table before the table whose scope names it.
+- **Not a source for `make()`.** `make()` reads only from the upstream tables declared by foreign keys ([Section 4.3](#43-the-make-reproducibility-contract)). If the result depends on a table, declare a foreign key to it.
+- **Never the table itself or its descendants.** Do not subtract the table's own rows, because `populate()` already skips computed keys ([Section 2.4](#24-pending-entries)). DataJoint does not check this rule.
 
 ### 2.4 Pending Entries
 
@@ -175,6 +290,27 @@ pending = table.key_source - table
 # Check how many entries need computing
 n_pending = len(table.key_source - table)
 ```
+
+### 2.5 Overriding `key_source` (Deprecated)
+
+!!! version-changed "Changed in 2.4"
+    Overriding `key_source` gives a `DeprecationWarning`. It will raise an error in a later release.
+
+`key_source` is read-only by design: use it in queries, and declare `key_scope` to narrow it. An override can drop a parent or change the key, so that `make()` receives an incomplete key or some entries are never computed.
+
+In 2.4, an override still works. The warning is given once per class, when `populate()`, `progress()`, or `jobs.refresh()` first uses it. If the override changes the primary key of the key source, the warning names the missing or added attributes. A class that defines both `key_scope` and `key_source`, itself or through its base classes, raises `DataJointError`.
+
+**Migration.** Keep only the restriction:
+
+| Override returns | Replace with |
+|------------------|--------------|
+| `Session & "quality = 'good'"` | `key_scope = Session & "quality = 'good'"` |
+| `Recording * Method & "method_name != 'deprecated'"` | `key_scope = "method_name != 'deprecated'"` |
+| `(Session & "quality = 'good'") - self` | `key_scope = Session & "quality = 'good'"` |
+| `Session - ExcludedSession` | `key_scope = dj.Not(ExcludedSession)` |
+| A key source with different key attributes | Redesign the table, as below |
+
+An override that changes the key has no equivalent `key_scope`, because the table's primary key does not match what is computed. Give the table the foreign keys that identify one `make()` call, and store multiple rows computed in that call in a part table ([Section 6](#6-part-tables)). For example, to process sessions in batches, declare a `Batch` table with a `Batch.Member` part, and compute one entry per `Batch`.
 
 ---
 
@@ -223,7 +359,7 @@ def populate(
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `*restrictions` | — | Filter `key_source` to subset of entries |
+| `*restrictions` | — | Filter `key_source` to subset of entries; cannot reach keys outside `key_scope` |
 | `suppress_errors` | `False` | Continue on errors instead of raising |
 | `return_exception_objects` | `False` | Return exception objects vs strings |
 | `reserve_jobs` | `False` | Enable job reservation for distributed computing |
@@ -956,7 +1092,7 @@ Analysis.populate(reserve_jobs=True)
 
 ### 12.4 Stale and Orphaned Jobs
 
-**Stale jobs**: Keys no longer in `key_source` (upstream deleted)
+**Stale jobs**: Keys no longer in `key_source` (upstream deleted, or outside the `key_scope`)
 ```python
 Analysis.jobs.refresh(stale_timeout=3600)  # Clean up after 1 hour
 ```
