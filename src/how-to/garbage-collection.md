@@ -43,9 +43,10 @@ Collection is safe under these conditions. Check them before the first purge.
   fit; for stores served by a plugin, set the store client's own timeouts; for a local store
   on a network mount, mount it so that a delete fails rather than hangs. The settle time is fixed and has no
   setting.
-- **The collector reads every reference.** The scan must reach every schema whose rows
-  reference files in the store. A store referenced from another database server must
-  not be collected.
+- **The collector reads every reference.** The scan reads the schemas you pass. If rows of
+  another schema point to their files, name that schema in
+  [`reference_schemas`](#handle-scan-errors). A store referenced from another database
+  server must not be collected.
 
 See [Guarantee](../reference/specs/garbage-collection.md#guarantee) for the exact
 statement.
@@ -276,28 +277,31 @@ dry run to see the list, fix the cause, and run again.
 | A row names a store that is not in the configuration | Add that store to the collector's configuration, with the same location the writers use |
 | A stored value cannot be parsed by its codec | Install the codec plugin the table uses; fix or delete the row |
 | The connection reaches a read replica | Connect the collector to the primary server |
-| On MySQL, the collector cannot read the whole server (`the reference scan cannot read every schema on the server`) | Run the collector on a connection that can read the whole server. Access to each schema one by one is not enough, and `reference_schemas` does not avoid this error |
+| The connection cannot read every table of a schema | Run the collector on a connection that can read all of the schemas you pass and those in `reference_schemas` |
 | The store cannot be listed | Check the store's credentials and network access |
 
-**Which schemas are read.** The scan reads references from every DataJoint schema on
-the server, not only the collected ones. Rows can point to files of another
-schema, for example after `insert()` copies rows between schemas. You can narrow the
-scan with `reference_schemas`:
+**Which schemas are read.** The scan reads references from the schemas you pass to the
+collector, and needs access only to those. An insert stores files under the schema of its own
+table, so other schemas do not normally point to them. Three cases are exceptions:
+
+- rows copied from another table with `insert(query)` before 2.4;
+- rows copied to another schema with the functions of `datajoint.migrate`;
+- `<object@>` values inserted as metadata with the `path` of another schema's file.
+
+If you have such rows, name their schemas in `reference_schemas`, or the files that only they
+use are deleted:
 
 ```python
 collector = dj.gc.GarbageCollector(
     schema_raw,
-    reference_schemas=[schema_raw, schema_processed],
+    reference_schemas=[schema_processed],
 )
 ```
 
-This emits a warning. Use it only when you know that no other schema references the
-store's files: an item referenced only from an unread schema is deleted.
+The files of `schema_processed` itself are not collected.
 
-!!! version-changed "Changed in 2.4"
-    Through 2.3, collection read references only from the schemas passed to the
-    collector, so a file referenced only from another schema could be listed as
-    unreferenced. In 2.4 the scan reads every DataJoint schema on the server.
+!!! version-added "New in 2.4"
+    `reference_schemas`.
 
 **Stores are matched by location.** A reference counts when its store name resolves, in
 the collector's configuration, to the same location as the collected store (protocol,
