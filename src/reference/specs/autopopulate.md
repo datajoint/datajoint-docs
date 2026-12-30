@@ -761,12 +761,7 @@ declares its jobs table, in the same step. A jobs table is therefore part of the
 dropped again and declaring it raises `DataJointError`.
 
 `Table.jobs` and `populate(reserve_jobs=True)` never declare a table. If the jobs table is
-missing, they raise `DataJointError`, which names `schema.declare_jobs()` as the remedy. Tables
-are declared when the schema is set up, and the processes that run `populate()` may lack the
-privileges to create tables (see
-[datajoint-python#1649](https://github.com/datajoint/datajoint-python/issues/1649)). Keeping
-jobs-table creation at declaration lets those processes run `populate(reserve_jobs=True)`
-without them.
+missing, they raise `DataJointError`, which names `schema.declare_jobs()` as the remedy.
 
 | Operation | Declares the jobs table? |
 |-----------|--------------------------|
@@ -778,15 +773,22 @@ without them.
 
 The jobs-table name is `~~` followed by the table name without its leading underscores.
 
-`Table.jobs` and `populate(reserve_jobs=True)` also raise `DataJointError` when the existing
-jobs table has a primary key other than the one the table needs. Such a jobs table would match
-the wrong keys. The error suggests a fix:
+Before a jobs table is used, its attributes are compared with those it would be declared with now.
+`Table.jobs`, `jobs.refresh()`, `jobs.progress()`, and `populate(reserve_jobs=True)` raise
+`DataJointError` if the primary key or the other attributes differ. Such a jobs table could match the
+wrong keys. `populate()` without `reserve_jobs` does not use the jobs table and is not affected. The
+error names both sets of attributes and suggests a fix:
 
-- For a jobs table left by an earlier table of the same name, as after a table was dropped and
-  declared again before 2.4, remove it with
-  `dj.FreeTable(Analysis.connection, full_name).drop_quick()`, where `full_name` is the jobs
-  table's full name given in the error, then run `schema.declare_jobs()`.
+- For a jobs table declared by another version of DataJoint, or left by an earlier table of the same
+  name, remove it with `dj.FreeTable(Analysis.connection, full_name).drop_quick()`, where `full_name`
+  is the jobs table's full name given in the error, then run `schema.declare_jobs()`.
 - For a jobs table shared with a namesake (below), rename one of the two tables.
+
+DataJoint never drops or alters a mismatched jobs table when it is used. Dropping one discards its
+records, including the ignored jobs, but no computed data.
+
+Because the attributes were renamed in 2.4, processes that run 2.3 and 2.4 cannot share the jobs
+tables of a schema: each raises an error on a jobs table that the other version declared.
 
 #### Dropping and declaring again
 
@@ -821,12 +823,12 @@ declared = schema.declare_jobs()   # list of the jobs tables it declared
 `schema.declare_jobs()` declares the missing jobs table of every auto-populated table in the
 schema and returns the jobs tables it declared. It is idempotent: when every jobs table exists,
 it declares nothing and returns an empty list. A table whose jobs table cannot be declared is
-skipped with a logged warning, and the other jobs tables are still declared. The returned list
+skipped with a logged warning, and the other jobs tables are still declared. An existing jobs
+table whose attributes do not match is also reported with a warning and left as it is. The returned list
 holds only the jobs tables it declared, so an empty list does not by itself mean that every
 table has a jobs table; check the warnings. Use it for tables declared before 2.4, whose jobs
 tables may not exist yet. Activating a schema does not declare jobs tables for tables that already
-exist; run `schema.declare_jobs()` for them. It creates tables, so it runs when the schema is set up, with the
-privileges that declaring tables requires.
+exist; run `schema.declare_jobs()` for them when the schema is set up.
 
 #### `schema.jobs`
 
@@ -844,21 +846,45 @@ for jobs in schema.jobs:
 # Job queue for Analysis
 <primary key attributes from FK references>
 ---
-status : enum('pending', 'reserved', 'success', 'error', 'ignore')
-priority : int16                    # Lower = more urgent (0 = highest)
-created_time : timestamp
-scheduled_time : timestamp          # Process on or after this time
-reserved_time : timestamp           # When reserved
-completed_time : timestamp          # When completed
-duration : float64                  # Execution time in seconds
-error_message : varchar(2047)       # Truncated error
-error_stack : <blob>                # Full traceback
-user : varchar(255)                 # Database user
-host : varchar(255)                 # Worker hostname
-pid : int64                        # Process ID
-connection_id : int64              # MySQL connection ID
-version : varchar(255)              # Code version
+_status : enum('pending', 'reserved', 'success', 'error', 'ignore')
+_priority : int8                   # Lower = more urgent (0 = highest)
+_created_time : datetime(3)
+_scheduled_time : datetime(3)      # Process on or after this time
+_reserved_time = null : datetime(3)    # When reserved
+_completed_time = null : datetime(3)   # When completed or failed
+_duration = null : float64         # Execution time in seconds
+_error_message : varchar(2047)     # Truncated error
+_error_stack = null : <blob>       # Full traceback
+_user : varchar(255)               # Database user
+_host : varchar(255)               # Worker hostname
+_pid : int32                       # Process ID
+_connection_id : int64             # Database connection ID
+_version : varchar(64)             # Code version
 ```
+
+!!! version-changed "Changed in 2.4"
+    The attributes that DataJoint adds to a jobs table start with an underscore. Before 2.4, they
+    were named `status`, `priority`, and so on. Drop the jobs tables declared by earlier versions, then run
+    `schema.declare_jobs()`.
+
+Attribute names that start with an underscore are reserved for DataJoint, so the primary key of an
+Ingest or Compute table may use any name, including `status`, `priority`, or `pid`, without colliding
+with an attribute of its jobs table.
+
+In other tables, attributes that start with an underscore are
+hidden ([Attribute Name Rules](table-declaration.md#33-attribute-name-rules)). In a jobs table they are visible. They appear in previews and fetches,
+and can be used in restrictions, without `unhide()`:
+
+```python
+Analysis.jobs & {"_status": "error"}
+Analysis.jobs & "_priority < 3"
+Analysis.jobs.errors.to_arrays("_error_message")
+```
+
+!!! warning "Use the names with the underscore"
+    A dict restriction ignores names that the table does not have. `Analysis.jobs & {"status": "error"}`
+    therefore returns every job, and `(Analysis.jobs & {"status": "error"}).delete()` deletes every job.
+    A condition string with an unknown name, such as `"status = 'error'"`, raises an error.
 
 ### 9.3 Job Statuses
 
@@ -959,7 +985,7 @@ Analysis.jobs.refresh(delay=2*60*60)
 Analysis.jobs.refresh(delay=24*60*60)
 ```
 
-Jobs with `scheduled_time > now` are not processed by `populate()`.
+Jobs with `_scheduled_time > now` are not processed by `populate()`.
 
 ---
 
@@ -984,7 +1010,7 @@ Analysis.populate(reserve_jobs=True)
 
 ```
 1. Refresh jobs queue (if auto_refresh=True)
-2. Fetch pending jobs ordered by (priority, scheduled_time)
+2. Fetch pending jobs ordered by (_priority, _scheduled_time)
 3. For each job:
    a. Mark as 'reserved'
    b. Start transaction
@@ -1039,7 +1065,7 @@ errors = Analysis.populate(
 ```python
 # View errors
 for err in Analysis.jobs.errors.to_dicts():
-    print(f"Key: {err}, Error: {err['error_message']}")
+    print(f"Key: {err}, Error: {err['_error_message']}")
 
 # Clear and retry
 Analysis.jobs.errors.delete()
@@ -1114,12 +1140,12 @@ Recovery requires an explicit `refresh(orphan_timeout=...)` as in 12.4.
 it, so orphaned jobs are reclaimed only when an operator asks for it.
 
 !!! warning "`orphan_timeout` matches age, not liveness"
-    A job is reclaimed once its `reserved_time` is older than the timeout,
+    A job is reclaimed once its `_reserved_time` is older than the timeout,
     whether or not its worker is still alive. A legitimately long `make()` that
     outlives the timeout is re-queued while still computing, and a second worker
     can then start the same key. Set the timeout above the longest `make()` you
     expect. Reclaiming also resets the job's priority and discards the evidence
-    recorded at reservation — `host`, `pid`, and `connection_id`.
+    recorded at reservation — `_host`, `_pid`, and `_connection_id`.
 
 #### Under multiprocessing
 

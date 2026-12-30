@@ -96,14 +96,12 @@ NewTable()  # Creates the table
     Jobs tables are declared with their tables and are never created when `populate()` runs.
 
 Declaring an auto-populated table, Ingest (`dj.Imported`) or Compute (`dj.Computed`), also
-declares its jobs table (`~~table_name`), in the same step. `populate(reserve_jobs=True)` and `Table.jobs` never create
-a table, so the processes that run `populate()` need no privilege to create tables (see
-[datajoint-python#1649](https://github.com/datajoint/datajoint-python/issues/1649)). If a jobs
-table is missing, they raise `DataJointError`.
+declares its jobs table (`~~table_name`), in the same step. `populate(reserve_jobs=True)` and
+`Table.jobs` never create a table. If a jobs table is missing, they raise `DataJointError`.
 
 Tables declared before 2.4 may have no jobs tables yet: activating a schema does not declare jobs
 tables for tables that already exist. Declare the missing ones once, when the
-schema is set up, with a login that can create tables:
+schema is set up:
 
 ```python
 schema = dj.Schema('myproject_ephys', create_tables=True)

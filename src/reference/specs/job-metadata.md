@@ -309,7 +309,7 @@ def _update_job_metadata(self, key, start_time, duration, version):
 
 Update version field length:
 ```python
-version=""      : varchar(64)
+_version=""     : varchar(64)
 ```
 
 ### 4. Version helper

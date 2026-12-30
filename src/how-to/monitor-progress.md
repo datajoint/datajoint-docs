@@ -63,7 +63,7 @@ Inspect specific jobs:
 
 # Recent errors
 SessionAnalysis.jobs.errors.to_dicts(
-    order_by='completed_time DESC',
+    order_by='_completed_time DESC',
     limit=10
 )
 ```
@@ -75,9 +75,9 @@ See which workers are processing:
 ```python
 for job in SessionAnalysis.jobs.reserved.to_dicts():
     print(f"Key: {job}")
-    print(f"Host: {job['host']}")
-    print(f"PID: {job['pid']}")
-    print(f"Started: {job['reserved_time']}")
+    print(f"Host: {job['_host']}")
+    print(f"PID: {job['_pid']}")
+    print(f"Started: {job['_reserved_time']}")
 ```
 
 ## Computation Timing
@@ -86,7 +86,7 @@ Track how long jobs take:
 
 ```python
 # Average duration of completed jobs
-completed = SessionAnalysis.jobs.completed.to_arrays('duration')
+completed = SessionAnalysis.jobs.completed.to_arrays('_duration')
 print(f"Average: {np.mean(completed):.1f}s")
 print(f"Median: {np.median(completed):.1f}s")
 ```

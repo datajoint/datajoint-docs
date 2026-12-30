@@ -61,8 +61,8 @@ Each auto-populated table has a jobs table (`~~table_name`), declared together w
 `populate(reserve_jobs=True)` and `Table.jobs` never create it: if it is missing, they raise
 `DataJointError`. For tables declared before 2.4, declare the missing jobs tables once, when the
 schema is set up, with `schema.declare_jobs()`. `Table.jobs` and `populate(reserve_jobs=True)`
-also raise `DataJointError` if the jobs table has a primary key other than the one the table
-needs, as can happen with a jobs table left by an earlier table of the same name. See
+also raise `DataJointError` if the attributes of the jobs table are not the ones the table needs, as
+when DataJoint 2.3 or an earlier table of the same name left it. See
 [Declaring jobs tables](../reference/specs/autopopulate.md#declaring-jobs-tables).
 
 ```python
@@ -116,7 +116,7 @@ Handle failed jobs:
 # View errors
 errors = SessionAnalysis.jobs.errors
 for job in errors.to_dicts():
-    print(f"Key: {job}, Error: {job['error_message']}")
+    print(f"Key: {job}, Error: {job['_error_message']}")
 
 # Clear errors to retry
 errors.delete()

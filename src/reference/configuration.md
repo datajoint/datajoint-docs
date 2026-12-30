@@ -202,7 +202,7 @@ If table lacks partition attributes, it follows normal path structure.
 | `jobs.auto_refresh` | `DJ_JOBS_AUTO_REFRESH` | `True` | Auto-refresh job queue on populate |
 | `jobs.keep_completed` | `DJ_JOBS_KEEP_COMPLETED` | `False` | Retain success records in jobs table |
 | `jobs.stale_timeout` | `DJ_JOBS_STALE_TIMEOUT` | `3600` | Seconds before stale job cleanup |
-| `jobs.default_priority` | `DJ_JOBS_DEFAULT_PRIORITY` | `5` | Default priority (0-255, lower = more urgent) |
+| `jobs.default_priority` | `DJ_JOBS_DEFAULT_PRIORITY` | `5` | Default priority (0-127, lower = more urgent) |
 | `jobs.version_method` | `DJ_JOBS_VERSION_METHOD` | `None` | Version tracking: `git`, `none`, or `None` (disabled) |
 | `jobs.add_job_metadata` | `DJ_JOBS_ADD_JOB_METADATA` | `False` | Add hidden metadata to computed tables |
 | `jobs.allow_new_pk_fields_in_computed_tables` | `DJ_JOBS_ALLOW_NEW_PK_FIELDS_IN_COMPUTED_TABLES` | `False` | Allow non-FK primary key fields |

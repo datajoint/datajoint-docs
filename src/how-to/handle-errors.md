@@ -25,7 +25,7 @@ SessionAnalysis.jobs.errors
 # View error details
 for job in SessionAnalysis.jobs.errors.to_dicts():
     print(f"Key: {job}")
-    print(f"Message: {job['error_message']}")
+    print(f"Message: {job['_error_message']}")
 ```
 
 ## Get Full Stack Trace
@@ -34,7 +34,7 @@ Error stack traces are stored in the jobs table:
 
 ```python
 job = (SessionAnalysis.jobs.errors & key).fetch1()
-print(job['error_stack'])
+print(job['_error_stack'])
 ```
 
 ## Retry Failed Jobs
@@ -55,7 +55,7 @@ Target specific failed jobs:
 
 ```python
 # Clear one error
-(SessionAnalysis.jobs & key & "status='error'").delete()
+(SessionAnalysis.jobs & key & "_status='error'").delete()
 
 # Retry just that key
 SessionAnalysis.populate(key, reserve_jobs=True)
