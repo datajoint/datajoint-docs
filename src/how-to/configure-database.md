@@ -78,7 +78,7 @@ the file. The table below names each setting's variable.
 | `database.user` | `DJ_USER` | — | Database username |
 | `database.password` | `DJ_PASS` | — | Database password |
 | `database.backend` | `DJ_BACKEND` | `mysql` | Database backend: `mysql` or `postgresql` |
-| `database.name` | `DJ_DATABASE_NAME` | `None` | Database name (PostgreSQL only). Defaults to `"postgres"` |
+| `database.name` | `DJ_DATABASE_NAME` | `None` | PostgreSQL database to connect to, one per project; see [Separate Projects](#separate-projects). Defaults to `"postgres"`. Not used with MySQL |
 | `database.use_tls` | `DJ_USE_TLS` | `None` | Use TLS encryption: unset (`None`) uses TLS when the server offers it, `true` requires it, `false` turns it off. See [TLS Configuration](#tls-configuration) |
 | `database.reconnect` | `DJ_RECONNECT` | `True` | Auto-reconnect on timeout |
 | `safemode` | `DJ_SAFEMODE` | `True` | Prompt before destructive operations |
@@ -250,6 +250,34 @@ dj.config['database.name'] = 'my_database'
 ```
 
 This setting only applies to PostgreSQL. Setting it with the MySQL backend emits a warning.
+
+### Separate Projects
+
+Give each project its own database on the PostgreSQL server and select it with `database.name`.
+The project's code then uses plain schema names:
+
+```python
+import datajoint as dj
+
+dj.config['database.name'] = 'myproject'
+
+subject_schema = dj.Schema('subject')   # schema "subject" in database "myproject"
+ephys_schema = dj.Schema('ephys')       # schema "ephys" in database "myproject"
+```
+
+Another project on the same server sets its own `database.name` and can use the same schema
+names. On MySQL, give each project its own server instead: MySQL has no level between the server
+and the schema.
+
+Each project has one pipeline code repository, one database, and one object store, and no two
+projects share a database or a store. See
+[Deploy to Production](deploy-production.md#give-each-project-its-own-database).
+
+!!! version-deprecated "Deprecated in 2.4"
+    Separating projects by schema-name prefixes, such as `myproject_subject`, is no longer
+    recommended. Such names still work in 2.4, but from 2.5 the documentation no longer covers
+    them, and the `database.database_prefix` setting is removed. See
+    [Move a Project Off Schema-Name Prefixes](migrate-from-schema-prefixes.md).
 
 ### Environment Variable
 

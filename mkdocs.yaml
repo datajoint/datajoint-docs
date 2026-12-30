@@ -104,6 +104,7 @@ nav:
           - Migrate to 2.x: how-to/migrate-to-v20.md
           - Alter Tables: how-to/alter-tables.md
           - Backup and Restore: how-to/backup-restore.md
+          - Move Off Schema Prefixes: how-to/migrate-from-schema-prefixes.md
       - Testing:
           - Testing Best Practices: how-to/testing.md
   - Reference:

@@ -1,6 +1,6 @@
 # Deploy to Production
 
-Configure DataJoint for production environments with controlled schema changes and project isolation.
+Configure DataJoint for production environments with controlled schema changes and separate projects.
 
 ## Overview
 
@@ -9,7 +9,7 @@ Development and production environments have different requirements:
 | Concern | Development | Production |
 | --------- | ------------- | ------------ |
 | Schema changes | Automatic table creation | Controlled, explicit changes only |
-| Naming | Ad-hoc schema names | Consistent project prefixes |
+| Projects | Ad-hoc schema names | One database (PostgreSQL) or server (MySQL) per project |
 | Configuration | Local settings | Environment-based |
 
 DataJoint 2.0+ provides settings to enforce production discipline.
@@ -61,12 +61,12 @@ With `create_tables=False`:
 import datajoint as dj
 
 dj.config.database.create_tables = False
-schema = dj.Schema('myproject_ephys')
+schema = dj.Schema('ephys')
 
 @schema
 class Recording(dj.Manual):
     definition = """
-    recording_id : int
+    recording_id : int32
     ---
     path : varchar(255)
     """
@@ -81,7 +81,7 @@ When you need to create tables during a controlled migration:
 
 ```python
 # Explicit override for this schema only
-schema = dj.Schema('myproject_ephys', create_tables=True)
+schema = dj.Schema('ephys', create_tables=True)
 
 @schema
 class NewTable(dj.Manual):
@@ -90,64 +90,51 @@ class NewTable(dj.Manual):
 NewTable()  # Creates the table
 ```
 
-## Use Schema Name Prefixes
+## Give Each Project Its Own Database
 
-When multiple projects share a database server, give the schemas of each project a common prefix to avoid naming collisions and organize schemas.
+DataJoint requires a one-to-one-to-one mapping in production: each project has one pipeline code
+repository, one database, and one object store. No two projects share a database or a store.
 
-### Name Schemas with the Prefix
+Keep each project's schemas apart from other projects' schemas at the level of the database
+server, so that the code uses plain schema names such as `subject` and `ephys`:
 
-Write the prefix into the name passed to `dj.Schema`. DataJoint uses the name as given:
+- **PostgreSQL:** create one database per project on the server and select it with
+  `database.name` (`DJ_DATABASE_NAME`).
+- **MySQL:** give each project its own server. MySQL has no level between the server and the
+  schema that could hold one project's schemas.
 
 ```python
 import datajoint as dj
 
-subject_schema = dj.Schema('myproject_subject')
-session_schema = dj.Schema('myproject_session')
-ephys_schema = dj.Schema('myproject_ephys')
+subject_schema = dj.Schema('subject')
+session_schema = dj.Schema('session')
+ephys_schema = dj.Schema('ephys')
 ```
 
-To keep the prefix in one place, define it once in the pipeline code. A pipeline that runs against several targets with different prefixes can read it from a variable of its own:
+The same code then runs against any project's database, and the configuration says which one:
 
-```python
-import os
-
-import datajoint as dj
-
-# MYPROJECT_SCHEMA_PREFIX is the pipeline's own variable, not a DataJoint setting
-SCHEMA_PREFIX = os.environ.get('MYPROJECT_SCHEMA_PREFIX', 'myproject_')
-
-subject_schema = dj.Schema(SCHEMA_PREFIX + 'subject')   # myproject_subject
-session_schema = dj.Schema(SCHEMA_PREFIX + 'session')   # myproject_session
-ephys_schema = dj.Schema(SCHEMA_PREFIX + 'ephys')       # myproject_ephys
+```bash
+# PostgreSQL: one server, one database per project
+export DJ_BACKEND=postgresql
+export DJ_HOST=prod-db.example.com
+export DJ_DATABASE_NAME=myproject
 ```
 
-!!! version-deprecated "Deprecated in 2.2.1"
-    The `database.database_prefix` setting (`DJ_DATABASE_PREFIX`) is deprecated and will be
-    removed in a future release. It is not applied to schema names. While it is set, activating a
-    schema issues a `DeprecationWarning`. Do not use it in production configuration. To select a
-    PostgreSQL database, use `database.name`.
-
-### Benefits
-
-- **Isolation**: Multiple projects coexist without conflicts
-- **Visibility**: Easy to identify which schemas belong to which project
-- **Permissions**: Grant access by prefix pattern (`myproject_*`)
-- **Cleanup**: Drop all project schemas by prefix
-
-### Database Permissions by Prefix
-
-```sql
--- Grant access to all schemas with prefix
-GRANT ALL PRIVILEGES ON `myproject_%`.* TO 'developer'@'10.0.0.%';
-
--- Read-only access to another project
-GRANT SELECT ON `otherproject_%`.* TO 'developer'@'10.0.0.%';
+```bash
+# MySQL: one server per project
+export DJ_HOST=myproject-db.example.com
 ```
 
-!!! warning "Restrict Host Access"
-    Avoid using `'%'` for the host in production GRANT statements—this allows
-    connections from any IP address. Use specific IP addresses or subnet patterns
-    like `'10.0.0.%'` to limit access to your internal network.
+Give the project's object store its own `location` or bucket; see
+[Configure Object Storage](configure-storage.md).
+
+!!! version-deprecated "Deprecated in 2.4"
+    Separating projects by schema-name prefixes, such as `myproject_subject` and
+    `myproject_ephys`, is no longer recommended. Such names still work in 2.4, but from 2.5 the
+    documentation no longer covers them. The `database.database_prefix` setting
+    (`DJ_DATABASE_PREFIX`), deprecated since 2.2.1 and not applied to schema names, is removed
+    in 2.5. To move a project off prefixes, see
+    [Move a Project Off Schema-Name Prefixes](migrate-from-schema-prefixes.md).
 
 ## Environment-Based Configuration
 
@@ -276,7 +263,7 @@ spec:
 
 ```bash
 # Database
-export DJ_HOST=prod-mysql.example.com
+export DJ_HOST=prod-mysql.example.com   # the project's own server
 export DJ_USER=prod_service
 export DJ_PASS=<from-secret-manager>
 
@@ -336,5 +323,6 @@ if __name__ == '__main__':
 ## See Also
 
 - [Manage Pipeline Project](manage-pipeline-project.md) — Project organization
+- [Move a Project Off Schema-Name Prefixes](migrate-from-schema-prefixes.md) — Migration to a database or server per project
 - [Configuration Reference](../reference/configuration.md/) — All settings
 - [Manage Secrets](manage-secrets.md) — Credential management
