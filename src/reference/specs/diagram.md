@@ -439,6 +439,31 @@ counts = (Session & {"subject_id": 1}).cascade().counts()
     - All nodes are counted in one transaction, against one snapshot. Through 2.3.7, `counts()` ran one query per node and opened no transaction of its own, so, outside a transaction that read one snapshot, each count could see a different state.
     - `counts()` applies to every diagram and counts every node. Through 2.3.7, it raised on a diagram with no restriction, such as `dj.Diagram(schema)`, and left out the nodes that held no restriction, such as those added by `+ n`, `+ Table`, or the right operand of `+`.
 
+### `is_closed()`
+
+```python
+diag.is_closed("down")      # True or False
+diag.is_closed("up")
+```
+
+Returns whether the diagram is [closed downward](#closed-downward) or [closed upward](#closed-upward). It reads no rows: the answer follows from how the diagram was built, by the tables in those two sections. Any other argument raises `ValueError`.
+
+- `is_closed("down")` tells, before calling [`delete()`](#deleting-a-diagram), whether it would refuse the diagram because it is not closed downward. `delete()` can still raise for another reason, such as an `"enforce"` check that fails inside its transaction, or counts that differ from `verify`.
+- `is_closed("up")` tells whether every foreign key of the diagram's rows resolves within the diagram, as a copy of those rows needs, and whether the diagram can be subtracted from one that is closed downward with a result that is still closed downward.
+
+`False` means that closure is not guaranteed; the rows may happen to be closed.
+
+```python
+region = (Session & {"subject_id": 1}).cascade()
+region.is_closed("down")            # True
+region.is_closed("up")              # False
+region.prune().is_closed("down")    # False: tables were taken out by reading rows
+dj.Diagram.expand(region, "up").is_closed("up")    # True
+```
+
+!!! version-added "New in 2.4"
+    `Diagram.is_closed()`.
+
 ### `remove()`
 
 ```python
@@ -1114,8 +1139,8 @@ The rules below hold for every diagram, whether `expand()` returned it, an opera
 
 A diagram's nodes are the tables it includes, which the read-only `d.tables` lists. A part is never among them without its master ([Parts come with their master](#whole-groups)). A table that is not among them, such as one that [`remove()`](#remove) or [`prune()`](#prune) took out, holds no rows and is not drawn; `d + T` adds it back. Two diagrams with the same nodes and the same rows draw, count, and index the same. Besides its nodes and rows, a diagram carries:
 
-- whether it is [closed downward](#closed-downward), which decides whether `delete()` may run, and, when it is not, the construction or operator that lost the property, for the error message of `delete()`;
-- whether it is [closed upward](#closed-upward), which decides whether it can be subtracted from a diagram that is closed downward with a result that is still closed downward;
+- whether it is [closed downward](#closed-downward), which [`is_closed("down")`](#is_closed) returns and which decides whether `delete()` may run, and, when it is not, the construction or operator that lost the property, for the error message of `delete()`;
+- whether it is [closed upward](#closed-upward), which `is_closed("up")` returns and which decides whether it can be subtracted from a diagram that is closed downward with a result that is still closed downward;
 - its [plan](#the-plan): the seeds and steps its rows come from, with the `part_integrity` mode of each expansion in it. `delete()` uses it to materialize keys and to run the check of each `"enforce"` expansion again ([Deleting a diagram](#deleting-a-diagram)), and the engine reads from it which nodes [hold all rows](#nodes-that-hold-all-rows), to compile them with no restriction;
 - the [collapse](#collapsing-schemas) marks, a display preference that affects drawing only: they never change the tables, the rows, closure, `counts()`, `delete()`, or an export.
 
