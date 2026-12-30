@@ -39,7 +39,7 @@ SessionAnalysis.populate(limit=100)
 SessionAnalysis.populate(suppress_errors=True)
 
 # Check what failed
-failed = SessionAnalysis.jobs & "status = 'error'"
+failed = SessionAnalysis.jobs & "_status = 'error'"
 print(failed)
 
 # Clear errors to retry
