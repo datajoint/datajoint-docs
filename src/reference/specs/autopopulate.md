@@ -761,12 +761,7 @@ declares its jobs table, in the same step. A jobs table is therefore part of the
 dropped again and declaring it raises `DataJointError`.
 
 `Table.jobs` and `populate(reserve_jobs=True)` never declare a table. If the jobs table is
-missing, they raise `DataJointError`, which names `schema.declare_jobs()` as the remedy. Tables
-are declared when the schema is set up, and the processes that run `populate()` may lack the
-privileges to create tables (see
-[datajoint-python#1649](https://github.com/datajoint/datajoint-python/issues/1649)). Keeping
-jobs-table creation at declaration lets those processes run `populate(reserve_jobs=True)`
-without them.
+missing, they raise `DataJointError`, which names `schema.declare_jobs()` as the remedy.
 
 | Operation | Declares the jobs table? |
 |-----------|--------------------------|
@@ -833,8 +828,7 @@ table whose attributes do not match is also reported with a warning and left as 
 holds only the jobs tables it declared, so an empty list does not by itself mean that every
 table has a jobs table; check the warnings. Use it for tables declared before 2.4, whose jobs
 tables may not exist yet. Activating a schema does not declare jobs tables for tables that already
-exist; run `schema.declare_jobs()` for them. It creates tables, so it runs when the schema is set up, with the
-privileges that declaring tables requires.
+exist; run `schema.declare_jobs()` for them when the schema is set up.
 
 #### `schema.jobs`
 
