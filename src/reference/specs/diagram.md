@@ -453,6 +453,8 @@ Returns whether the diagram is [closed downward](#closed-downward) or [closed up
 
 `False` means that closure is not guaranteed; the rows may happen to be closed.
 
+The answer assumes that the schema follows the [schema rules](#schema-rules-at-declaration) of 2.4. A part declared before 2.4 can have a foreign key inside its group that is off its route ([Parts and entity instances](#parts-and-entity-instances)). An expansion with `"cascade"` does not follow that foreign key, so its rows may not be closed under it although `is_closed()` returns `True`. A delete that would leave a row referencing a deleted one is refused by the foreign key and rolls back.
+
 ```python
 region = (Session & {"subject_id": 1}).cascade()
 region.is_closed("down")            # True
