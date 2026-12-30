@@ -386,8 +386,8 @@ needs no grace period. See
 - **Schema-addressed objects written by 2.3.0 and earlier at root-level `{schema}/`
   paths**, unless the store's `schema_prefix` is `""` (see
   [Root-Level Layout](#root-level-layout)).
-- **DuckDB.** On DuckDB, `mark()`, `purge()` and `restore()` raise `DataJointError` in 2.4,
-  even in a dry run. `status()` reads labels only.
+- **DuckDB.** Garbage collection does not run on an in-memory database: `GarbageCollector` raises
+  `DataJointError`.
 
 ## How Storage Addressing Works
 
