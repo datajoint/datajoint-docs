@@ -1,6 +1,6 @@
 # What's New in DataJoint Library 2.3
 
-DataJoint 2.3 adds a first-class **upstream read surface** — `Diagram.trace` and `self.upstream` — which make "a computed row derives only from its declared upstream inputs" easy to follow inside `make()` and easy to query afterward. It also ships the **SparkAdapter Codec Protocol** for typed rendering to Spark-native types, **`dj.deploy.set_replica_identity`** for PostgreSQL change-data-capture, and a **cascade fix** for Part-of-Part and renamed-foreign-key chains.
+DataJoint 2.3 adds a first-class **upstream read surface** — `Diagram.trace` — which makes "a computed row derives only from its declared upstream inputs" easy to follow inside `make()` and easy to query afterward. It also ships the **SparkAdapter Codec Protocol** for typed rendering to Spark-native types, **`dj.deploy.set_replica_identity`** for PostgreSQL change-data-capture, and a **cascade fix** for Part-of-Part and renamed-foreign-key chains.
 
 Later releases on the line added **redesigned diagram rendering** on the DataJoint brand palette, with a light/dark [`display.diagram_theme`](../reference/configuration.md#display-settings) setting, **S3 stores that resolve an ambient AWS identity** instead of requiring static keys, and **extrinsic provenance at the pipeline's entry points** — a hidden `_prov` attribute the framework records on every row arriving from outside. 2.3.5 fixes **cascade deletes that removed rows outside the delete**, and a restricted distributed `populate` that removed other workers' jobs. 2.3.6 is a **security release**. 2.3.7, the **last 2.3 release**, fixes queries, deletes, table definitions, storage and PostgreSQL support.
 
@@ -335,19 +335,16 @@ Upgrade with `pip install --upgrade "datajoint>=2.3.6"`. The conda-forge package
 
 2.3.1 is a patch release on the 2.3 line. If you are upgrading from **2.3.0**:
 
-- **`strict_provenance` removed.** The opt-in `dj.config["strict_provenance"]` runtime guardrail that shipped in 2.3.0 has been retired. Comprehensively checking the `make()` read/write contract across every access path is a code-inspection problem rather than a runtime one, so it belongs to the pipeline's overall QA process rather than to an in-process flag. The flag was off by default with no known adoption, so existing pipelines are unaffected. The ergonomic read surface — `Diagram.trace` and `self.upstream` — is unchanged, and the rules are documented as the [make() reproducibility contract](../reference/specs/autopopulate.md#43-the-make-reproducibility-contract).
+- **`strict_provenance` removed.** The opt-in `dj.config["strict_provenance"]` runtime guardrail that shipped in 2.3.0 has been retired. Comprehensively checking the `make()` read/write contract across every access path is a code-inspection problem rather than a runtime one, so it belongs to the pipeline's overall QA process rather than to an in-process flag. The flag was off by default with no known adoption, so existing pipelines are unaffected. `Diagram.trace` is unchanged, and the rules are documented as the [make() reproducibility contract](../reference/specs/autopopulate.md#43-the-make-reproducibility-contract).
 - **Python 3.14 support.** `requires-python` now spans `>=3.10,<3.15`; CI exercises both ends of the range (3.10 and 3.14).
 - **Cascade multi-part-master fix.** `Table.delete(part_integrity="cascade")` now restricts the master from *every* restricted Part, closing a silent-integrity path where two Parts of the same Master reached through different foreign-key paths could leave the Master with rows that should have been deleted. See [Cascade Specification](../reference/specs/cascade.md).
 - **Garbage-collection fix.** `gc.collect()` now discovers codec-referenced files correctly, closing a path where live custom-codec and schema-addressed object-store files (`<object@>`, `<npy@>`) could be misclassified as orphans and deleted. See [Clean Up Object Storage](../how-to/garbage-collection.md).
 
 ## Overview
 
-A computed row is reproducible only when `make(self, key)` reads only from its declared upstream dependencies and writes only to `self` (and its Parts). DataJoint 2.3 makes that read/write boundary easy to follow — and the resulting data lineage easy to query — with two features designed as a unit:
+A computed row is reproducible only when `make(self, key)` reads only from its declared upstream dependencies and writes only to `self` (and its Parts). DataJoint 2.3 makes that read/write boundary easy to follow — and the resulting data lineage easy to query — with `Diagram.trace()`, which constructs the upstream view as a first-class query object.
 
-1. **`Diagram.trace()`** constructs the upstream view as a first-class query object.
-2. **`self.upstream`** exposes that view ergonomically inside `make()`.
-
-## Upstream Trace and `self.upstream`
+## Upstream Trace
 
 ### `Diagram.trace()` — the upstream mirror of `cascade`
 
@@ -364,28 +361,6 @@ trace.counts()   # per-table row counts under the seed's restriction, keyed by f
 ```
 
 `trace[T]` returns the ancestor pre-restricted through the FK join path (a `FreeTable`, so every query operator and the fetch API apply). Renamed foreign keys are reversed automatically, and convergence is **OR** — an ancestor is included if it's reachable through *any* FK path. Requesting a table that isn't an ancestor raises `DataJointError`.
-
-### `self.upstream` — pre-restricted ancestor access inside `make()`
-
-Before each `make()` call, the framework sets `self.upstream = Diagram.trace(self & key)`. Indexing it gives you each declared ancestor already restricted to the rows that contributed to the current `key` — no boilerplate:
-
-```python
-class Spectrum(dj.Computed):
-    definition = "-> Recording"
-
-    def make(self, key):
-        rate = self.upstream[Recording].fetch1("sampling_rate")
-        samples = self.upstream[Recording].to_arrays("signal")
-        self.insert1({**key, "spectrum": compute_spectrum(samples, rate)})
-```
-
-Construction is lazy — the SQL fires only when you access an ancestor and fetch. Outside `make()`, accessing `self.upstream` raises a clear error. It's a pure ergonomic win over `(Recording & key).fetch1(...)`, and it keeps the read inside the declared upstream — which is what makes the result reproducible. See the [make() reproducibility contract](../reference/specs/autopopulate.md#43-the-make-reproducibility-contract) for the full rule set.
-
-### Adopting `self.upstream` incrementally
-
-1. Upgrade to 2.3 — the new APIs are available; existing code is unaffected.
-2. Use `self.upstream` in new `make()` implementations.
-3. Migrate existing `make()` reads from `(Upstream & key).fetch(...)` to `self.upstream[Upstream].fetch(...)` — no semantic change, but the read is now visibly confined to the declared upstream.
 
 ## SparkAdapter Codec Protocol
 
@@ -469,7 +444,7 @@ See [Read Diagrams](../how-to/read-diagrams.ipynb) for the full notation and the
 
 ## See Also
 
-- [Upstream Trace Specification](../reference/specs/trace.md) — `Diagram.trace` and `self.upstream` in full
+- [Upstream Trace Specification](../reference/specs/trace.md) — `Diagram.trace` in full
 - [SparkAdapter Codec Protocol](../reference/specs/spark-adapter.md) — typed rendering to Spark-native types
 - [Deployment Operations](../reference/specs/deploy-operations.md) — the `dj.deploy` module
 - [Cascade Specification](../reference/specs/cascade.md) — propagation rules shared with `trace`

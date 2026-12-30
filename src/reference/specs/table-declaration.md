@@ -10,7 +10,7 @@ This document specifies the table declaration mechanism in the DataJoint Library
 
 ```python
 @schema
-class TableName(dj.Manual):
+class TableName(dj.Entry):
     definition = """
     # table comment
     primary_attr : int32
@@ -23,10 +23,10 @@ class TableName(dj.Manual):
 
 | Tier | Base Class | Table Prefix | Purpose |
 |------|------------|--------------|---------|
-| Manual | `dj.Manual` | (none) | Data inserted at runtime from outside the pipeline (users, instruments, entry scripts); quality assured by the data-management process |
+| Entry | `dj.Entry` (`dj.Manual`) | (none) | Data inserted at runtime from outside the pipeline (users, instruments, entry scripts); quality assured by the data-management process |
 | Lookup | `dj.Lookup` | `#` | Reference data defined in the schema via `contents`; quality assured by code review |
-| Imported | `dj.Imported` | `_` | Populated by `make()` from an external source |
-| Computed | `dj.Computed` | `__` | Derived from other tables |
+| Ingest | `dj.Ingest` (`dj.Imported`) | `_` | Populated by `make()` from an external source |
+| Compute | `dj.Compute` (`dj.Computed`) | `__` | Derived from other tables |
 | Part | `dj.Part` | `master__` | Detail records of master table |
 
 ### 1.3 Class Naming Rules
@@ -191,10 +191,10 @@ need to control visibility at the call site, use proj().
 
 | Hidden attribute | Added to | Purpose |
 |------------------|----------|---------|
-| `_job_start_time` | `Computed`, `Imported` | Wall-clock start of the populate call |
-| `_job_duration` | `Computed`, `Imported` | Elapsed seconds for the populate call |
-| `_job_version` | `Computed`, `Imported` | Library version that produced the row |
-| `_prov` | `Manual` | [Extrinsic provenance](boundary-provenance.md) for a row that entered from outside |
+| `_job_start_time` | `Compute`, `Ingest` | Wall-clock start of the populate call |
+| `_job_duration` | `Compute`, `Ingest` | Elapsed seconds for the populate call |
+| `_job_version` | `Compute`, `Ingest` | Library version that produced the row |
+| `_prov` | `Entry` | [Extrinsic provenance](boundary-provenance.md) for a row that entered from outside |
 | `_singleton` | Tables that declare no primary key | Implementation detail of the singleton pattern |
 
 Part tables receive none of them, and neither do DataJoint's own system tables — the job queue and the lineage registry — because each slot is granted by matching its tier, not by excluding the others' prefixes.
@@ -253,7 +253,7 @@ Until then, raw SQL is the only way to read one back.
 
 ```python
 @schema
-class TaskParams(dj.Manual):
+class TaskParams(dj.Entry):
     definition = """
     task_id : int32
     ---
@@ -449,7 +449,7 @@ Foreign keys automatically inherit all primary key attributes from the reference
 
 ```python
 # Parent
-class Subject(dj.Manual):
+class Subject(dj.Entry):
     definition = """
     subject_id : int32
     ---
@@ -457,7 +457,7 @@ class Subject(dj.Manual):
     """
 
 # Child - inherits subject_id
-class Session(dj.Manual):
+class Session(dj.Entry):
     definition = """
     -> Subject
     session_id : int32
@@ -511,6 +511,9 @@ class Session(dj.Manual):
 
 - Reference same table multiple times with different attribute names
 - Useful for self-referential or multi-reference patterns
+- In a part table, `-> master.proj(m_id='session_idx')` references the master under renamed attributes
+
+The reference is a projection of one table with no restriction. The declaration reads from it the primary key, the type, comment, and original name of each key attribute, and the one table it names, which it takes as the referenced table and, on PostgreSQL, as the schema of an enum type in the key. A projection is a plain query expression, not a table ([Query Algebra §3.8](query-algebra.md#38-what-a-projection-returns)), and these definitions declare the same tables in 2.4 as through 2.3.7. A reference that carries a restriction is refused.
 
 ### 6.8 Referential Actions
 
@@ -578,7 +581,7 @@ index(last_name, (YEAR(birth_date)))
 
 ```python
 @schema
-class Master(dj.Manual):
+class Master(dj.Entry):
     definition = """
     master_id : int32
     """
@@ -606,10 +609,12 @@ Within Part definition, use:
 
 ### 8.4 Constraints
 
-- Parts must reference their master
-- Cannot delete Part records directly (use master)
-- Cannot drop Part table directly (use master)
-- Part inherits master's primary key
+- A part must reference its master through a required (not nullable) foreign key, in its primary key or among its secondary attributes, directly or through another part of the same master that does ([Schema rules](diagram.md#schema-rules-at-declaration))
+- A part may have any number of references inside its group as long as every chain of foreign keys from the part to its master leads to one and only one entry of the master: each entry is independent of the others, as a table may not reference itself. This is checked by inspecting the definitions at declaration, never row by row: every reference of the part inside its group must reach the same row of the same member of the group through the same attributes of the part. A part with one such reference always passes; a part cannot reference other rows of its master table, nor reference its master directly beside a part that holds the master's key among its secondary attributes. Parts declared before 2.4 whose own references disagree are not checked when a new part references them; that is left to review ([Schema rules](diagram.md#schema-rules-at-declaration))
+- A master and its parts form a group, and groups must not depend on each other in a cycle; a part whose reference would close one is refused at declaration ([Schema rules](diagram.md#schema-rules-at-declaration))
+- Deleting Part records also deletes their master records, with all their parts, by default; `part_integrity="enforce"` refuses such a delete instead ([Master-Part](master-part.md#4-delete-operations))
+- Dropping a master drops its parts; dropping a part drops it and the tables that reference it, and keeps the master and its other parts that do not reference it ([Master-Part](master-part.md#5-drop-operations))
+- `-> master` copies the master's primary key into the part: into its primary key when declared above `---`, as is usual, or as secondary attributes when declared below it; a part that references a part of the second kind, rather than the master, holds no attribute of the master's key and reaches its master along the chain
 
 ---
 
@@ -617,16 +622,16 @@ Within Part definition, use:
 
 ### 9.1 Classes
 
-- `dj.Imported` - Data from external sources
-- `dj.Computed` - Derived from other DataJoint tables
+- `dj.Ingest` - Data from external sources
+- `dj.Compute` - Derived from other DataJoint tables
 
 ### 9.2 Primary Key Constraint
 
-All primary key attributes must come from foreign key references.
+All primary key attributes must come from foreign key references. A primary-key attribute that does not come from a foreign key is refused at declaration with `DataJointError`, unless the override below is set. Existing tables with such attributes still load: the rule is checked only when a table is declared. The table must also have at least one foreign key in its primary key, with or without the override ([Schema rules](diagram.md#auto-populated-tables)).
 
 **Valid:**
 ```python
-class Analysis(dj.Computed):
+class Analysis(dj.Compute):
     definition = """
     -> Session
     -> Parameter
@@ -637,7 +642,7 @@ class Analysis(dj.Computed):
 
 **Invalid** (by default):
 ```python
-class Analysis(dj.Computed):
+class Analysis(dj.Compute):
     definition = """
     -> Session
     analysis_id : int32    # ERROR: non-FK primary key
@@ -732,7 +737,7 @@ Core types and codecs are preserved in comments:
 | `declare.py` | Definition parsing, SQL generation |
 | `heading.py` | Attribute metadata, type reconstruction |
 | `table.py` | Base Table class, declaration interface |
-| `user_tables.py` | Tier classes (Manual, Computed, etc.) |
+| `user_tables.py` | Tier classes (Entry, Compute, etc.) |
 | `schemas.py` | Schema binding, table decoration |
 | `codecs.py` | Codec registry and resolution |
 | `lineage.py` | Attribute lineage tracking |

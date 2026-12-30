@@ -91,7 +91,7 @@ except dj.errors.DuplicateError:
 **Resolution:**
 
 - Use `insert(..., skip_duplicates=True)`
-- Use `insert(..., replace=True)` to update
+- To correct the stored row, delete it and insert the new row
 - Check if entry exists before inserting
 
 ### IntegrityError

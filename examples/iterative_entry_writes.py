@@ -22,7 +22,7 @@ schema = dj.Schema("iterative_entry_writes_demo")
 
 
 @schema
-class Problem(dj.Manual):
+class Problem(dj.Entry):
     definition = """
     problem_id : int32
     ---
@@ -31,7 +31,7 @@ class Problem(dj.Manual):
 
 
 @schema
-class Estimate(dj.Manual):
+class Estimate(dj.Entry):
     definition = """
     -> Problem
     iteration  : int32       # 0 for the starting guess; k + 1 is written by Refine k
@@ -41,7 +41,7 @@ class Estimate(dj.Manual):
 
 
 @schema
-class Refine(dj.Computed):
+class Refine(dj.Compute):
     definition = """
     -> Estimate
     ---
