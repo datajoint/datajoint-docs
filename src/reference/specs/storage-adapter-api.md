@@ -94,6 +94,48 @@ Called once per store when DataJoint first accesses an object in that store. Rec
 
 `get_url(spec, path) -> str` — returns `f"{self.protocol}://{path}"` by default. Override if your protocol's display URL has a different shape.
 
+## Filesystem operations for garbage collection
+
+!!! version-added "New in 2.4"
+    Garbage collection labels unreferenced files and deletes them in a later pass. It only lists, inspects and deletes files. See [Garbage Collection](garbage-collection.md).
+
+Collection never moves, copies or rewrites a file, and needs no conditional request. It calls these operations on the filesystem that `create_filesystem` returns:
+
+| Operation | Required | Used for |
+|-----------|----------|----------|
+| `ls` | Yes | Listing the files of each schema in the store, one folder at a time: `ls(path, detail=True)` returns entries with a `name` and a `type` (`"directory"` for a folder) and raises `FileNotFoundError` for a missing folder |
+| `exists` | Yes | Checking whether a file is still present |
+| Single-file deletion (`rm_file`) | Yes | Deleting one file per call |
+| `size` or `info` | Yes | Counting the bytes in each unreferenced file or folder |
+| `isdir` | Yes | Telling an object root's folder from a file when checking that it is still present |
+| `modified` | No | Finding abandoned temporary files. Without it, collection leaves them in place. |
+
+`dj.gc.GarbageCollector` raises when the store's filesystem lacks `ls`, `exists`, `size` or `info`, single-file deletion, or `isdir`. A filesystem that is not a subclass of `fsspec.AbstractFileSystem` must have each of these methods.
+
+fsspec's base classes implement these operations on top of a few methods (`ls`, `info` and `_rm`, or for an async filesystem `_ls`, `_info` and `_rm_file`) that raise `NotImplementedError` unless the filesystem defines them, so for a subclass of `fsspec.AbstractFileSystem` an operation counts only when the filesystem's own classes define it or a method it is built on:
+
+| Operation | Provided by any of (synchronous filesystem) | Provided by any of (`fsspec.asyn.AsyncFileSystem`) |
+|-----------|---------------------------------------------|----------------------------------------------------|
+| `ls` | `ls` | `ls`, `_ls` |
+| `exists` | `exists`, `info`, `ls` | `exists`, `_exists`, `info`, `_info` |
+| Single-file deletion | `rm_file`, `_rm` | `rm_file`, `_rm_file` |
+| `size` or `info` | `size`, `info`, `ls` | `size`, `_size`, `info`, `_info` |
+| `isdir` | `isdir`, `info`, `ls` | `isdir`, `_isdir`, `info`, `_info` |
+
+Overriding `rm` alone does not provide single-file deletion: fsspec's `rm_file` calls `_rm`, not `rm`. An async filesystem must define `rm_file` or `_rm_file`. Recent fsspec releases build an async filesystem's `rm_file` on `_rm`, which may read the path as a pattern (a path that contains `*`, `?` or `[`), so a filesystem that defines only `_rm` is refused. The `azure` extra therefore requires adlfs 2026.2 or later, the first release that defines `_rm_file`, which deletes the one blob the path names.
+
+The collector lists folders with `ls` itself, never with `walk`, because fsspec's `walk` treats a folder it cannot list as empty, so a filesystem that defines `walk` but not `ls` is refused. A missing folder counts as empty, and any other listing error is a scan error.
+
+**Time limit on deletes.** Every delete call must end within the settle time (5 minutes), counted from the lock check that comes before it. Collection holds the file's lock until a delete call ends, however long it takes, but if its database session is lost meanwhile, the server releases the lock. The filesystem's timeouts and retries must keep each call within the limit, so that a delete never lands after the lock it was made under has been released and the settle time has passed. For the built-in `s3`, `gcs` and `azure` protocols, the collector sets its client's timeouts and retries to fit:
+
+| Protocol | Client | Settings the collector applies |
+|----------|--------|--------------------------------|
+| `s3` | s3fs, botocore | two attempts in all (`retries` `max_attempts=2`, s3fs `retries=1`); for each attempt, 40% of the limit split between a connect timeout (`connect_timeout`, a third) and a read timeout (`read_timeout`, the rest) |
+| `gcs` | gcsfs, aiohttp | a total timeout per request (`requests_timeout`) such that gcsfs's fixed attempts (`GCSFileSystem.retries`, 6) and the waits between them fit within 80% of the limit: about 34 seconds per attempt |
+| `azure` | adlfs, Azure Storage SDK | adlfs passes no retry options to its client, so the service client is built again from the same endpoint and credential with two attempts in all (`retry_total=1`, a wait of at most 5 seconds) and, for each attempt, 40% of the limit split between a connect timeout (`connection_timeout`, a third) and a read timeout (`read_timeout`, the rest) |
+
+A read timeout limits the time between bytes received, not a whole response, so for `s3` and `azure` a server that sends a response very slowly can stretch an attempt past these figures; `gcs` sets a total time per request. The collector uses a client of its own for this, not one shared with other code. A credential refresh that a client makes before a request is bounded by the client's own settings. A plugin's filesystem must keep its delete calls within the limit through its own settings: `create_filesystem` receives only the store's spec, so the collector cannot pass the limit to it. A `file` store's deletes are bounded only by its filesystem: a store on a network mount must be mounted so that a delete fails rather than hangs when the server is unreachable. A delete call that never returns stalls the collection run.
+
 ## Configuration shape
 
 A store using a plugin-registered protocol is configured exactly like a built-in store:
@@ -246,4 +288,5 @@ _discover_adapters()
 - [Manage Secrets](../../how-to/manage-secrets.md) — Credential hygiene, env-var-only deployments
 - [Object Store Configuration](object-store-configuration.md) — Common store-config schema and precedence
 - [Codec API](codec-api.md) — Attribute-level codecs (different layer)
+- [Garbage Collection](garbage-collection.md) — How unreferenced files are labeled and deleted
 - [datajoint-python PR #1452](https://github.com/datajoint/datajoint-python/pull/1452) — `DJ_STORES`, `DJ_IGNORE_CONFIG_FILE`, arbitrary-attr secrets
