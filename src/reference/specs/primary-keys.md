@@ -256,7 +256,7 @@ A.extend(B)           # clearer intent: extend A with B's attributes
 The `extend()` method:
 
 - Requires `A → B` (raises `DataJointError` otherwise)
-- Does not expose `allow_nullable_pk` (that's an internal mechanism)
+- Has no `allow_nullable_pk` option: its result always has A's primary key
 - Expresses the semantic intent: "add B's attributes to A's entities"
 
 **Relationship to aggregation:**
@@ -292,7 +292,7 @@ When the constraint is bypassed:
 
 1. The `A → B` check is skipped
 2. The result's primary key becomes `PK(A) ∪ PK(B)` (union of both)
-3. Primary key attributes from B may be NULL for unmatched rows
+3. Primary key attributes from B may be NULL for unmatched rows, although the result's heading still marks them as not nullable
 
 ```python
 # Normally blocked - A does not determine B
@@ -304,15 +304,24 @@ A.join(B, left=True, allow_nullable_pk=True)  # PK = PK(A) ∪ PK(B)
 
 #### When to Use It
 
-This parameter is primarily **internal**. It exists because aggregation (`aggr`) needs a left join but has the opposite requirement (`B → A` instead of `A → B`). The bypass is safe in aggregation because the `GROUP BY` clause resets the primary key to `PK(A)`.
+Entity integrity requires that a primary key contain no NULLs, and by default DataJoint refuses any left join whose result could break this rule. SQL has no such restriction. `allow_nullable_pk=True` lifts it for one join, so that you can run a query that is legal in SQL, such as listing sessions with their trials, including the sessions that have none:
 
-Users should generally avoid this parameter. If you need left join behavior without `A → B`:
+```python
+Session.join(Trial, left=True, allow_nullable_pk=True)
+```
 
-- Use `extend()` if A should determine B (restructure your query)
-- Use `aggr()` if you're computing aggregates
-- Reconsider whether a left join is appropriate for your use case
+The result does not observe entity integrity: key attributes that come from B can be NULL. DataJoint's other operators assume that keys contain no NULLs and do not check, so using such a result in further restrictions, joins, or aggregations is your responsibility. For example, with this join as `q`, `q & q.proj()` leaves out the rows with a NULL key attribute.
 
-If you do use `allow_nullable_pk=True`, you must ensure subsequent operations (such as `GROUP BY` or projection) establish a valid, non-nullable primary key.
+To return to normal integrity, establish a primary key without NULLs, for example by grouping by A's key:
+
+```python
+q = Session.join(Trial, left=True, allow_nullable_pk=True)
+dj.U("session_id").aggr(q, n_trials="count(trial_id)")
+```
+
+Where another operator gives the result you need, it keeps entity integrity throughout: `extend()` when A determines B, and `aggr()` to compute summaries of B for every row of A.
+
+Aggregation is a special case. It makes this join internally, and its `GROUP BY` restores a primary key without NULLs.
 
 ### Aggregation Exception
 
