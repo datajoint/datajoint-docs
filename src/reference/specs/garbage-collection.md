@@ -55,7 +55,7 @@ A unit is an **orphan** when no reference covers any of its files. A reference c
 
 ### References
 
-**The collected schemas are read.** Every managed path names its schema, and an insert stores its files under the schema of its own table, so the rows that point to a schema's files are normally in that schema. The scan reads the collector's schemas. Three cases put a reference elsewhere: rows copied by `insert(query_expression)` before 2.4, which [raises from 2.4](data-manipulation.md) when it would fill an attribute kept in object storage; rows copied by the functions of `datajoint.migrate`; and an `<object>` value given as metadata with the `path` of another schema's file. `reference_schemas=[...]` names further schemas to read; their own files are not collected. A file referenced only from a schema that is not read, or from another database server, is an orphan to the scan and is deleted.
+**The collected schemas are read.** Every managed path names its schema, and an insert stores its files under the schema of its own table, so the rows that point to a schema's files are normally in that schema. The scan reads the collector's schemas. Three cases put a reference elsewhere: rows copied from another schema by `insert(query_expression)` before 2.4, which [raises from 2.4](data-manipulation.md) when such a query would fill an attribute kept in object storage; rows copied by the functions of `datajoint.migrate`; and an `<object>` value given as metadata with the `path` of another schema's file. `reference_schemas=[...]` names further schemas to read; their own files are not collected. A file referenced only from a schema that is not read, or from another database server, is an orphan to the scan and is deleted.
 
 **Each schema must be read in full.** A schema that the connection cannot read in full is a scan error. MySQL's catalog leaves out the columns a connection cannot read, so their references would be missed without an error. The collector therefore checks each schema before the scan: `the connection cannot read every table of the schema, so the scan could miss references; files are kept.` PostgreSQL's catalog lists every column, and reading an unreadable table fails.
 
@@ -141,7 +141,8 @@ A label is only a candidate: purge decides from its own scan, and removes the la
 **Why purge is safe.** Take a row `R`, in a schema the scan reads, that references unit `U` and that the scan does not see.
 
 - If `R`'s transaction started before `U`'s label was set, it committed by `marked_at + grace ≤ now`, before the scan started, so the scan sees `R`.
-- Otherwise `R`'s transaction started after `marked_at`. Mark sets and commits the label while holding the unit lock, and every clear takes that lock, so a clear made after `R` started comes after the label's commit and sees it. If `R` uploads or reuses `U` through one of the [writes that reuse a unit](#writes-that-reuse-a-unit), that write clears the label under the unit lock first. A clear before purge took the lock leaves purge no label to act on. A clear after it finds `U` deleted, and the write uploads `U` again or raises. If a later mark run labeled `U` again, its new `marked_at` is later than `R`'s start, and the first case applies.
+- Otherwise `R`'s transaction started after `marked_at`. Mark sets and commits the label while holding the unit lock, and every clear takes that lock, so a clear made after `R` started comes after the label's commit and sees it. If `R` uploads, reuses or copies `U` through one of the [writes that reuse a unit](#writes-that-reuse-a-unit), that write clears the label under the unit lock first. A clear before purge took the lock leaves purge no label to act on. A clear after it finds `U` deleted, and the write uploads `U` again or raises. If a later mark run labeled `U` again, its new `marked_at` is later than `R`'s start, and the first case applies.
+- On MySQL, a copy `R` holds read locks on its source rows until it commits, so the scan sees the source row.
 
 ### Writes that reuse a unit
 
@@ -162,7 +163,12 @@ A label is only a candidate: purge decides from its own scan, and removes the la
 
 **`<object>` values given as metadata with a `path`** (the route staged inserts use). The insert takes the unit lock as above and reads the label. It raises, leaving the label in place, if the label is claimed. Otherwise it deletes the label, releases the lock, and raises if the object does not exist; a folder exists while its manifest, or at least one file under it, does. A path inside a folder object clears the label of its object root. *Race:* a stopped purge can leave a folder partly deleted, and a finished purge leaves nothing; either way the row would point to missing files. A path under a partition pattern, or in the schema-addressed section of a schema whose name contains `=`, is never labeled, so its clear is skipped. The claim is what tells this insert that a deletion was interrupted, so purge removes the claim of an object root only right after it deletes the root's remaining files in its own store, or when the store refuses to delete the root's only file ([Failed delete calls](#purge)); the claim of a root with no files left stays ([Labels with no files](#purge)).
 
-**`insert(query_expression)`** never copies a reference to a hash-addressed or schema-addressed file: it raises when it would fill such an attribute, so it needs no step. `<filepath@>` columns are never collected.
+**`insert(query_expression)`** copies references on the server from rows that exist when it runs. The scan of a schema reads all of its rows, so rows of one schema can share a file. A query that selects from a table of another schema raises, and inserts nothing, when it would fill a hash-addressed or schema-addressed attribute; a table used only in a restriction does not count. A table of another schema named in hand-written SQL, or read through a database view, is not detected.
+
+*Race:* a row `S` whose file was labeled while `S` was still being written is copied by a long transaction, `S` is then deleted, and purge runs before the copy commits; no scan sees either row. When the copied columns include hash-addressed or schema-addressed values (`<filepath@>` columns are never collected and need no step):
+
+- On PostgreSQL, the copy returns the copied hash- and schema-addressed values (`RETURNING`), and each unit they reference is then cleared and checked as for an `<object>` metadata insert. A copy made outside a transaction runs in one of its own. If a clear or check fails, the copy is undone and raises, also inside a transaction that the caller goes on to commit.
+- On MySQL, InnoDB holds shared locks on the source rows until the copy's transaction ends, at `REPEATABLE READ` (the default) or `SERIALIZABLE`. A copy raises at `READ COMMITTED` or `READ UNCOMMITTED`, where InnoDB takes no such locks. Inside a transaction, the level is read from the server's record of the current transaction (`performance_schema.events_transactions_current`), or from the session's level when that record cannot be read. A copy made outside a transaction reads the session's level and runs in a transaction of its own, started at that level. *Race:* a `SET TRANSACTION ISOLATION LEVEL` for the next transaction only does not show in the session's level, and would otherwise apply to the copy unchecked.
 
 Schema-addressed values written by ordinary inserts need no step: each encode draws a new path.
 
@@ -188,7 +194,7 @@ Locks and labels hold only on the server that keeps them, and a replica can lag.
 No phase needs a resume step.
 
 - A mark run that stops leaves only valid labels.
-- A purge that stops leaves at most one claimed label per run. The next purge finishes it after the settle time. If no file of the unit is left, it removes the label of a hash-addressed file after the settle time and keeps the label of an object root ([Labels with no files](#purge)); a hash write waits the settle time, clears it and uploads the file if it is gone; an `<object>` metadata insert of it raises; `restore()` leaves it in place ([Restore](#restore)).
+- A purge that stops leaves at most one claimed label per run. The next purge finishes it after the settle time. If no file of the unit is left, it removes the label of a hash-addressed file after the settle time and keeps the label of an object root ([Labels with no files](#purge)); a hash write waits the settle time, clears it and uploads the file if it is gone; an `<object>` metadata insert of it raises, and so does a copy of it on PostgreSQL; `restore()` leaves it in place ([Restore](#restore)).
 - A write or a restore run that stops after clearing a label leaves the unit unlabeled; the next mark run labels it again.
 
 ## Configuration
@@ -258,12 +264,13 @@ Collection lists, inspects and deletes files; it never moves, copies or rewrites
 - A claim that finds the label already removed by a purge of another store: purge deletes nothing.
 - A label shared by two stores and claimed by one: a purge of the other store leaves it claimed.
 - A clear on the clearing connection, then the insert rolls back: the next mark run labels the file again, and it is never purged while referenced.
-- An `insert(query_expression)` that would fill an attribute kept in object storage raises and inserts nothing.
+- An `insert(query_expression)` that selects from another schema and would fill an attribute kept in object storage raises and inserts nothing. Within one schema it copies the rows, and a shared file survives until no row references it.
+- A copy inside a long transaction, its source row deleted, and a purge before the copy commits, on MySQL and PostgreSQL: the file survives, or the copy raises. On PostgreSQL, a copy from an outer join succeeds, and a copy that raises inside a transaction leaves no rows when the caller commits.
 - On MySQL, a user with access to the collected schema alone can collect it. A schema read in part, collected or named in `reference_schemas`, is a scan error, and no file is deleted.
 - `restore()` against purge: a restore that waits for the lock while purge deletes a unit finds the label gone and skips it; a restore of a claimed hash label waits the settle time before clearing it, and a restore of a claimed object-root label leaves it, counts it in `claimed`, and the next purge deletes any of its files left; the next purge deletes no restored unit, and the next mark run labels an unreferenced one again with a later `marked_at`.
 - `restore()` with `dry_run=True` changes nothing; with `schemas` or `paths` it clears only those labels; a schema or path outside the collector's schemas raises; a schema without `~gc_mark` reports no labels and gets no table.
 - A scan through a replica is a scan error; `mark()`, `purge()` and `restore()` inside an open transaction raise; young temporary files survive.
-- A hash write into a schema without `~gc_mark` reads no missing table.
+- A hash write into a schema without `~gc_mark` reads no missing table; a copy on MySQL at `READ COMMITTED` raises, also when the level was set for that transaction only, and a copy outside a transaction runs at the level it checked.
 
 ## See Also
 

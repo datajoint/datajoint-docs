@@ -284,7 +284,7 @@ dry run to see the list, fix the cause, and run again.
 collector, and needs access only to those. An insert stores files under the schema of its own
 table, so other schemas do not normally point to them. Three cases are exceptions:
 
-- rows copied from another table with `insert(query)` before 2.4;
+- rows copied from a table of another schema with `insert(query)` before 2.4;
 - rows copied to another schema with the functions of `datajoint.migrate`;
 - `<object@>` values inserted as metadata with the `path` of another schema's file.
 
